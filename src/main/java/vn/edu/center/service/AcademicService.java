@@ -25,12 +25,24 @@ public class AcademicService {
     }
 
     public List<Map<String, Object>> teacherClasses(String teacher) {
-        return sql.queryForList("SELECT id, class_code FROM lop_hoc WHERE teacher_id = ? ORDER BY class_code", teacher);
+        return sql.queryForList("""
+                SELECT c.id,c.class_code,c.start_date,c.end_date,k.name AS course,
+                  (SELECT COUNT(*) FROM dang_ky_hoc_phan e WHERE e.class_id=c.id AND e.status IN ('CONFIRMED','COMPLETED')) AS student_count,
+                  (SELECT GROUP_CONCAT(DISTINCT r.name ORDER BY r.name SEPARATOR ', ') FROM lich_hoc l
+                   JOIN phong_hoc r ON r.id=l.room_id WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS rooms
+                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                WHERE c.teacher_id=? ORDER BY c.class_code
+                """, teacher);
     }
 
     public List<Map<String, Object>> studentClasses(String student) {
         return sql.queryForList("""
-                SELECT c.id, c.class_code FROM lop_hoc c
+                SELECT c.id, c.class_code,
+                       CASE WHEN c.end_date > c.start_date THEN
+                           ROUND(LEAST(100, GREATEST(0,
+                               100.0 * DATEDIFF(CURRENT_DATE, c.start_date) / DATEDIFF(c.end_date, c.start_date))), 2)
+                       END AS progress_percent
+                FROM lop_hoc c
                 JOIN dang_ky_hoc_phan e ON e.class_id = c.id
                 WHERE e.student_id = ? AND e.status IN ('CONFIRMED','COMPLETED')
                 ORDER BY c.class_code

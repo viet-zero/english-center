@@ -39,14 +39,14 @@ public class CreateUserService {
     // Pass the authenticated username from the server, never from the request body.
     @Transactional
     public CreatedUser createStudent(String actorUsername, @NotNull @Valid StudentRequest request) {
-        requireRole(actorUsername, "ADMIN");
+        requireRole(actorUsername, "TRAINING_STAFF");
         requireExistingRole("STUDENT");
 
         Account account = createUserAndAccount(request.account());
         Student student = new Student();
         student.setId(UUID.randomUUID().toString());
         student.setUserId(account.getUserId());
-        student.setStudentCode(request.studentCode());
+        student.setStudentCode(nextCode("HV"));
         student.setEnrollmentDate(LocalDate.now());
         student.setStatus("ACTIVE");
         database.persist(student);
@@ -67,7 +67,9 @@ public class CreateUserService {
         Employee employee = new Employee();
         employee.setId(UUID.randomUUID().toString());
         employee.setUserId(account.getUserId());
-        employee.setEmployeeCode(request.employeeCode());
+        String prefix = roles.contains(EmployeeRole.ADMIN) ? "QT" :
+                roles.contains(EmployeeRole.ACCOUNTANT) ? "KT" : "NV";
+        employee.setEmployeeCode(nextCode(prefix));
         employee.setPosition(request.position());
         employee.setSpecialization(request.specialization());
         employee.setHireDate(LocalDate.now());
@@ -81,6 +83,9 @@ public class CreateUserService {
     }
 
     private Account createUserAndAccount(AccountRequest request) {
+        if (request.password() == null || request.password().isBlank() || request.password().length() < 8) {
+            throw new IllegalArgumentException("Mật khẩu phải có ít nhất 8 ký tự.");
+        }
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new IllegalArgumentException("Password exceeds 72 UTF-8 bytes");
         }
@@ -100,6 +105,7 @@ public class CreateUserService {
         account.setUserId(user.getId());
         account.setUsername(request.username().strip());
         account.setPasswordHash(passwordEncoder.encode(request.password()));
+        account.setFirstLogin(true);
         account.setStatus("ACTIVE");
         database.persist(account);
         return account;
@@ -143,17 +149,23 @@ public class CreateUserService {
         return value == null || value.isBlank() ? null : value.strip();
     }
 
+    private String nextCode(String prefix) {
+        database.createNativeQuery("INSERT INTO ma_nhan_vien_tu_tang () VALUES ()").executeUpdate();
+        Number sequence = (Number) database.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult();
+        return prefix + sequence.longValue();
+    }
+
     public enum EmployeeRole {
         ADMIN, TRAINING_STAFF, ACCOUNTANT, TEACHER
     }
 
     public record AccountRequest(
             @NotBlank @Size(max = 150) String fullName,
-            @Size(max = 20) String phone,
+            @NotBlank @jakarta.validation.constraints.Pattern(regexp="[0-9]{9,15}") String phone,
             @Email @Size(max = 254) String email,
             @Size(max = 20) String identityNumber,
             @NotBlank @Size(max = 100) String username,
-            @NotBlank @Size(min = 8, max = 72) String password) {
+            @Size(max = 72) String password) {
         @Override
         public String toString() {
             return "AccountRequest[username=" + username + "]";
@@ -162,11 +174,15 @@ public class CreateUserService {
 
     public record StudentRequest(
             @NotNull @Valid AccountRequest account,
-            @NotBlank @Size(max = 30) String studentCode) {}
+            @Size(max = 30) String studentCode, boolean emailActivation) {
+        public StudentRequest(AccountRequest account, String studentCode) {
+            this(account, studentCode, false);
+        }
+    }
 
     public record EmployeeRequest(
             @NotNull @Valid AccountRequest account,
-            @NotBlank @Size(max = 30) String employeeCode,
+            @Size(max = 30) String employeeCode,
             @Size(max = 100) String position,
             @Size(max = 255) String specialization) {}
 

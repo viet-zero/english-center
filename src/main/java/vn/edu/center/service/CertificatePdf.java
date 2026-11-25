@@ -56,7 +56,7 @@ public class CertificatePdf {
                 center(stream, font, name, 27, 370, width, new Color(46,49,146));
                 center(stream, font, "Đã hoàn thành đầy đủ các học phần của khóa", 14, 332, width, Color.DARK_GRAY);
                 center(stream, font, course, 22, 294, width, Color.DARK_GRAY);
-                center(stream, font, "Điểm tổng kết " + score + "/10  ·  Chuyên cần " + attendance + "%", 14, 253, width, Color.DARK_GRAY);
+                center(stream, font, "Điểm tổng kết " + score + "/10", 14, 253, width, Color.DARK_GRAY);
                 var matrix = new QRCodeWriter().encode(verificationUrl(token), BarcodeFormat.QR_CODE, 260, 260,
                         Map.of(EncodeHintType.CHARACTER_SET, "UTF-8", EncodeHintType.MARGIN, 4));
                 var image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_INT_RGB);

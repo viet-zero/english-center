@@ -1,10 +1,10 @@
 -- Demo prices in VND, not actual offers.
 START TRANSACTION;
-INSERT INTO khoa_hoc (id,name,description) VALUES
-('demo-foundation','Tiếng Anh nền tảng','Phát âm, từ vựng và ngữ pháp cơ bản.'),
-('demo-speaking','Tiếng Anh giao tiếp thực hành','Luyện nghe nói theo tình huống thực tế.'),
-('demo-toeic','Luyện thi TOEIC','Luyện nghe và đọc theo cấu trúc đề TOEIC.'),
-('demo-ielts','Luyện thi IELTS','Phát triển bốn kỹ năng và làm quen cấu trúc đề IELTS.');
+INSERT INTO khoa_hoc (id,name,description,tuition) VALUES
+('demo-foundation','Tiếng Anh nền tảng','Phát âm, từ vựng và ngữ pháp cơ bản.',3500000),
+('demo-speaking','Tiếng Anh giao tiếp thực hành','Luyện nghe nói theo tình huống thực tế.',4900000),
+('demo-toeic','Luyện thi TOEIC','Luyện nghe và đọc theo cấu trúc đề TOEIC.',2900000),
+('demo-ielts','Luyện thi IELTS','Phát triển bốn kỹ năng và làm quen cấu trúc đề IELTS.',5900000);
 INSERT INTO hoc_phan (id,course_id,name,sequence_number,tuition,duration_hours) VALUES
 ('demo-foundation-1','demo-foundation','Foundation A1',1,3500000,32),
 ('demo-speaking-1','demo-speaking','Giao tiếp thực hành',1,4900000,36),

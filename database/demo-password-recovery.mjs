@@ -50,12 +50,13 @@ function ok(result) {
 
 const dbPassword=process.env.DEMO_DB_PASSWORD;
 assert.ok(dbPassword,'Set DEMO_DB_PASSWORD for expiry checks in english_center_demo');
-const admin=session(), anonymous=session();
+const admin=session(), training=session(), anonymous=session();
 await admin.login('demo.admin','ADMIN');
+await training.login(process.env.DEMO_TRAINING_USERNAME ?? 'demo.training','TRAINING_STAFF');
 const tag=Date.now().toString(36);
 const username='demo.recovery.'+tag;
 const email=username+'@example.test';
-const created=await admin.post('/users/students',{account:{fullName:'Demo recovery QA',username,password,email},studentCode:'PW-'+tag});
+const created=await training.post('/users/students',{account:{fullName:'Demo recovery QA',username,password,email},studentCode:'PW-'+tag});
 assert.equal(created.status,201,JSON.stringify(created));
 const accountId=created.body.accountId;
 assert.match(accountId,/^[0-9a-f-]{36}$/);

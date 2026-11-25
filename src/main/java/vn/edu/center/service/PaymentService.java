@@ -42,6 +42,7 @@ public class PaymentService {
         if (normalized.precision() > 15) {
             throw new IllegalArgumentException("Amount exceeds supported precision");
         }
+        invoices.lockStudentForInvoice(invoiceId);
         Invoice invoice = invoices.findLockedById(invoiceId)
                 .orElseThrow(() -> new IllegalArgumentException("Invoice not found"));
         if (payments.countAccountantRole(employeeId) == 0) {
@@ -59,12 +60,15 @@ public class PaymentService {
         }
         BigDecimal collected = payments.sumSuccessfulPayments(invoiceId);
         BigDecimal updatedTotal = collected.add(normalized);
-        if (updatedTotal.compareTo(invoice.getTotalDue()) > 0) {
-            throw new IllegalStateException("Payment exceeds remaining tuition");
+        if ("PAID".equals(invoice.getStatus()) || invoices.countOtherPaidCourseInvoices(invoiceId)>0) {
+            throw new IllegalStateException("Học phí của khóa đã được thanh toán.");
+        }
+        if (updatedTotal.compareTo(invoice.getTotalDue()) != 0) {
+            throw new IllegalStateException("Cần thu đúng toàn bộ số tiền còn phải đóng trên hóa đơn.");
         }
         Payment payment = new Payment();
         payment.setId(UUID.randomUUID().toString());
-        payment.setShiftId(shifts.requireOpen(employeeId));
+        payment.setShiftId("CASH".equals(method) ? shifts.openShiftId(employeeId) : null);
         payment.setInvoiceId(invoiceId);
         payment.setCollectedBy(employeeId);
         payment.setAmount(normalized);
@@ -75,9 +79,13 @@ public class PaymentService {
         // A unique reference constraint also rejects simultaneous requests on different invoices.
         payments.saveAndFlush(payment);
         invoice.setTotalPaid(updatedTotal);
-        invoice.setStatus(updatedTotal.compareTo(invoice.getTotalDue()) == 0 ? "PAID" : "PARTIAL");
+        invoice.setStatus("PAID");
         invoices.saveAndFlush(invoice);
-        notifications.notifyStudent(invoice.getStudentId(), "Học phí đã cập nhật cho hóa đơn HD" + invoices.findNumberById(invoiceId));
+        boolean waiting = "PAID".equals(invoice.getStatus()) && invoices.markPaidAwaitingAssignment(invoiceId)>0;
+        if (waiting) invoices.markCounterOrderPaid(invoiceId);
+        String message = "Học phí đã cập nhật cho hóa đơn HD" + invoices.findNumberById(invoiceId);
+        notifications.notifyStudent(invoice.getStudentId(),
+                waiting ? message + ". Đăng ký đang chờ xếp lớp." : message);
         return payment;
     }
 }

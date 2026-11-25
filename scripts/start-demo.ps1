@@ -23,7 +23,17 @@ function Assert-PortFree([int]$Port) {
     }
 }
 
+$lan = $env:ENGLISH_CENTER_LAN -eq '1'
+$bindAddress = if ($lan) { '0.0.0.0' } else { '127.0.0.1' }
 try {
+    if ($lan) {
+        foreach ($port in 8085, 5175) {
+            $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
+            if ($listeners.Count -and !($listeners | Where-Object { $_.LocalAddress -eq '0.0.0.0' })) {
+                throw "Port $port is already running locally. Stop that project process and start again with ENGLISH_CENTER_LAN=1."
+            }
+        }
+    }
     if (!(Test-Ready 'http://127.0.0.1:8085/api/auth/csrf')) {
         Assert-PortFree 8085
         $candidates = @($env:JAVA_HOME)
@@ -46,10 +56,14 @@ try {
         }
         $env:SPRING_DATASOURCE_URL = 'jdbc:mysql://127.0.0.1:3306/english_center_demo?useSSL=false&allowPublicKeyRetrieval=true'
         $env:SPRING_JPA_HIBERNATE_DDL_AUTO = 'validate'
-        $env:SERVER_ADDRESS = '127.0.0.1'
+        $env:SERVER_ADDRESS = $bindAddress
         $env:SERVER_PORT = '8085'
         $env:SEPAY_DEMO = 'true'
+        $sepayConfig = Join-Path $projectDir 'config\sepay.local.ps1'
+        if (Test-Path -LiteralPath $sepayConfig) { . $sepayConfig }
         $env:AUTH_EMAIL_DEMO = 'true'
+        $brevoConfig = Join-Path $projectDir 'config\brevo.local.ps1'
+        if (Test-Path -LiteralPath $brevoConfig) { . $brevoConfig }
         Write-Host 'Starting backend on 8085...'
         $backend = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c mvnw.cmd spring-boot:run' -WorkingDirectory $projectDir -WindowStyle Hidden -RedirectStandardOutput "$logDir\backend.out.log" -RedirectStandardError "$logDir\backend.err.log" -PassThru
         Wait-Ready 'http://127.0.0.1:8085/api/auth/csrf' $backend 180 'backend'
@@ -67,7 +81,7 @@ try {
         # Vite uses backend 8085 by default. Avoid an old inherited override.
         Remove-Item Env:BACKEND_URL -ErrorAction SilentlyContinue
         Write-Host 'Starting frontend on 5175...'
-        $frontend = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c npm.cmd run dev -- --host 127.0.0.1 --port 5175 --strictPort' -WorkingDirectory $frontendDir -WindowStyle Hidden -RedirectStandardOutput "$logDir\frontend.out.log" -RedirectStandardError "$logDir\frontend.err.log" -PassThru
+        $frontend = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /c npm.cmd run dev -- --host $bindAddress --port 5175 --strictPort" -WorkingDirectory $frontendDir -WindowStyle Hidden -RedirectStandardOutput "$logDir\frontend.out.log" -RedirectStandardError "$logDir\frontend.err.log" -PassThru
         Wait-Ready 'http://127.0.0.1:5175/' $frontend 60 'frontend'
     } else { Write-Host 'Frontend is already running on 5175.' }
     if (!(Test-Ready 'http://127.0.0.1:5175/api/auth/csrf')) { throw 'Frontend cannot reach backend. Restart the existing frontend with the current Vite configuration.' }
@@ -75,7 +89,18 @@ try {
     Write-Host "Demo ready: http://127.0.0.1:5175/ - logs: $logDir"
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
+    $backendLog = Join-Path $logDir 'backend.out.log'
+    if (Test-Path -LiteralPath $backendLog) {
+        $schemaError = Select-String -LiteralPath $backendLog -SimpleMatch 'Schema-validation: missing column' |
+            Select-Object -Last 1
+        if ($schemaError.Line -match 'missing column \[tuition\] in table \[khoa_hoc\]') {
+            Write-Host 'Database is missing course tuition. Run database/23-course-tuition.sql, then database/24-course-registration-scope.sql in MySQL Workbench.' -ForegroundColor Yellow
+        } elseif ($schemaError.Line -match 'missing column \[course_priced\] in table \[dang_ky_hoc_phan\]') {
+            Write-Host 'Database is missing registration scope. Run database/24-course-registration-scope.sql in MySQL Workbench.' -ForegroundColor Yellow
+        }
+    }
     exit 1
 } finally {
     Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
 }
+

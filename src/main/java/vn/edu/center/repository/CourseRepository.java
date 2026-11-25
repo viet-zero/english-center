@@ -13,9 +13,13 @@ import vn.edu.center.entity.Course;
 public interface CourseRepository extends JpaRepository<Course, String> {
     List<Course> findAllByStatusOrderByName(String status);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from Course c where c.id=:id")
+    java.util.Optional<Course> findLockedById(@Param("id") String id);
+
     @Query(value = """
             SELECT c.id, c.class_code AS classCode, u.full_name AS teacherName,
-                   c.start_date AS startDate, c.end_date AS endDate, m.tuition,
+                   c.start_date AS startDate, c.end_date AS endDate, k.tuition,
                    c.max_students - COUNT(e.id) AS remainingSeats
             FROM lop_hoc c
             JOIN hoc_phan m ON m.id = c.module_id
@@ -24,14 +28,16 @@ public interface CourseRepository extends JpaRepository<Course, String> {
             JOIN nguoi_dung u ON u.id = t.user_id
             LEFT JOIN dang_ky_hoc_phan e ON e.class_id = c.id
                  AND e.status IN ('CONFIRMED', 'COMPLETED')
-            WHERE c.module_id = :moduleId AND c.status = 'OPEN'
+            WHERE (:moduleId IS NULL OR c.module_id=:moduleId)
+              AND (:courseId IS NULL OR k.id=:courseId)
+              AND c.status = 'OPEN'
               AND m.status = 'ACTIVE' AND k.status = 'ACTIVE'
               AND t.status = 'ACTIVE' AND t.deleted = FALSE
             GROUP BY c.id, c.class_code, u.full_name, c.start_date, c.end_date,
-                     m.tuition, c.max_students
+                     k.tuition, c.max_students
             ORDER BY c.start_date, c.class_code
             """, nativeQuery = true)
-    List<OpenClassRow> findOpenClasses(@Param("moduleId") String moduleId);
+    List<OpenClassRow> findOpenClasses(@Param("moduleId") String moduleId,@Param("courseId") String courseId);
 
     @Query(value = """
             SELECT l.class_id AS classId, l.lesson_date AS lessonDate,

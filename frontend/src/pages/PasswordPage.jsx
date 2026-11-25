@@ -1,8 +1,9 @@
+import PasswordField from "../components/PasswordField.jsx";
 import React, { useState } from 'react';
 import { api } from '../services/api.js';
 import { passwordError } from '../services/passwordRules.js';
 
-export default function PasswordPage({ onChanged, onError }) {
+export default function PasswordPage({ onChanged, onError, embedded = false }) {
   const [busy, setBusy] = useState(false);
   async function submit(event) {
     event.preventDefault();
@@ -15,13 +16,13 @@ export default function PasswordPage({ onChanged, onError }) {
     catch (error) { onError(error); }
     finally { setBusy(false); }
   }
-  return <section className="panel">
-    <h1>Đổi mật khẩu</h1>
+  return <section className={embedded ? undefined : 'panel'}>
+    {!embedded && <h1>Đổi mật khẩu</h1>}
     <p>Mật khẩu mới cần ít nhất 8 ký tự, có chữ hoa, chữ thường và chữ số. Đổi thành công sẽ yêu cầu đăng nhập lại trên các thiết bị.</p>
     <form onSubmit={submit}><fieldset disabled={busy}>
-      <label>Mật khẩu hiện tại<input name="currentPassword" type="password" required maxLength={72} autoComplete="current-password" /></label>
-      <label>Mật khẩu mới<input name="newPassword" type="password" required minLength={8} maxLength={72} autoComplete="new-password" /></label>
-      <label>Xác nhận mật khẩu mới<input name="confirmPassword" type="password" required maxLength={72} autoComplete="new-password" /></label>
+      <PasswordField label="Mật khẩu hiện tại" name="currentPassword" required maxLength={72} autoComplete="current-password" />
+      <PasswordField label="Mật khẩu mới" name="newPassword" required minLength={8} maxLength={72} autoComplete="new-password" />
+      <PasswordField label="Xác nhận mật khẩu mới" name="confirmPassword" required maxLength={72} autoComplete="new-password" />
       <button>Đổi mật khẩu</button>
     </fieldset></form>
   </section>;

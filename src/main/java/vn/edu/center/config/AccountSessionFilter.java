@@ -35,12 +35,27 @@ public class AccountSessionFilter extends OncePerRequestFilter {
                     expire(request, response, chain);
                     return;
                 }
+                if (current.firstLogin() && request.getServletPath().startsWith("/api/") && !allowsFirstLogin(request)) {
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    return;
+                }
             } catch (UsernameNotFoundException missing) {
                 expire(request, response, chain);
                 return;
             }
         }
         chain.doFilter(request, response);
+    }
+
+    private boolean allowsFirstLogin(HttpServletRequest request) {
+        String path = request.getServletPath();
+        return switch (request.getMethod()) {
+            case "GET" -> path.equals("/api/auth/me") || path.equals("/api/auth/csrf");
+            case "PUT" -> path.equals("/api/auth/password");
+            case "POST" -> path.equals("/api/auth/logout") || path.equals("/api/auth/password/forgot")
+                    || path.equals("/api/auth/password/reset");
+            default -> false;
+        };
     }
 
     private void expire(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

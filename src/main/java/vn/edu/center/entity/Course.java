@@ -16,6 +16,8 @@ public class Course {
     private String description;
 
     private String status;
+    @jakarta.persistence.Column(precision = 15, scale = 2)
+    private java.math.BigDecimal tuition;
 
     public Course() {
     }
@@ -51,4 +53,7 @@ public class Course {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public java.math.BigDecimal getTuition() { return tuition; }
+    public void setTuition(java.math.BigDecimal tuition) { this.tuition = tuition; }
 }

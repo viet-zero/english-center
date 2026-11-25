@@ -58,7 +58,32 @@ public class CourseService {
     }
 
     public List<OpenClass> listOpenClasses(String moduleId) {
-        var rows = courses.findOpenClasses(moduleId);
+        return openClasses(courses.findOpenClasses(moduleId,null));
+    }
+
+    public List<OpenClass> listCourseOpenClasses(String courseId) {
+        return openClasses(courses.findOpenClasses(null,courseId));
+    }
+
+    public List<Classroom> listCourseClasses(String courseId) {
+        return listModules(courseId,true).stream()
+                .flatMap(module -> listManagedClasses(module.getId()).stream())
+                .sorted(java.util.Comparator.comparing(Classroom::getStartDate).thenComparing(Classroom::getClassCode))
+                .toList();
+    }
+
+    @Transactional
+    public Classroom createCourseClass(String courseId,ClassRequest request) {
+        var course = courses.findLockedById(courseId).orElseThrow(() -> notFound("Course"));
+        var legacy = modules.findAllByCourseIdOrderBySequenceNumber(courseId);
+        var container=legacy.stream().filter(item -> "ACTIVE".equals(item.getStatus())).findFirst()
+                .orElseGet(() -> createModule(courseId, new ModuleRequest(
+                        legacy.stream().mapToInt(Module::getSequenceNumber).max().orElse(0)+1,
+                        new ModuleDetails(course.getName(),BigDecimal.ZERO,1,CatalogStatus.ACTIVE))));
+        return createClass(container.getId(),request);
+    }
+
+    private List<OpenClass> openClasses(List<CourseRepository.OpenClassRow> rows) {
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -87,6 +112,7 @@ public class CourseService {
         course.setName(request.name().strip());
         course.setDescription(request.description());
         course.setStatus(request.status().name());
+        if (request.tuition()!=null) course.setTuition(request.tuition());
         return courses.saveAndFlush(course);
     }
 
@@ -126,7 +152,8 @@ public class CourseService {
         classroom.setId(newId());
         classroom.setModuleId(moduleId);
         classroom.setTeacherId(request.teacherId());
-        classroom.setClassCode(request.classCode().strip());
+        classroom.setClassCode("LH-" + classroom.getId().replace("-", "").substring(0, 20)
+                .toUpperCase(java.util.Locale.ROOT));
         classroom.setStartDate(request.startDate());
         classroom.setEndDate(request.endDate());
         return saveClass(classroom, request.details());
@@ -168,7 +195,8 @@ public class CourseService {
     public enum ClassStatus { OPEN, IN_PROGRESS, CLOSED }
 
     public record CourseDetails(@NotBlank @Size(max = 150) String name,
-            @Size(max = 5000) String description, @NotNull CatalogStatus status) {}
+            @Size(max = 5000) String description, @NotNull CatalogStatus status,
+            @DecimalMin("0") @DecimalMax("2147483647") @Digits(integer=10,fraction=0) BigDecimal tuition) {}
 
     public record ModuleDetails(@NotBlank @Size(max = 150) String name,
             @NotNull @DecimalMin("0") @Digits(integer = 13, fraction = 2) BigDecimal tuition,
@@ -180,7 +208,7 @@ public class CourseService {
     public record ClassDetails(@NotNull @Positive Integer maxStudents, @NotNull ClassStatus status) {}
 
     public record ClassRequest(@NotBlank @Size(max = 36) String teacherId,
-            @NotBlank @Size(max = 30) String classCode, @NotNull LocalDate startDate,
+            @Size(max = 30) String classCode, @NotNull LocalDate startDate,
             @NotNull LocalDate endDate, @NotNull @jakarta.validation.Valid ClassDetails details) {}
 
     public record OpenClass(String id, String classCode, String teacherName, LocalDate startDate,

@@ -41,7 +41,7 @@ public class StudentRequestController {
     @PutMapping("/api/training/student-requests/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void review(Principal principal, @PathVariable String id, @Valid @RequestBody Decision body) {
-        requests.review(id, users.employeeId(principal), body.approved(), body.note());
+        requests.review(id, users.employeeId(principal), body.approved(), body.note(), body.targetClassId());
     }
 
     @GetMapping("/api/payments/student-refunds")
@@ -57,9 +57,9 @@ public class StudentRequestController {
     }
 
     public record Submission(@NotBlank @Size(max=36) String enrollmentId,
-            @NotBlank @Pattern(regexp="CANCEL|HOLD") String kind,
+            @NotBlank @Pattern(regexp="CANCEL|HOLD|TRANSFER") String kind,
             @NotBlank @Size(max=1000) String reason) {}
-    public record Decision(@NotNull Boolean approved, @NotBlank @Size(max=1000) String note) {}
+    public record Decision(@NotNull Boolean approved, @NotBlank @Size(max=1000) String note, @Size(max=36) String targetClassId) {}
     public record Refund(@NotBlank @Size(max=1000) String note,
             @Pattern(regexp="CASH|BANK_TRANSFER") String method) {}
 }

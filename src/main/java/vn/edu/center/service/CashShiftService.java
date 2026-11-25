@@ -17,11 +17,35 @@ public class CashShiftService {
 
     // All shift writes lock the employee before the shift. Payment callers hold this until commit.
     @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public String requireOpen(String employee) {
+    public String openShiftId(String employee) {
         lockEmployee(employee);
         return sql.queryForList("SELECT id FROM ca_thu_tien WHERE employee_id=? AND status='OPEN' FOR UPDATE",
                 String.class,employee).stream().findFirst()
-                .orElseThrow(()->new IllegalStateException("Hãy mở ca thu tiền trước khi ghi nhận thu hoặc hoàn tiền."));
+                .orElse(null);
+    }
+
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> collections(int year, int page) {
+        if (year < 2000 || year > 9998) throw new IllegalArgumentException("Năm không hợp lệ.");
+        var from = LocalDate.of(year, 1, 1).atStartOfDay();
+        var end = from.plusYears(1);
+        var summary = sql.queryForMap("""
+                SELECT COUNT(*) AS receiptCount,COALESCE(SUM(g.amount),0) AS total,
+                    COALESCE(SUM(CASE WHEN g.method='CASH' THEN g.amount END),0) AS cash,
+                    COALESCE(SUM(CASE WHEN g.method<>'CASH' THEN g.amount END),0) AS transfer
+                FROM giao_dich g WHERE g.status='SUCCESS' AND g.paid_at>=? AND g.paid_at<?
+                """,from,end);
+        var pending = pendingCounterOrders();
+        var receipts = sql.queryForList("""
+                SELECT g.id,g.reference_code AS reference,g.paid_at AS receivedAt,g.amount,g.method,
+                    h.invoice_number AS invoiceNumber,u.full_name AS staffName,n.employee_code AS staffCode,a.username
+                FROM giao_dich g JOIN hoa_don h ON h.id=g.invoice_id
+                LEFT JOIN nhan_vien n ON n.id=g.collected_by LEFT JOIN nguoi_dung u ON u.id=n.user_id
+                LEFT JOIN tai_khoan a ON a.user_id=u.id
+                WHERE g.status='SUCCESS' AND g.paid_at>=? AND g.paid_at<?
+                ORDER BY g.paid_at DESC,g.id DESC LIMIT 20 OFFSET ?
+                """,from,end,(Math.max(page,1)-1L)*20);
+        return Map.of("year",year,"summary",summary,"pending",pending,"receipts",receipts);
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -38,8 +62,60 @@ public class CashShiftService {
         }
         if (sql.queryForObject("SELECT COUNT(*) FROM ca_thu_tien WHERE employee_id=? AND status='OPEN'",
                 Long.class,employee)>0) throw new IllegalStateException("Bạn đã có ca đang mở.");
-        sql.update("INSERT INTO ca_thu_tien(id,employee_id,opening_cash) VALUES (?,?,?)",id,employee,openingCash);
+        sql.update("INSERT INTO ma_ca_thu_tien () VALUES ()");
+        Long sequence = sql.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        sql.update("""
+                INSERT INTO ca_thu_tien(id,employee_id,opening_cash,shift_code)
+                VALUES (?,?,?,CONCAT('CS-',DATE_FORMAT(CURRENT_DATE,'%Y%m%d'),'-',?))
+                """,id,employee,openingCash,String.format(java.util.Locale.ROOT,"%03d",sequence));
         return sql.queryForMap("SELECT * FROM ca_thu_tien WHERE id=?",id);
+    }
+
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> reportInvoice(String id) {
+        var invoice=sql.queryForList("""
+                SELECT CONCAT('HD',invoice_number) AS invoiceCode,total_paid AS totalPaid,
+                       total_due-total_paid AS remainingAmount,status
+                FROM hoa_don WHERE id=?
+                """,id).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var history=sql.queryForList("""
+                SELECT reference_code AS reference,paid_at AS eventAt,method,amount,status
+                FROM giao_dich WHERE invoice_id=?
+                UNION ALL
+                SELECT id,created_at,method,amount,'REFUNDED'
+                FROM hoan_tien_demo WHERE invoice_id=?
+                ORDER BY eventAt DESC,reference DESC LIMIT 20
+                """,id,id);
+        return Map.of("invoice",invoice,"history",history);
+    }
+
+    public boolean hasActiveShift(String employee) {
+        return Boolean.TRUE.equals(sql.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM ca_thu_tien WHERE employee_id=? AND status='OPEN')
+                """,Boolean.class,employee));
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> receiptDetails(String input) {
+        return sql.queryForList("""
+                SELECT h.id,h.invoice_number AS invoiceNumber,v.student_code AS studentCode,
+                    u.full_name AS studentName,k.name AS courseName,
+                    h.total_due+h.discount AS tuition,h.discount,h.total_paid AS totalPaid,h.status,
+                    p.paid_at AS paidAt,COALESCE(nu.full_name,IF(p.id IS NULL,NULL,'Hệ thống thanh toán')) AS collectorName
+                FROM hoa_don h
+                JOIN hoc_vien v ON v.id=h.student_id JOIN nguoi_dung u ON u.id=v.user_id
+                LEFT JOIN chi_tiet_hoa_don i ON i.id=(SELECT MIN(i2.id) FROM chi_tiet_hoa_don i2 WHERE i2.invoice_id=h.id)
+                LEFT JOIN dang_ky_hoc_phan e ON e.id=i.enrollment_id
+                LEFT JOIN lop_hoc c ON c.id=COALESCE(e.class_id,(SELECT o.class_id FROM don_thanh_toan o WHERE o.invoice_id=h.id ORDER BY o.order_code DESC LIMIT 1)) LEFT JOIN hoc_phan m ON m.id=c.module_id
+                LEFT JOIN khoa_hoc k ON k.id=m.course_id
+                LEFT JOIN giao_dich p ON p.id=(
+                    SELECT g.id FROM giao_dich g WHERE g.invoice_id=h.id AND g.status='SUCCESS'
+                    ORDER BY g.paid_at DESC,g.id DESC LIMIT 1)
+                LEFT JOIN nhan_vien n ON n.id=p.collected_by LEFT JOIN nguoi_dung nu ON nu.id=n.user_id
+                WHERE h.id=? OR CONCAT('HD',h.invoice_number)=UPPER(?)
+                ORDER BY (h.id=?) DESC LIMIT 1
+                """,input,input,input).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy hóa đơn."));
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -53,7 +129,61 @@ public class CashShiftService {
                 break;
             }
         }
-        return Map.of("current",current,"history",rows);
+        String shiftId=(String)current.get("id");
+        var pendingCash=pendingCounterOrders();
+        var staff=staffInShift(shiftId);
+        var attributed=attributedInShift(shiftId);
+        return Map.of("current",current,"history",rows,"pendingCash",pendingCash,"staff",staff,"staffOrders",attributed);
+    }
+
+    private List<Map<String,Object>> pendingCounterOrders() {
+        return sql.queryForList("""
+                SELECT o.order_code AS orderCode,o.invoice_id AS invoiceId,h.invoice_number AS invoiceNumber,
+                       u.full_name AS studentName,k.name AS courseName,k.id AS courseId,o.amount,o.created_at AS createdAt,
+                       n.employee_code AS staffCode,nu.full_name AS staffName
+                FROM don_thanh_toan o JOIN hoa_don h ON h.id=o.invoice_id
+                JOIN hoc_vien v ON v.id=o.student_id JOIN nguoi_dung u ON u.id=v.user_id
+                JOIN lop_hoc c ON c.id=o.class_id JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                LEFT JOIN nhan_vien n ON n.id=o.created_by_staff_id LEFT JOIN nguoi_dung nu ON nu.id=n.user_id
+                WHERE o.provider='COUNTER' AND o.status='PENDING' AND h.status='UNPAID'
+                ORDER BY o.created_at DESC,o.order_code DESC
+                """);
+    }
+
+    private List<Map<String,Object>> staffInShift(String shiftId) {
+        return sql.queryForList("""
+                SELECT n.id AS staffId,n.employee_code AS staffCode,u.full_name AS staffName
+                FROM nhan_vien n JOIN nguoi_dung u ON u.id=n.user_id
+                WHERE n.id IN (
+                    SELECT w.employee_id FROM ca_lam_viec w WHERE w.work_day=CURRENT_DATE
+                        AND EXISTS (
+                            SELECT 1 FROM tai_khoan a JOIN tai_khoan_vai_tro r ON r.account_id=a.id
+                            WHERE a.user_id=n.user_id AND r.role_id='TRAINING_STAFF'
+                        )
+                    UNION
+                    SELECT o.created_by_staff_id FROM don_thanh_toan o
+                    WHERE o.provider='COUNTER' AND o.created_at >= CURRENT_DATE
+                      AND o.created_at < CURRENT_DATE+INTERVAL 1 DAY
+                    UNION
+                    SELECT o.created_by_staff_id FROM don_thanh_toan o JOIN giao_dich g ON g.invoice_id=o.invoice_id
+                    WHERE o.provider='COUNTER' AND g.shift_id=? AND g.method='CASH' AND g.status='SUCCESS'
+                ) ORDER BY u.full_name,n.employee_code
+                """,shiftId);
+    }
+
+    private List<Map<String,Object>> attributedInShift(String shiftId) {
+        return sql.queryForList("""
+                SELECT o.created_by_staff_id AS staffId,o.order_code AS orderCode,u.full_name AS studentName,
+                       k.name AS courseName,o.amount,o.status,o.created_at AS createdAt,
+                       SUM(IF(g.id IS NULL,0,g.amount)) AS cashCollected
+                FROM don_thanh_toan o JOIN hoc_vien v ON v.id=o.student_id JOIN nguoi_dung u ON u.id=v.user_id
+                JOIN lop_hoc c ON c.id=o.class_id JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                LEFT JOIN giao_dich g ON g.invoice_id=o.invoice_id AND g.shift_id=? AND g.method='CASH' AND g.status='SUCCESS'
+                WHERE o.provider='COUNTER' AND o.created_by_staff_id IS NOT NULL
+                  AND ((o.created_at >= CURRENT_DATE AND o.created_at < CURRENT_DATE+INTERVAL 1 DAY) OR g.id IS NOT NULL)
+                GROUP BY o.created_by_staff_id,o.order_code,u.full_name,k.name,o.amount,o.status,o.created_at
+                ORDER BY o.created_at DESC,o.order_code DESC
+                """,shiftId);
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -96,6 +226,67 @@ public class CashShiftService {
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> revenueTransactions(LocalDate from,LocalDate to,String query,int page) {
+        if (to.isBefore(from) || from.getYear()<1000 || to.getYear()>9998 || query.length()>100 || page<1) {
+            throw new IllegalArgumentException("Bộ lọc giao dịch không hợp lệ.");
+        }
+        String scope="""
+                FROM (
+                    SELECT CONCAT('P-',g.id) AS row_id,g.paid_at AS event_at,g.reference_code AS reference,
+                        (SELECT MAX(o.order_code) FROM don_thanh_toan o WHERE o.invoice_id=g.invoice_id) AS order_code,
+                        g.invoice_id,h.student_id,g.method,g.amount AS received,0 AS refunded,'RECORDED' AS status,g.collected_by AS collector_id
+                    FROM giao_dich g JOIN hoa_don h ON h.id=g.invoice_id WHERE g.status='SUCCESS'
+                      AND NOT EXISTS(SELECT 1 FROM bien_nhan_thanh_toan r JOIN don_thanh_toan o ON o.order_code=r.order_code
+                          WHERE r.reference=g.reference_code AND COALESCE(r.resolved_invoice_id,o.invoice_id)=g.invoice_id
+                            AND (r.reason IS NULL OR r.resolution='TRANSFER'))
+                    UNION ALL
+                    SELECT CONCAT('O-',r.reference),r.received_at,r.reference,o.order_code,
+                        COALESCE(r.resolved_invoice_id,o.invoice_id),o.student_id,'BANK_TRANSFER',r.amount,0,
+                        IF(r.reason IS NOT NULL AND r.resolution IS NULL,'REVIEW','RECORDED'),NULL
+                    FROM bien_nhan_thanh_toan r JOIN don_thanh_toan o ON o.order_code=r.order_code
+                    UNION ALL
+                    SELECT CONCAT('F-',f.id),f.created_at,f.id,
+                        (SELECT MAX(o.order_code) FROM don_thanh_toan o WHERE o.invoice_id=f.invoice_id),
+                        f.invoice_id,h.student_id,f.method,0,f.amount,'REFUNDED',NULL
+                    FROM hoan_tien_demo f JOIN hoa_don h ON h.id=f.invoice_id
+                    UNION ALL
+                    SELECT CONCAT('R-',r.reference),r.resolved_at,r.reference,o.order_code,o.invoice_id,
+                        o.student_id,'BANK_TRANSFER',0,r.amount,'REFUNDED',NULL
+                    FROM bien_nhan_thanh_toan r JOIN don_thanh_toan o ON o.order_code=r.order_code
+                    WHERE r.resolution IN ('REFUND_DEMO','REFUND_CONFIRMED')
+                    UNION ALL
+                    SELECT CONCAT('U-',s.reference),s.received_at,COALESCE(s.bank_reference,s.reference),NULL,
+                        NULL,NULL,'BANK_TRANSFER',s.amount,0,'REVIEW',NULL
+                    FROM sepay_su_kien s WHERE s.status='UNMATCHED'
+                ) t
+                LEFT JOIN hoc_vien v ON v.id=t.student_id LEFT JOIN nguoi_dung u ON u.id=v.user_id
+                LEFT JOIN hoa_don h ON h.id=t.invoice_id
+                LEFT JOIN don_thanh_toan linked ON linked.order_code=t.order_code
+                LEFT JOIN nhan_vien creator ON creator.id=linked.created_by_staff_id
+                LEFT JOIN nguoi_dung creator_user ON creator_user.id=creator.user_id
+                LEFT JOIN nhan_vien collector ON collector.id=t.collector_id
+                LEFT JOIN nguoi_dung collector_user ON collector_user.id=collector.user_id
+                WHERE t.event_at>=? AND t.event_at<?
+                  AND LOCATE(CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci,
+                      CONVERT(CONCAT_WS(' ',t.reference,t.order_code,u.full_name,t.invoice_id,
+                          IF(h.invoice_number IS NULL,NULL,CONCAT('HD',h.invoice_number))) USING utf8mb4)
+                      COLLATE utf8mb4_0900_ai_ci)>0
+                """;
+        var start=from.atStartOfDay();
+        var end=to.plusDays(1).atStartOfDay();
+        String term=query.strip();
+        long total=sql.queryForObject("SELECT COUNT(*) "+scope,Long.class,start,end,term);
+        long currentPage=Math.min(page,Math.max(1,(total+19)/20));
+        var rows=sql.queryForList("""
+                SELECT t.row_id AS id,t.event_at AS eventAt,t.reference,t.order_code AS orderCode,
+                       u.full_name AS studentName,t.method,t.received,t.refunded,t.received-t.refunded AS net,
+                       t.status,t.invoice_id AS invoiceId,creator_user.full_name AS registeredBy, collector_user.full_name AS collectedBy,
+                       IF(h.invoice_number IS NULL,NULL,CONCAT('HD',h.invoice_number)) AS invoiceCode
+                """+scope+" ORDER BY t.event_at DESC,t.row_id DESC LIMIT 20 OFFSET ?",start,end,term,(currentPage-1)*20);
+        return Map.of("items",rows,"total",total,"page",currentPage);
+    }
+
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> revenue(LocalDate from,LocalDate to) {
         if (to.isBefore(from) || from.getYear()<1000 || to.getYear()>9998) {
             throw new IllegalArgumentException("Khoảng ngày không hợp lệ.");
@@ -121,7 +312,8 @@ public class CashShiftService {
                     UNION ALL
                     SELECT received_at,amount,0,0,0,amount FROM sepay_su_kien WHERE status='UNMATCHED'
                     UNION ALL
-                    SELECT r.resolved_at,0,r.amount,0,0,0 FROM bien_nhan_thanh_toan r WHERE r.resolution='REFUND_DEMO'
+                    SELECT r.resolved_at,0,r.amount,0,0,0 FROM bien_nhan_thanh_toan r
+                    WHERE r.resolution IN ('REFUND_DEMO','REFUND_CONFIRMED')
                 ) movements
                 WHERE event_at>=? AND event_at<? GROUP BY DATE(event_at) ORDER BY day
                 """,from.atStartOfDay(),to.plusDays(1).atStartOfDay());

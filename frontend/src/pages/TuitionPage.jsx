@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { api } from '../services/api.js';
+import PaginatedTable from '../components/PaginatedTable.jsx';
+
 
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 export const money = amount => currency.format(amount);
@@ -71,68 +73,40 @@ export function PaymentForm({ onError }) {
     return () => { active = false; clearInterval(timer); };
   }, [onError]);
 
-  const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState(null);
-
-  async function submit(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    setBusy(true);
-    setReceipt(null);
-    onError(null);
-    try {
-      const payment = await api.pay(data.get('invoiceId').trim(), {
-        amount: data.get('amount'),
-        method: data.get('method'),
-        referenceCode: data.get('referenceCode').trim(),
-      });
-      setReceipt(payment);
-      form.reset();
-    } catch (error) {
-      onError(error);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return <section className="panel">
-    <h2>Ghi nhận học phí</h2>
-    <p>Cần mở ca thu tiền trước khi ghi nhận thu hoặc hoàn tiền demo.</p>
+    <h1>Giao dịch và đối soát online</h1>
     <h3>Đối soát và lịch sử giao dịch thanh toán</h3>
     {reviewLoading && <p>Đang tải giao dịch…</p>}
     {!reviewLoading && reviews.length === 0 && <p>Chưa có giao dịch cần đối soát.</p>}
-    <ul>{reviews.map(item => <li key={item.reference}>
-      Đơn {item.orderCode} · Lớp {item.classCode} · Học viên {item.studentId} ·
-      Nhận {money(item.receivedAmount)} / {money(item.expectedAmount)} ·
-      Mã giao dịch {item.reference} · {item.reason}
-      <ReviewActions item={item} onError={onError} onResolved={async () => setReviews(await api.paymentReviews())} />
-    </li>)}</ul>
+    <PaginatedTable label="Giao dịch cần đối soát" rows={reviews} rowKey={item => item.reference}
+      columns={[
+        { label: 'Đơn', render: item => item.orderCode },
+        { label: 'Lớp', render: item => item.classCode || '—' },
+        { label: 'Học viên', render: item => item.studentId },
+        { label: 'Đã nhận / phải thu', className: 'money', render: item => money(item.receivedAmount) + ' / ' + money(item.expectedAmount) },
+        { label: 'Mã giao dịch', render: item => item.reference },
+        { label: 'Lý do', render: item => item.reason },
+        { label: 'Xử lý', render: item => <ReviewActions item={item} onError={onError}
+          onResolved={async () => setReviews(await api.paymentReviews())} /> },
+      ]} />
     {unmatched.length > 0 && <>
       <h3>Giao dịch SePay chưa khớp đơn</h3>
-      <ul>{unmatched.map(item => <li key={item.transactionId}>
-        Giao dịch {item.transactionId} · {money(item.amount)} · {item.content} · Tham chiếu {item.bankReference}
-      </li>)}</ul>
+      <PaginatedTable label="Giao dịch SePay chưa khớp đơn" rows={unmatched} rowKey={item => item.transactionId}
+        columns={[
+          { label: 'Mã giao dịch', render: item => item.transactionId },
+          { label: 'Số tiền', className: 'money', render: item => money(item.amount) },
+          { label: 'Nội dung', render: item => item.content },
+          { label: 'Tham chiếu ngân hàng', render: item => item.bankReference || '—' },
+        ]} />
     </>}
-    <form onSubmit={submit}>
-      <fieldset disabled={busy}>
-        <label>Mã hóa đơn<input name="invoiceId" required maxLength={36} /></label>
-        <label>Số tiền (₫)<input name="amount" type="number" required min="0.01" max="9999999999999.99" step="0.01" /></label>
-        <label>Phương thức<select name="method">
-          <option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option>
-        </select></label>
-        <label>Mã tham chiếu<input name="referenceCode" required maxLength={100} /></label>
-        <button>{busy ? 'Đang ghi nhận…' : 'Ghi nhận khoản thu'}</button>
-      </fieldset>
-    </form>
-    {receipt && <p role="status">Đã ghi nhận {money(receipt.amount)} · Mã tham chiếu {receipt.referenceCode}</p>}
   </section>;
 }
 
 function ReviewActions({ item, onError, onResolved }) {
   const [classes, setClasses] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [action, setAction] = useState('TRANSFER');
+  const refundAction = item.demo ? 'REFUND_DEMO' : 'REFUND_CONFIRMED';
+  const [action, setAction] = useState(item.orderStatus === 'REVIEW' ? 'TRANSFER' : refundAction);
 
   useEffect(() => {
     if (item.resolution) return;
@@ -143,7 +117,8 @@ function ReviewActions({ item, onError, onResolved }) {
   }, [item.reference, item.resolution, onError]);
 
   if (item.resolution) return <p role="status">
-    {item.resolution === 'TRANSFER' ? 'Đã chuyển lớp' : 'Đã ghi nhận hoàn tiền demo'}
+    {item.resolution === 'TRANSFER' ? 'Đã chuyển lớp'
+      : item.resolution === 'REFUND_DEMO' ? 'Đã ghi nhận hoàn tiền demo' : 'Đã xác nhận hoàn tiền'}
     {' · '}{item.resolutionNote} · Người xử lý {item.resolvedBy}
     {item.resolvedAt && <> · {new Date(item.resolvedAt).toLocaleString('vi-VN')}</>}
   </p>;
@@ -151,6 +126,9 @@ function ReviewActions({ item, onError, onResolved }) {
   async function resolve(event) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    if (action === 'REFUND_CONFIRMED' && !window.confirm(
+      'Xác nhận đã chuyển hoàn toàn bộ ' + money(item.receivedAmount) + ' qua ngân hàng?'
+    )) return;
     setBusy(true);
     onError(null);
     try {
@@ -168,14 +146,15 @@ function ReviewActions({ item, onError, onResolved }) {
   return <form onSubmit={resolve}>
     <fieldset disabled={busy}>
       <label>Xử lý giao dịch<select value={action} onChange={event => setAction(event.target.value)}>
-        <option value="TRANSFER">Chuyển sang lớp còn chỗ</option>
-        <option value="REFUND_DEMO">Ghi nhận hoàn tiền demo</option>
+        {item.orderStatus === 'REVIEW' && <option value="TRANSFER">Chuyển sang lớp còn chỗ</option>}
+        <option value={refundAction}>{item.demo ? 'Ghi nhận hoàn tiền demo' : 'Xác nhận đã hoàn qua ngân hàng'}</option>
       </select></label>
       {action === 'TRANSFER' && <label>Lớp nhận cùng học phần<select name="targetClassId" required>
         <option value="">Chọn lớp nhận</option>
         {classes.map(item => <option key={item.id} value={item.id}>{item.classCode} · Còn {item.remainingSeats} chỗ</option>)}
       </select></label>}
-      <label>Ghi chú xử lý<input name="note" required maxLength={255} /></label>
+      <label>{action === 'REFUND_CONFIRMED' ? 'Mã chứng từ và ghi chú hoàn tiền' : 'Ghi chú xử lý'}
+        <input name="note" required maxLength={255} /></label>
       <button disabled={action === 'TRANSFER' && classes.length === 0}>Xác nhận xử lý</button>
     </fieldset>
   </form>;

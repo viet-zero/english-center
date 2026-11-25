@@ -26,6 +26,23 @@ public class CourseController {
         return catalog.listCourses(false);
     }
 
+    @GetMapping("/catalog/courses/{courseId}/classes")
+    public List<CourseService.OpenClass> publicClasses(@PathVariable String courseId) {
+        return catalog.listCourseOpenClasses(courseId);
+    }
+
+    @GetMapping("/training/courses/{courseId}/classes")
+    public List<vn.edu.center.entity.Classroom> managedClasses(@PathVariable String courseId) {
+        return catalog.listCourseClasses(courseId);
+    }
+
+    @PostMapping("/training/courses/{courseId}/classes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public vn.edu.center.entity.Classroom createClass(@PathVariable String courseId,
+            @Valid @RequestBody CourseService.ClassRequest request) {
+        return catalog.createCourseClass(courseId,request);
+    }
+
     @GetMapping("/catalog/courses/{courseId}/modules")
     public List<Module> activeModules(@PathVariable String courseId) {
         return catalog.listModules(courseId, false);

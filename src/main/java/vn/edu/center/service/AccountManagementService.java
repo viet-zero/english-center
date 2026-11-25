@@ -88,7 +88,8 @@ public class AccountManagementService {
         }
         String encoded=encodeNewPassword(hash,request.newPassword(),request.confirmPassword());
         sql.update("""
-                UPDATE tai_khoan SET password_hash=?,failed_login_count=0,auth_version=auth_version+1 WHERE username=?
+                UPDATE tai_khoan SET password_hash=?,failed_login_count=0,is_first_login=FALSE,
+                    auth_version=auth_version+1 WHERE username=?
                 """,encoded,username);
         sql.update("UPDATE password_reset SET used_at=CURRENT_TIMESTAMP WHERE account_id=? AND used_at IS NULL",account.get("id"));
     }
@@ -106,7 +107,7 @@ public class AccountManagementService {
 
     public record Update(
             @NotBlank @Size(max = 150) String fullName,
-            @Pattern(regexp = "^$|0[0-9]{9}") String phone,
+            @Pattern(regexp = "(?:[0-9]{9,15})?", message = "Số điện thoại cần có từ 9 đến 15 chữ số.") String phone,
             @Email @Size(max = 254) String email,
             @Size(max = 20) String identityNumber,
             @NotBlank @Pattern(regexp = "ACTIVE|LOCKED") String status,

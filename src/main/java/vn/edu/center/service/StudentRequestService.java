@@ -17,25 +17,30 @@ public class StudentRequestService {
     private final JdbcTemplate sql;
     private final NotificationService notifications;
     private final CashShiftService shifts;
+    private final StaffEnrollmentService staff;
     private static final String REQUESTS = """
             SELECT r.id, r.enrollment_id AS enrollmentId, r.kind, r.reason, r.status,
                    r.created_at AS createdAt, r.review_note AS reviewNote, r.reviewed_by AS reviewedBy,
                    r.reviewed_at AS reviewedAt, r.paid_amount AS paidAmount,
                    r.remaining_value AS remainingValue, r.total_lessons AS totalLessons,
-                   r.elapsed_lessons AS elapsedLessons, e.student_id AS studentId, c.class_code AS classCode,
-                   u.full_name AS fullName, CONCAT('HD', i.invoice_number) AS invoiceCode,
+                   r.elapsed_lessons AS elapsedLessons, e.student_id AS studentId, COALESCE(source.class_code,c.class_code) AS classCode,
+                   target.class_code AS targetClassCode,
+                   u.full_name AS fullName, u.phone AS studentPhone, CONCAT('HD', i.invoice_number) AS invoiceCode,
                    f.note AS refundNote, f.created_at AS refundedAt
             FROM yeu_cau_hoc_vien r JOIN dang_ky_hoc_phan e ON e.id = r.enrollment_id
             JOIN lop_hoc c ON c.id = e.class_id JOIN hoc_vien s ON s.id = e.student_id
             JOIN nguoi_dung u ON u.id = s.user_id
             JOIN chi_tiet_hoa_don d ON d.enrollment_id = e.id JOIN hoa_don i ON i.id = d.invoice_id
+            LEFT JOIN lop_hoc source ON source.id=r.source_class_id
+            LEFT JOIN lop_hoc target ON target.id=r.target_class_id
             LEFT JOIN hoan_tien_demo f ON f.request_id = r.id
             """;
 
-    public StudentRequestService(JdbcTemplate sql, NotificationService notifications, CashShiftService shifts) {
+    public StudentRequestService(JdbcTemplate sql, NotificationService notifications, CashShiftService shifts, StaffEnrollmentService staff) {
         this.sql = sql;
         this.notifications = notifications;
         this.shifts = shifts;
+        this.staff = staff;
     }
 
     public List<Map<String, Object>> studentRequests(String student) {
@@ -56,6 +61,7 @@ public class StudentRequestService {
     public List<Map<String, Object>> enrollments(String student) {
         return sql.queryForList("""
                 SELECT e.id, c.class_code AS classCode, m.name AS moduleName,
+                       (c.start_date>CURRENT_DATE AND c.finalized_at IS NULL) AS canTransfer,
                        i.total_paid AS paidAmount,
                        (SELECT COUNT(*) FROM lich_hoc l WHERE l.class_id = c.id AND l.status <> 'CANCELLED') AS totalLessons,
                        (SELECT COUNT(*) FROM lich_hoc l WHERE l.class_id = c.id AND l.status <> 'CANCELLED'
@@ -71,25 +77,38 @@ public class StudentRequestService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public String submit(String student, String enrollmentId, String kind, String reason) {
         var context = lockEnrollment(enrollmentId, student);
-        eligibility(context);
+        boolean transfer = "TRANSFER".equals(kind);
+        if (transfer) {
+            if (staff.classes(enrollmentId).isEmpty()) throw new IllegalStateException("Chưa có lớp nhận phù hợp.");
+        } else {
+            eligibility(context);
+        }
         if (sql.queryForObject("""
                 SELECT COUNT(*) FROM yeu_cau_hoc_vien WHERE enrollment_id = ? AND status = 'PENDING'
                 """, Long.class, enrollmentId) > 0) throw new IllegalStateException("Lớp này đã có yêu cầu chờ duyệt.");
         String id = UUID.randomUUID().toString();
-        sql.update("INSERT INTO yeu_cau_hoc_vien(id,enrollment_id,kind,reason) VALUES (?,?,?,?)",
-                id, enrollmentId, kind, reason.strip());
-        notifications.notifyStudent(student, "Đã tiếp nhận yêu cầu " + ("CANCEL".equals(kind) ? "hủy" : "bảo lưu")
+        sql.update("INSERT INTO yeu_cau_hoc_vien(id,enrollment_id,kind,reason,source_class_id) VALUES (?,?,?,?,?)",
+                id, enrollmentId, kind, reason.strip(), transfer ? context.classId() : null);
+        notifications.notifyStudent(student, "Đã tiếp nhận yêu cầu " + (transfer ? "đổi" : "CANCEL".equals(kind) ? "hủy" : "bảo lưu")
                 + " lớp " + context.classCode() + ".");
         return id;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void review(String id, String employee, boolean approved, String note) {
+    public void review(String id, String employee, boolean approved, String note, String targetClassId) {
         var request = lockRequest(id);
         String desired = approved ? "APPROVED" : "REJECTED";
         if (!"PENDING".equals(request.get("status"))) {
+            if ("TRANSFER".equals(request.get("kind")) && approved &&
+                    !java.util.Objects.equals(targetClassId, request.get("target_class_id"))) {
+                throw new IllegalStateException("Yêu cầu đã được xử lý. Hãy tải lại danh sách.");
+            }
             if (desired.equals(request.get("status")) || (approved && "REFUNDED".equals(request.get("status")))) return;
             throw new IllegalStateException("Yêu cầu đã được xử lý.");
+        }
+        if ("TRANSFER".equals(request.get("kind"))) {
+            reviewTransfer(id, employee, approved, note, targetClassId, request);
+            return;
         }
         var context = lockEnrollment((String) request.get("enrollment_id"), null);
         BigDecimal value = null;
@@ -138,10 +157,28 @@ public class StudentRequestService {
         }
         sql.update("""
                 INSERT INTO hoan_tien_demo(id,request_id,invoice_id,amount,employee_id,note,shift_id,method) VALUES (?,?,?,?,?,?,?,?)
-                """, UUID.randomUUID().toString(), id, invoiceId, amount, employee, note.strip(),shifts.requireOpen(employee),method);
+                """, UUID.randomUUID().toString(), id, invoiceId, amount, employee, note.strip(),"CASH".equals(method) ? shifts.openShiftId(employee) : null,method);
         sql.update("UPDATE yeu_cau_hoc_vien SET status='REFUNDED' WHERE id=?", id);
         notifications.notifyStudent((String) enrollment.get("student_id"), "Đã ghi nhận hoàn tiền demo "
                 + amount.toPlainString() + " ₫ cho yêu cầu " + id + ".");
+    }
+
+    private void reviewTransfer(String id, String employee, boolean approved, String note,
+            String target, Map<String, Object> request) {
+        String enrollment = (String) request.get("enrollment_id");
+        String source = (String) request.get("source_class_id");
+        if (approved) {
+            if (source.equals(target)) throw new IllegalArgumentException("Hãy chọn lớp khác lớp hiện tại.");
+            staff.assign(enrollment, source, target, id);
+        }
+        sql.update("""
+                UPDATE yeu_cau_hoc_vien SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP,
+                    review_note=?, target_class_id=? WHERE id=?
+                """, approved ? "APPROVED" : "REJECTED", employee, note.strip(), approved ? target : null, id);
+        if (!approved) {
+            String student = sql.queryForObject("SELECT student_id FROM dang_ky_hoc_phan WHERE id=?", String.class, enrollment);
+            notifications.notifyStudent(student, "Yêu cầu đổi lớp đã bị từ chối.");
+        }
     }
 
     private Map<String, Object> lockRequest(String id) {

@@ -1,6 +1,16 @@
 import React from 'react';
 
 const labels = {
+  PENDING: ['Chờ thanh toán', 'warning'],
+  PAID_PENDING_ASSIGNMENT: ['Đã thanh toán – Chờ xếp lớp', 'info'],
+  ENROLLED: ['Đã xếp lớp', 'success'],
+  ASSIGNED: ['Đã xếp lớp', 'success'],
+  STUDYING: ['Đang học', 'success'],
+  ON_HOLD: ['Bảo lưu', 'hold'],
+  CANCELLED: ['Đã hủy', 'cancelled'],
+  COMPLETED: ['Hoàn thành', 'complete'],
+  REVIEW: ['Cần đối soát', 'warning'],
+  REFUNDED: ['Đã hoàn tiền', 'info'],
   UNPAID: ['Chưa thanh toán', 'error'],
   PARTIAL: ['Đóng một phần', 'warning'],
   PAID: ['Đã thanh toán', 'success'],

@@ -5,7 +5,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, options) {
+export async function request(path, options) {
   const response = await fetch('/api' + path, {
     credentials: 'same-origin',
     cache: 'no-store',
@@ -36,9 +36,28 @@ async function post(path, body, contentType, method = 'POST') {
 }
 
 const id = encodeURIComponent;
-const json = (path, data, method) => post(path, JSON.stringify(data), 'application/json', method);
+export const json = (path, data, method) => post(path, JSON.stringify(data), 'application/json', method);
 
 export const api = {
+  courseClasses: courseId => request('/catalog/courses/' + id(courseId) + '/classes'),
+  managedCourseClasses: courseId => request('/training/courses/' + id(courseId) + '/classes'),
+  createCourseClass: (courseId, body) => json('/training/courses/' + id(courseId) + '/classes', body),
+  workSchedule: (scope, day) => request((scope === 'admin' ? '/admin' : '/training') + '/work-schedule?day=' + id(day)),
+  workEmployees: () => request('/admin/work-schedule/employees'),
+  createWorkShift: body => json('/admin/work-schedule', body),
+  openCounter: (classId, preferredShift) => json('/enrollments/counter', { classId, preferredShift }),
+  openCourseCounter: (courseId, preferredShift) => json('/enrollments/course-counter', { courseId, preferredShift }),
+  openCourseCheckout: (courseId, couponCode, preferredShift) => json('/enrollments/course-checkout',
+    { courseId, couponCode: couponCode?.trim() || undefined, preferredShift }),
+  staffCounter: body => json('/training/registrations/counter', body),
+  staffSearch: (q, signal) => request('/staff/search?q=' + id(q), { signal }),
+  staffStudents: (q, signal) => request('/staff/students?q=' + id(q), { signal }),
+  staffRegistrations: (studentId, page, signal, courseId) => request('/training/registrations?' +
+    new URLSearchParams({ page, ...(studentId && { studentId }), ...(courseId && { courseId }) }), { signal }),
+  assignmentClasses: registration => request('/training/registrations/' + id(registration) + '/classes'),
+  placementCounts: () => request('/training/registrations/counts'),
+  assignClass: (registration, expectedClassId, targetClassId) => json(
+    '/training/registrations/' + id(registration) + '/assign', { expectedClassId, targetClassId }),
   coupons: () => request('/admin/discounts'),
   createCoupon: data => json('/admin/discounts', data),
   updateCoupon: (couponId, data) => json('/admin/discounts/' + id(couponId), data, 'PUT'),
@@ -46,10 +65,18 @@ export const api = {
   forgotPassword: email => json('/auth/password/forgot', { email }),
   resetPassword: data => json('/auth/password/reset', data),
   passwordResetEmails: () => request('/admin/password-reset-emails'),
+  headerShift: () => request('/auth/header-shift'),
+  tuitionSummary: signal => request('/enrollments/tuition-summary', { signal }),
+  activeCashShift: () => request('/accounting/shifts/current-status'),
+  accountingInvoice: code => request('/accounting/invoices/lookup?code=' + encodeURIComponent(code)),
+  yearlyCollections: (year, page) => request('/accounting/tuition/yearly-summary?year=' + id(year) + '&page=' + id(page)),
   cashShifts: () => request('/accounting/shifts'),
   openCashShift: data => json('/accounting/shifts', data),
   closeCashShift: (shiftId, data) => json('/accounting/shifts/' + id(shiftId) + '/close', data),
   revenue: (from, to) => request('/accounting/revenue?from=' + id(from) + '&to=' + id(to)),
+  revenueTransactions: (from, to, q, page) => request('/accounting/revenue/transactions?' +
+    new URLSearchParams({ from, to, q, page })),
+  revenueInvoice: invoiceId => request('/accounting/revenue/invoices/' + id(invoiceId)),
   completionClasses: scope => request((scope === 'training' ? '/training' : '/academics/teacher') + '/completion/classes'),
   completionClass: (scope, classId) => request((scope === 'training' ? '/training' : '/academics/teacher') + '/completion/classes/' + id(classId)),
   completionPolicy: (classId, data) => json('/training/completion/classes/' + id(classId) + '/policy', data, 'PUT'),
@@ -72,7 +99,7 @@ export const api = {
   submitAssignment: (classId, assignmentId, answer) => json(
     '/academics/student/classes/' + id(classId) + '/assignments/' + id(assignmentId) + '/submission',
     { answer }, 'PUT'),
-  academicClasses: scope => request('/academics/' + scope + '/classes'),
+  academicClasses: (scope, signal) => request('/academics/' + scope + '/classes', { signal }),
   academicClass: (scope, classId) => request('/academics/' + scope + '/classes/' + id(classId)),
   createExam: (classId, exam) => json('/academics/teacher/classes/' + id(classId) + '/exams', exam),
   attendanceRoster: (classId, lessonId) => request('/academics/teacher/classes/' + id(classId) + '/lessons/' + id(lessonId) + '/attendance'),
@@ -92,6 +119,9 @@ export const api = {
   schedulingRooms: (day, shift) => request('/training/room-scheduling/rooms?day=' + id(day) + '&shift=' + id(shift)),
   scheduleRoom: data => json('/training/room-scheduling', data),
   trainingExams: () => request('/training/exams'),
+  examOptions: () => request('/training/exams/options'),
+  updateJointExam: body => json('/training/exams/joint', body, 'PUT'),
+  createJointExam: body => json('/training/exams/joint', body),
   invigilators: () => request('/training/exams/invigilators'),
   updateExam: (examId, data) => json('/training/exams/' + id(examId), data, 'PUT'),
   updateCourse: (courseId, data) => json('/training/courses/' + id(courseId), data, 'PUT'),
@@ -117,8 +147,15 @@ export const api = {
   classes: moduleId => request('/catalog/modules/' + id(moduleId) + '/classes'),
   paymentMode: () => request('/enrollments/payment-mode'),
   demoPayment: code => json('/enrollments/checkout/' + id(code) + '/demo-payment', {}),
-  openCheckout: (classId, couponCode) => json('/enrollments/checkout', { classId, couponCode: couponCode?.trim() || undefined }),
-  checkoutStatus: orderCode => request('/enrollments/checkout/' + id(orderCode)),
+  openCheckout: (classId, couponCode, preferredShift) => json('/enrollments/checkout',
+    { classId, couponCode: couponCode?.trim() || undefined, preferredShift }),
+  checkoutStatus: (orderCode, signal) => request('/enrollments/checkout/' + id(orderCode), { signal }),
+  studentOrders: page => request('/enrollments?page=' + id(page)),
+  registeredCourses: () => request('/enrollments/registered-courses'),
+  browseOrders: (filters, signal) => request('/enrollments/orders?' + new URLSearchParams(
+    Object.entries(filters).filter(([, value]) => value !== ''),
+  ), { signal }),
+  cancelCheckout: code => json('/enrollments/checkout/' + id(code) + '/cancel', {}),
   reviewClasses: reference => request('/payments/reviews/' + id(reference) + '/classes'),
   resolveReview: (reference, data) => json('/payments/reviews/' + id(reference) + '/resolve', data),
   unmatchedPayments: () => request('/payments/sepay/unmatched'),

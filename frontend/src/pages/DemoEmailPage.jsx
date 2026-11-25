@@ -1,35 +1,52 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import PaginatedTable from '../components/PaginatedTable.jsx';
 import { api } from '../services/api.js';
 
 export default function DemoEmailPage({ onError }) {
   const [items, setItems] = useState([]);
   const [disabled, setDisabled] = useState(false);
   const [busy, setBusy] = useState(true);
-  async function refresh() {
+  const [loaded, setLoaded] = useState(false);
+
+  const refresh = useCallback(async (active = () => true) => {
     setBusy(true);
-    try { setItems(await api.passwordResetEmails()); setDisabled(false); }
-    catch (error) { if (error.status === 404) setDisabled(true); else onError(error); }
-    finally { setBusy(false); }
-  }
-  useEffect(() => {
-    let active = true;
-    api.passwordResetEmails().then(rows => { if (active) setItems(rows); })
-      .catch(error => { if (active) { if (error.status === 404) setDisabled(true); else onError(error); } })
-      .finally(() => { if (active) setBusy(false); });
-    return () => { active = false; };
+    setLoaded(false);
+    onError(null);
+    try {
+      const rows = await api.passwordResetEmails();
+      if (!active()) return;
+      setItems(rows);
+      setDisabled(false);
+      setLoaded(true);
+    } catch (error) {
+      if (active()) {
+        if (error.status === 404) setDisabled(true);
+        else onError(error);
+      }
+    } finally {
+      if (active()) setBusy(false);
+    }
   }, [onError]);
+  useEffect(() => {
+    let mounted = true;
+    refresh(() => mounted);
+    return () => { mounted = false; };
+  }, [refresh]);
+
   return <section className="panel">
-    <h1>Email khôi phục giả lập</h1>
-    <p>Hộp thư dùng để kiểm thử đặt lại mật khẩu trong chế độ email demo.</p>
-    <button disabled={busy} onClick={refresh}>Tải lại hộp thư demo</button>
-    {disabled && <p>Chế độ email giả lập chưa được bật trên server.</p>}
-    {!busy && !disabled && items.length === 0 && <p>Chưa có email khôi phục.</p>}
-    {items.map(item => <article key={item.id}>
-      <h2>{item.subject}</h2>
-      <p>Gửi đến {item.recipient}</p>
-      <p>Hết hạn lúc {new Date(item.expiresAt).toLocaleString('vi-VN')}</p>
-      {item.valid ? <a href={item.resetUrl} target="_blank" rel="noreferrer">Mở liên kết đặt lại mật khẩu</a>
-        : <p>Liên kết đã hết hiệu lực.</p>}
-    </article>)}
+    <h1>Hộp thư khôi phục demo</h1>
+    <p>Dùng để thử chức năng Quên mật khẩu. Khi bật chế độ demo, liên kết đặt lại mật khẩu xuất hiện ở đây thay cho email gửi đến người dùng.</p>
+    <button disabled={busy} onClick={() => refresh()}>Tải lại hộp thư demo</button>
+    {busy && <p role="status">Đang tải hộp thư…</p>}
+    {!busy && disabled && <p>Máy chủ đang tắt chế độ email demo.</p>}
+    {!busy && loaded && <PaginatedTable label="Hộp thư khôi phục demo" rows={items} empty="Chưa có email khôi phục."
+      columns={['Người nhận', 'Tiêu đề', 'Hết hạn', 'Trạng thái', 'Thao tác']}
+      renderRow={item => <tr key={item.id}>
+        <td>{item.recipient}</td>
+        <td>{item.subject}</td>
+        <td>{item.expiresAt ? new Date(item.expiresAt).toLocaleString('vi-VN') : 'Khi dùng hoặc yêu cầu mã mới'}</td>
+        <td>{item.valid ? 'Còn hiệu lực' : 'Đã hết hiệu lực'}</td>
+        <td>{item.valid ? <a href={item.resetUrl} target="_blank" rel="noreferrer">Mở liên kết đặt lại mật khẩu</a> : '—'}</td>
+      </tr>} />}
   </section>;
 }

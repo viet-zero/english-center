@@ -1,4 +1,47 @@
+## Mật khẩu lần đầu và mã tự sinh
+
+Sau migration 24, chạy `25-first-login-password.sql` trên schema demo trước khi khởi động backend mới. Tài khoản đang có tiếp tục dùng mật khẩu hiện tại. Tài khoản tạo qua web phải đổi mật khẩu lần đầu. Khi đổi xong, đăng nhập lại bằng mật khẩu mới. Mã học viên và nhân viên được cấp tự động; nhân viên nhiều vai trò ưu tiên mã QT nếu có vai trò quản trị, sau đó đến KT rồi NV. Khóa mới có ID tự sinh, lớp mới có mã LH tự sinh.
+
 # Demo tích hợp English Center
+
+## Học phí theo khóa học
+
+Chạy [23-course-tuition.sql](23-course-tuition.sql) rồi [24-course-registration-scope.sql](24-course-registration-scope.sql) sau migration 22, mỗi file một lần, rồi khởi động lại web. Trong **Danh mục đào tạo**, nhập học phí trọn khóa và thêm lớp trực tiếp từ khóa. Các lớp sáng và tối dùng chung mức giá của khóa. Với khóa cũ có đúng một học phần đang mở, migration lấy mức giá đó. Với các khóa còn lại, kiểm tra và nhập giá trong danh mục trước khi tạo đơn mới. Đơn và hóa đơn đã lập giữ số tiền đã chốt.
+
+Với cả khóa cũ, lần đăng ký mới kiểm tra theo khóa và từ chối nếu học viên đã có hồ sơ đăng ký cho khóa đó. Kế toán thu chính xác số còn phải đóng, gồm phần còn thiếu của hóa đơn cũ đã thu một phần. Đào tạo chỉ xếp lớp sau khi đủ học phí. Lớp nhận phải cùng khóa, còn chỗ và đúng ca đã chọn. Hồ sơ và hóa đơn lịch sử giữ nguyên. Chứng chỉ cho đăng ký mới xét kết quả của lớp đã học và học phí của khóa.
+
+## Đăng nhập theo số điện thoại và xem lịch làm việc
+
+Sau migration 21, chạy [22-staff-codes-and-schedule.sql](22-staff-codes-and-schedule.sql) một lần rồi khởi động lại. Web đăng nhập bằng số điện thoại đã lưu trong hồ sơ. Tài khoản demo dùng mật khẩu `123456`, với các số `000000000` (Quản trị viên), `000000002` (Đào tạo), `000000003` (Kế toán), `000000004` (Học viên), `000000005` (Giảng viên). Với hồ sơ cũ khác, quản trị viên bổ sung số điện thoại ở **Quản lý tài khoản**. Quản trị viên có mục **Lịch làm việc nhân viên** để tạo ca. Nhân viên Đào tạo xem ca của mình ở **Lịch làm việc của tôi** và bấm vào một ngày trong **Lịch giảng dạy** để xem lớp, phòng và giảng viên.
+
+MySQL lưu mật khẩu tài khoản dưới dạng hash BCrypt. Giao diện gửi mật khẩu người dùng nhập đến backend để xác thực và dùng cookie phiên sau khi đăng nhập. Mật khẩu demo là dữ liệu mẫu. Khi chia sẻ qua Internet, cần HTTPS và tài khoản riêng có mật khẩu mạnh.
+
+### Mở trên máy khác cùng Wi-Fi
+
+Khởi động backend bằng `start-demo.cmd` như thường lệ. Khi frontend cổng 5175 đang chạy, có thể để nguyên và mở thêm cửa sổ CMD để bật frontend ở cổng 5176 cho mạng nội bộ. Chạy `cd /d "D:\my_code\english-center-1\frontend" && npm run dev -- --host 0.0.0.0 --port 5176 --strictPort`. Dùng `ipconfig` lấy địa chỉ IPv4 của máy chủ. Từ máy tính hoặc điện thoại cùng Wi-Fi, mở `http://IP_MAY_CHU:5176`. Nếu Windows hỏi quyền mạng, cho phép trên mạng riêng phù hợp. Máy chủ phải còn chạy.
+
+Để truy cập từ ngoài Wi-Fi bằng tên miền, cần hosting hoặc reverse proxy công khai có HTTPS. Trỏ tên miền về nơi đó và phục vụ bản build React, đồng thời chuyển `/api` và WebSocket sang backend. Tên miền riêng không tự biến địa chỉ localhost thành địa chỉ công khai.
+
+## Thu tiền rồi xếp lớp
+
+Với database demo đã chạy đến migration 20, chạy [21-paid-pending-assignment.sql](21-paid-pending-assignment.sql) một lần trước khi khởi động bản mới. Học viên chọn lớp mong muốn và bấm **Lấy hóa đơn thu tại quầy**, sau đó mở hóa đơn để lấy mã HD. Kế toán mở ca thu rồi ghi nhận đủ học phí theo mã đó. Đơn xuất hiện ở trạng thái **Đã thanh toán – Chờ xếp lớp** và chưa chiếm chỗ hay hiện trong lịch học.
+
+Đào tạo mở **Đăng ký và xếp lớp**, chọn **Xếp lớp** trên dòng đang chờ rồi chọn lớp còn chỗ cùng học phần. Sau khi xác nhận, học viên mới thấy lớp và lịch. Thanh toán SePay demo cũng đưa đăng ký về danh sách chờ. Lớp chọn lúc làm đơn là nguyện vọng và Đào tạo có thể chọn lại.
+
+Để thử phiếu chi, học viên gửi yêu cầu hủy đủ điều kiện, Đào tạo duyệt và kế toán mở **Hoàn tiền yêu cầu hủy → Tạo phiếu chi**. Cần bật chế độ demo và có ca thu đang mở. Khoản hoàn demo được ghi vào MySQL và hiện trên hóa đơn.
+
+## Bộ dữ liệu mẫu thu tại quầy
+
+Trên database `english_center_demo` đã có đủ migration đến 20, mở [demo-nghiep-vu-tai-quay.sql](demo-nghiep-vu-tai-quay.sql) trong Workbench và chạy một lần. Bật chế độ dừng khi có lỗi trong trình soạn SQL. Nếu gặp lỗi khi đang chạy, thực hiện `ROLLBACK` trên cùng kết nối trước khi xử lý. Bộ này dùng phòng P101, P102, P201 và các hóa đơn thu tiền mặt hoặc chuyển khoản tại quầy. Không tạo phòng, bài thi hay giao dịch thanh toán online. Các ngày trong bộ mẫu cố định để minh họa tại ngày 21/11/2026.
+
+Tài khoản mới dùng mật khẩu demo `123456`. Dùng `mau.training` để chốt điểm lớp ENG001-A. Điểm có sẵn là Nam 7.5 và Lan 4.5, với ngưỡng 6.0. Sau khi chốt, Nam có thể nhận PDF chứng chỉ qua luồng của ứng dụng. Học viên dùng `mau.nam` và `mau.lan` để xem kết quả. Quản lý dùng `mau.admin`, kế toán dùng `mau.cashier` và giảng viên dùng `mau.gv1` đến `mau.gv5`.
+
+- `mau.quan` và `mau.trang` học ENG001-B. Tại ngày 21/11/2026, tiến độ theo ngày là 40/58 ≈ 68,97%. Màn hình **Lớp của tôi** tính theo ngày hiện tại.
+- `mau.tuan` có lớp ENG001-C chuẩn bị khai giảng. `mau.duyen` có yêu cầu bảo lưu đã duyệt. `mau.huy` và `mau.an` có khoản hoàn chuyển khoản và tiền mặt tương ứng, mỗi khoản 2.100.000 đồng.
+- `mau.bao` có hóa đơn chưa thu 3.500.000 đồng. Sau khi chạy seed, xem mã `invoice_number` của `sc-hd-bao` ở kết quả SQL và thêm tiền tố HD để nhập ở màn hình kế toán. `mau.cashier` có sẵn một ca mở và một ca đã chốt chênh lệch −10.000 đồng.
+- Trường hợp `mau.linh` đã đóng tiền chờ xếp lớp và quy tắc chặn `mau.ngoc` vì đầu vào 4.0 thấp hơn 5.0 chỉ là kịch bản cho đặc tả mới. Hệ thống hiện chưa hỗ trợ hai nghiệp vụ này. Hóa đơn chờ thu của Bảo gắn một lớp vì mô hình hiện tại yêu cầu lớp để lập chi tiết hóa đơn.
+
+Chính sách minh họa là hủy khi tiến độ ≤ 30%, bảo lưu ≤ 50%, thời hạn bảo lưu 90 ngày, hoàn khi hủy 70% và hoàn trước khai giảng 100%. Đây là số liệu thử, chưa cấu hình thành quy tắc vận hành. Khoản hoàn trong seed là dữ liệu minh họa đã ghi nhận.
 
 ## Chạy chung bằng một file trên Windows
 
@@ -9,7 +52,7 @@ Script chọn JDK từ 21 trở lên, bật Spring Boot ở 8085 với SePay dem
 Frontend mặc định nối backend `http://127.0.0.1:8085`, không cần đặt `BACKEND_URL`. Biến này vẫn dùng được khi bạn muốn đổi backend khác.
 
 
-Tạo một schema MySQL trống tên `english_center_demo` và chọn nó làm mặc định trong Workbench. Chạy `schema.sql` rồi `06-academics.sql`, sau đó đặt biến phiên MySQL `@demo_password_hash` thành hash BCrypt do bạn tạo cục bộ. Chạy `demo-seed.sql` trong cùng kết nối. Có thể tạo hash bằng `new BCryptPasswordEncoder().encode(password)` trong Java với thư viện Spring Security Crypto của dự án. Giữ mật khẩu và hash bên ngoài Git.
+Tạo một schema MySQL trống tên `english_center_demo` và chọn nó làm mặc định trong Workbench. Chạy `schema.sql`, lần lượt chạy các migration từ `06-academics.sql` đến `25-first-login-password.sql`, rồi chạy `demo-seed.sql`. Tài khoản demo trong seed dùng mật khẩu `123456`. Tài khoản `000000000` có quyền ADMIN để kiểm thử tại máy cục bộ.
 
 Mở PowerShell tại thư mục gốc dự án và chạy các lệnh dưới đây. Lệnh đầu đặt biến môi trường `DB_PASSWORD` cho phiên PowerShell hiện tại. Khi được hỏi, nhập mật khẩu MySQL của tài khoản cấu hình trong ứng dụng.
 
@@ -29,7 +72,7 @@ npm ci
 npm run dev -- --host 127.0.0.1 --port 5175 --strictPort
 ```
 
-Mở http://127.0.0.1:5175/. Đăng nhập bằng `demo.student`, chọn khóa học, chọn lớp và bấm **Tạo mã QR SePay**. Học phần hiển thị theo lớp. Chỗ trống được kiểm tra lại khi SePay xác nhận tiền về.
+Mở http://127.0.0.1:5175/. Đăng nhập bằng `demo.student`, chọn khóa học, chọn lớp và tạo đơn thanh toán. Chỗ trống được kiểm tra lại khi SePay xác nhận tiền về. Mã thanh toán có hạn 15 phút. Trong **Đăng ký lớp → Đơn đăng ký của tôi**, có thể mở lại đơn hoặc hủy đơn đang chờ. Chọn lại lớp để lấy mã mới khi mã hết hạn.
 
 Bài test tích hợp cần dữ liệu demo và lớp `demo-last-seat` còn đúng một chỗ. Trong terminal chạy Spring Boot, đặt `SEPAY_DEMO=true` và `SEPAY_WEBHOOK_API_KEY` bằng một khóa giả chỉ dùng cục bộ. Trong terminal test, đặt cùng `SEPAY_WEBHOOK_API_KEY` và `DEMO_PASSWORD`, rồi chạy `node database/demo-smoke.mjs`. Bài test gửi webhook có xác thực API Key qua web demo và tạo dữ liệu học phí, nên dùng schema demo mới nếu cần chạy lại từ đầu.
 
@@ -71,6 +114,8 @@ Chạy 13-payment-review.sql một lần sau migration 12, trước khi chạy b
 Bài test database/demo-review-smoke.mjs kiểm tra lại hai giao dịch đã xử lý trên MySQL demo. Đặt DEMO_PASSWORD, DEMO_TRANSFER_REFERENCE, DEMO_REFUND_REFERENCE và DEMO_TARGET_CLASS_ID theo dữ liệu đã thử trên web, rồi chạy node database/demo-review-smoke.mjs. Tài khoản demo.student2 phải là người sở hữu hóa đơn chuyển lớp. Test kiểm tra phân quyền, gửi lặp đồng thời, chặn đổi quyết định và công nợ hóa đơn bằng 0.
 
 ## Quản lý tài khoản và đổi mật khẩu
+
+Đăng nhập bằng `demo.training` để mở **Tạo tài khoản học viên**. Đăng nhập bằng `000000000` hoặc `demo.admin` để tạo tài khoản nhân sự. Database demo cài trước khi bổ sung `demo.training` có thể cần tạo nhân viên và cấp vai trò Đào tạo qua tài khoản admin.
 
 Chạy 14-account-management.sql một lần trước khi khởi động bản mới. Admin mở Quản lý tài khoản để tìm theo tên đăng nhập/họ tên, sửa họ tên, điện thoại, email, CCCD, trạng thái và vai trò. Vai trò phải khớp hồ sơ học viên/nhân viên đã tạo. Hệ thống giữ ít nhất một admin hoạt động và từ chối lưu phiên bản chỉnh sửa đã cũ.
 

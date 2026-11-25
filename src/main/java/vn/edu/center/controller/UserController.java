@@ -22,23 +22,54 @@ import vn.edu.center.service.CreateUserService.StudentRequest;
 @RequestMapping("/api/users")
 public class UserController {
     private final CreateUserService users;
+    private final vn.edu.center.service.PasswordResetService resets;
 
-    public UserController(CreateUserService users) {
+    public UserController(CreateUserService users, vn.edu.center.service.PasswordResetService resets) {
         this.users = users;
+        this.resets = resets;
     }
 
     @PostMapping("/students")
     @ResponseStatus(HttpStatus.CREATED)
-    public CreatedUser createStudent(Principal principal, @Valid @RequestBody StudentRequest request) {
-        return users.createStudent(principal.getName(), request);
+    public AccountCreated createStudent(Principal principal, @Valid @RequestBody StudentRequest request) {
+        if (!request.emailActivation()) {
+            return result(users.createStudent(principal.getName(), request), "NONE");
+        }
+        var input = request.account();
+        var account = inviteAccount(input);
+        var created = users.createStudent(principal.getName(), new StudentRequest(account, request.studentCode()));
+        return result(created, resets.invite(created.accountId(), input.email()));
     }
+
+    private CreateUserService.AccountRequest inviteAccount(CreateUserService.AccountRequest input) {
+        if (input.email() == null || input.email().isBlank()) {
+            throw new IllegalArgumentException("Nhập email để gửi liên kết kích hoạt.");
+        }
+        resets.requireActivationDelivery();
+        return new CreateUserService.AccountRequest(input.fullName(), input.phone(), input.email(),
+                input.identityNumber(), input.phone(), java.util.UUID.randomUUID().toString());
+    }
+
+    private AccountCreated result(CreatedUser user, String delivery) {
+        return new AccountCreated(user.userId(), user.accountId(), user.profileId(), delivery);
+    }
+
+    public record AccountCreated(String userId, String accountId, String profileId, String delivery) {}
 
     @PostMapping("/employees")
     @ResponseStatus(HttpStatus.CREATED)
-    public CreatedUser createEmployee(Principal principal, @Valid @RequestBody CreateEmployeeBody body) {
-        return users.createEmployee(principal.getName(), body.employee(), body.roles());
+    public AccountCreated createEmployee(Principal principal, @Valid @RequestBody CreateEmployeeBody body) {
+        var employee = body.employee();
+        if (!body.emailActivation()) {
+            return result(users.createEmployee(principal.getName(), employee, body.roles()), "NONE");
+        }
+        var input = employee.account();
+        var invite = new EmployeeRequest(inviteAccount(input), employee.employeeCode(),
+                employee.position(), employee.specialization());
+        var created = users.createEmployee(principal.getName(), invite, body.roles());
+        return result(created, resets.invite(created.accountId(), input.email()));
     }
 
     public record CreateEmployeeBody(@NotNull @Valid EmployeeRequest employee,
-            @NotEmpty Set<@NotNull EmployeeRole> roles) {}
+            @NotEmpty Set<@NotNull EmployeeRole> roles, boolean emailActivation) {}
 }

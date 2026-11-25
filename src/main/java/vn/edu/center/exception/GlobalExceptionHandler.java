@@ -20,7 +20,7 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, exception.getMessage());
     }
 
-    @ExceptionHandler(DataIntegrityViolationException.class)
+    @ExceptionHandler({DataIntegrityViolationException.class, org.hibernate.exception.ConstraintViolationException.class})
     public ResponseEntity<ProblemDetail> duplicateOrInvalidReference() {
         return problem(HttpStatus.CONFLICT, "Duplicate data or invalid reference");
     }

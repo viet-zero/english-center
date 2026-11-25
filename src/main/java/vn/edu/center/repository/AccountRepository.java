@@ -10,6 +10,9 @@ import vn.edu.center.entity.Account;
 public interface AccountRepository extends JpaRepository<Account, String> {
     Optional<Account> findByUsername(String username);
 
+    @Query(value="SELECT a.* FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id WHERE u.phone=:phone",nativeQuery=true)
+    Optional<Account> findByPhone(@Param("phone") String phone);
+
     @Query(value = """
             SELECT r.id
             FROM tai_khoan_vai_tro ar

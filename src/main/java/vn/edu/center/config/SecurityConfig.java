@@ -19,6 +19,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, vn.edu.center.service.AccountDetailsService accounts, vn.edu.center.service.LoginAttemptService attempts) throws Exception {
+        http.userDetailsService(accounts::loadByPhone);
         http.csrf(csrf -> csrf.ignoringRequestMatchers("/api/payments/sepay/webhook"));
         http.authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
@@ -26,12 +27,16 @@ public class SecurityConfig {
                         "/api/auth/csrf", "/api/certificates/verify/*").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/password/forgot", "/api/auth/password/reset").permitAll()
                 .requestMatchers("/api/admin/password-reset-emails").hasRole("ADMIN")
+                .requestMatchers("/api/admin/work-schedule", "/api/admin/work-schedule/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/auth/header-shift").hasAnyRole("ACCOUNTANT", "TRAINING_STAFF")
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/auth/password").authenticated()
                 .requestMatchers("/api/accounting/**").hasRole("ACCOUNTANT")
+                .requestMatchers(HttpMethod.GET, "/api/staff/students", "/api/staff/search").hasAnyRole("TRAINING_STAFF", "ACCOUNTANT")
+                .requestMatchers("/api/training/registrations", "/api/training/registrations/**").hasRole("TRAINING_STAFF")
                 .requestMatchers("/api/admin/discounts", "/api/admin/discounts/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/accounts", "/api/admin/accounts/**").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.POST, "/api/users/students").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/users/students").hasRole("TRAINING_STAFF")
                 .requestMatchers(HttpMethod.POST, "/api/users/employees").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/payments/sepay/webhook").permitAll()
                 .requestMatchers("/api/payments/reviews", "/api/payments/reviews/**", "/api/payments/sepay/unmatched",

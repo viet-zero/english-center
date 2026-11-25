@@ -31,14 +31,63 @@ public class EnrollmentController {
     @PostMapping("/api/enrollments/checkout")
     public EnrollmentService.Checkout checkout(Principal principal, @Valid @RequestBody EnrollmentRequest request) {
         String studentId = currentUser.studentId(principal);
-        var order = enrollments.openCheckout(studentId, request.classId(),request.couponCode());
+        var order = enrollments.openCheckout(studentId, request.classId(),request.couponCode(),request.preferredShift());
 
         return enrollments.checkout(studentId, order.orderCode());
     }
 
+    @PostMapping("/api/enrollments/course-checkout")
+    public EnrollmentService.Checkout courseCheckout(Principal principal, @Valid @RequestBody CourseEnrollment request) {
+        return enrollments.openCoursePayment(currentUser.studentId(principal), request.courseId(),
+                request.couponCode(), request.preferredShift(), false);
+    }
+
+    @PostMapping("/api/enrollments/course-counter")
+    public EnrollmentService.Checkout courseCounter(Principal principal, @Valid @RequestBody CourseEnrollment request) {
+        return enrollments.openCoursePayment(currentUser.studentId(principal), request.courseId(),
+                null, request.preferredShift(), true);
+    }
+
+    public record CourseEnrollment(
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 36) String courseId,
+            @jakarta.validation.constraints.Size(max = 30)
+            @jakarta.validation.constraints.Pattern(regexp = "^$|[A-Za-z0-9_-]{3,30}") String couponCode,
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Pattern(regexp = "MORNING|AFTERNOON|EVENING") String preferredShift) {}
+
     @GetMapping("/api/enrollments/checkout/{code}")
     public EnrollmentService.Checkout checkout(Principal principal, @PathVariable long code) {
         return enrollments.checkout(currentUser.studentId(principal), code);
+    }
+
+    @GetMapping("/api/enrollments")
+    public List<Map<String, Object>> studentOrders(Principal principal,
+            @RequestParam(defaultValue = "1") int page) {
+        return enrollments.studentOrders(currentUser.studentId(principal), page);
+    }
+
+    @PostMapping("/api/enrollments/checkout/{code}/cancel")
+    public EnrollmentService.Checkout cancel(Principal principal, @PathVariable long code) {
+        return enrollments.cancelCheckout(currentUser.studentId(principal), code);
+    }
+
+    @GetMapping("/api/enrollments/orders")
+    public EnrollmentService.OrderPage browseOrders(Principal principal,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "") String status, @RequestParam(required = false) java.time.LocalDate from,
+            @RequestParam(required = false) java.time.LocalDate to, @RequestParam(defaultValue = "newest") String sort) {
+        if (q.length() > 100) throw new IllegalArgumentException("Từ khóa không được quá 100 ký tự.");
+        return enrollments.browseOrders(currentUser.studentId(principal), page, q, status, from, to, sort);
+    }
+
+    @GetMapping("/api/enrollments/tuition-summary")
+    public Map<String,Object> tuitionSummary(Principal principal) {
+        return enrollments.tuitionSummary(currentUser.studentId(principal));
+    }
+
+    @GetMapping("/api/enrollments/registered-courses")
+    public List<String> registeredCourses(Principal principal) {
+        return enrollments.registeredCourseIds(currentUser.studentId(principal));
     }
 
     @PostMapping("/api/enrollments/checkout/{code}/confirm-free")
@@ -51,6 +100,11 @@ public class EnrollmentController {
         return Map.of("demo", sepay.isDemo());
     }
 
+    @PostMapping("/api/enrollments/counter")
+    public EnrollmentService.Checkout counter(Principal principal,@Valid @RequestBody EnrollmentRequest request) {
+        return enrollments.openCounter(currentUser.studentId(principal),request.classId(),request.preferredShift());
+    }
+
     @PostMapping("/api/enrollments/checkout/{code}/demo-payment")
     public EnrollmentService.Checkout demoPayment(Principal principal, @PathVariable long code) {
         if (!sepay.isDemo()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -58,7 +112,11 @@ public class EnrollmentController {
         var order = enrollments.checkout(studentId, code);
         // The stable reference makes retries idempotent.
         if (!"SEPAY".equals(order.provider())) throw new ResponseStatusException(HttpStatus.CONFLICT,"Hãy tạo đơn SePay mới.");
+        if (order.qrUrl()!=null) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Đơn chuyển khoản qua ngân hàng không thể thanh toán giả lập.");
         if (!"PENDING".equals(order.status())) return order;
+        if (order.expired()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Mã thanh toán đã hết hạn. Hãy tạo mã mới.");
         if (order.amount()==0) return enrollments.confirmFree(studentId,code);
         webhooks.accept(new SePayWebhookService.Event(code,order.receivingAccount(),
                 "in",java.math.BigDecimal.valueOf(order.amount()),order.paymentCode(),order.paymentCode(),"DEMO-"+code));

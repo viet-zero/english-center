@@ -1,18 +1,21 @@
+import ActionDialog from '../components/ActionDialog.jsx';
 import React, { useEffect, useState } from 'react';
 import LearningContent from './LearningContent.jsx';
 import StatusBadge, { attendanceLabels, examStatus } from '../components/StatusBadge.jsx';
 import { api } from '../services/api.js';
+import PaginatedTable from '../components/PaginatedTable.jsx';
 
 
 const formatTime = value => String(value).replace('T', ' ').slice(0, 16);
 
-export default function AcademicsPage({ teacher, onError }) {
+export default function AcademicsPage({ teacher, openedClass, onError }) {
   const scope = teacher ? 'teacher' : 'student';
   const [classes, setClasses] = useState([]);
   const [classId, setClassId] = useState('');
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const progress = classes.find(item => item.id === classId)?.progress_percent;
 
   async function load(action) {
     setBusy(true);
@@ -33,6 +36,18 @@ export default function AcademicsPage({ teacher, onError }) {
       .catch(error => { if (active) onError(error); });
     return () => { active = false; };
   }, [scope, onError]);
+
+  useEffect(() => {
+    if (!openedClass) return;
+    let active = true;
+    setClassId(openedClass);
+    setView(null);
+    setBusy(true);
+    api.academicClass(scope, openedClass).then(result => { if (active) setView(result); })
+      .catch(error => { if (active) onError(error); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [openedClass, scope, onError]);
 
   function choose(event) {
     const next = event.target.value;
@@ -57,33 +72,43 @@ export default function AcademicsPage({ teacher, onError }) {
 
   return <section className="panel">
     <h2>{teacher ? 'Quản lý lớp giảng dạy' : 'Lớp của tôi'}</h2>
-    <label>Lớp<select value={classId} onChange={choose} disabled={busy}>
-      <option value="">Chọn lớp</option>
-      {classes.map(item => <option key={item.id} value={item.id}>{item.class_code}</option>)}
-    </select></label>
+    <div className="class-grid">
+      {classes.map(item => <article key={item.id}><h3><code>{item.class_code}</code></h3>
+        {teacher && <><p>{item.course}</p><p>{item.rooms ?? 'Chưa xếp phòng'} · {item.student_count} học viên</p>
+          <p>{item.start_date} – {item.end_date}</p></>}
+        {item.progress_percent != null && <p>Tiến độ {item.progress_percent}%</p>}
+        <button className="outline" disabled={busy} onClick={() => choose({ target: { value: item.id } })}>
+          {teacher ? 'Xem lớp và học viên' : 'Xem lớp'}
+        </button></article>)}
+      {!classes.length && <p>Chưa có lớp học.</p>}
+    </div>
     <button type="button" disabled={busy} onClick={() => load(async () => setClasses(await api.academicClasses(scope)))}>Tải lại danh sách lớp</button>
     {message && <p role="status">{message}</p>}
-    {view && <>
+    {!teacher && progress != null && <p>Tiến độ theo thời gian {Number(progress).toLocaleString('vi-VN')}%</p>}
+    {view && <ActionDialog title={classes.find(item => item.id === classId)?.class_code ?? "Chi tiết lớp"} busy={busy} onClose={() => setView(null)}>
       <LearningContent key={classId} classId={classId} teacher={teacher} onError={onError} />
       <h3>Lịch thi và điểm thi</h3>
-      {view.exams.length === 0 && <p>Chưa có lịch thi.</p>}
-      <ul className="exam-list">{view.exams.map(exam => <li key={exam.id}>
-        <time className="exam-date" dateTime={exam.starts_at.slice(0, 10)}>
-          <strong>{exam.starts_at.slice(8, 10)}</strong>Tháng {Number(exam.starts_at.slice(5, 7))}
-        </time>
-        <div>
-          <strong>{exam.title}</strong>
-          <div>{formatTime(exam.starts_at)} – {formatTime(exam.ends_at)} · {exam.room} · {exam.exam_format === 'ONLINE' ? 'Trực tuyến' : 'Trực tiếp'}</div>
-          {exam.invigilator && <small>Giám thị: {exam.invigilator}</small>}
-          {!teacher && <div>Điểm: {view.grades.find(grade => grade.exam_id === exam.id)?.score ?? 'Chưa có'}</div>}
-        </div>
-        <StatusBadge status={examStatus(exam)} />
-      </li>)}</ul>
+      <PaginatedTable key={classId + '-exams'} label="Lịch thi và điểm thi" rows={view.exams}
+        rowKey={exam => exam.id} empty="Chưa có lịch thi." columns={[
+          { label: 'Kỳ thi', render: exam => exam.title },
+          { label: 'Thời gian', render: exam => formatTime(exam.starts_at) + ' – ' + formatTime(exam.ends_at) },
+          { label: 'Phòng hoặc địa chỉ', render: exam => exam.room || '—' },
+          { label: 'Hình thức', render: exam => exam.exam_format === 'ONLINE' ? 'Trực tuyến' : 'Trực tiếp' },
+          { label: 'Giám thị', render: exam => exam.invigilator || '—' },
+          { label: 'Trạng thái', render: exam => <StatusBadge status={examStatus(exam)} /> },
+          ...(!teacher ? [{ label: 'Điểm', render: exam => view.grades.find(grade => grade.exam_id === exam.id)?.score ?? 'Chưa có' }] : []),
+        ]} />
       <h3>Điểm danh</h3>
-      <ul>{view.lessons.map(lesson => <li key={lesson.id}>
-        {lesson.lesson_date} · {lesson.start_time}–{lesson.end_time}
-        {!teacher && <StatusBadge status={view.attendance.find(row => row.lesson_id === lesson.id)?.attendance_status ?? 'UNMARKED'} />}
-      </li>)}</ul>
+      <PaginatedTable key={classId + '-lessons'} label="Danh sách buổi học" rows={view.lessons}
+        rowKey={lesson => lesson.id} empty="Chưa có buổi học." columns={[
+          { label: 'Ngày', render: lesson => lesson.lesson_date },
+          { label: 'Bắt đầu', render: lesson => lesson.start_time },
+          { label: 'Kết thúc', render: lesson => lesson.end_time },
+          ...(!teacher ? [{
+            label: 'Trạng thái',
+            render: lesson => <StatusBadge status={view.attendance.find(row => row.lesson_id === lesson.id)?.attendance_status ?? 'UNMARKED'} />,
+          }] : []),
+        ]} />
       {teacher && <div className="fields">
         <form onSubmit={submit(values => api.createExam(classId, values))}>
           <fieldset disabled={busy}>
@@ -122,18 +147,20 @@ export default function AcademicsPage({ teacher, onError }) {
       </div>}
       {teacher && (view.attendance.length > 0 || view.grades.length > 0) && <>
         <h3>Kết quả đã lưu</h3>
-        <ul>{view.attendance.map(row => <li key={row.lesson_id + row.enrollment_id}>
-          {view.students.find(item => item.id === row.enrollment_id)?.full_name ?? row.enrollment_id}
-          {' · '}{view.lessons.find(item => item.id === row.lesson_id)?.lesson_date}
-          {' · '}<StatusBadge status={row.attendance_status} />
-        </li>)}
-        {view.grades.map(row => <li key={row.exam_id + row.enrollment_id}>
-          {view.students.find(item => item.id === row.enrollment_id)?.full_name ?? row.enrollment_id}
-          {' · '}{view.exams.find(item => item.id === row.exam_id)?.title}
-          {' · '}{row.score}/10
-        </li>)}</ul>
+        <PaginatedTable key={classId + '-attendance'} label="Điểm danh đã lưu" rows={view.attendance}
+          rowKey={row => row.lesson_id + ':' + row.enrollment_id} columns={[
+            { label: 'Học viên', render: row => view.students.find(item => item.id === row.enrollment_id)?.full_name ?? row.enrollment_id },
+            { label: 'Buổi học', render: row => view.lessons.find(item => item.id === row.lesson_id)?.lesson_date ?? '—' },
+            { label: 'Trạng thái', render: row => <StatusBadge status={row.attendance_status} /> },
+          ]} />
+        <PaginatedTable key={classId + '-grades'} label="Điểm thi đã lưu" rows={view.grades}
+          rowKey={row => row.exam_id + ':' + row.enrollment_id} columns={[
+            { label: 'Học viên', render: row => view.students.find(item => item.id === row.enrollment_id)?.full_name ?? row.enrollment_id },
+            { label: 'Kỳ thi', render: row => view.exams.find(item => item.id === row.exam_id)?.title ?? '—' },
+            { label: 'Điểm', render: row => row.score + '/10' },
+          ]} />
       </>}
-    </>}
+    </ActionDialog>}
   </section>;
 }
 

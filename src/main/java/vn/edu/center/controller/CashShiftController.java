@@ -15,12 +15,23 @@ import vn.edu.center.service.*;
 public class CashShiftController {
     private final CashShiftService shifts;
     private final CurrentUserService users;
-    public CashShiftController(CashShiftService shifts,CurrentUserService users) {
+    private final ReceiptPdf receipts;
+    public CashShiftController(CashShiftService shifts,CurrentUserService users,ReceiptPdf receipts) {
         this.shifts=shifts;
         this.users=users;
+        this.receipts=receipts;
     }
+    @GetMapping("/tuition/yearly-summary")
+    public Map<String,Object> collections(@RequestParam(required=false) Integer year, @RequestParam(defaultValue="1") int page) {
+        return shifts.collections(year == null ? LocalDate.now().getYear() : year, page);
+    }
+
     @GetMapping("/shifts")
     public Map<String,Object> list(Principal principal) { return shifts.shifts(users.employeeId(principal)); }
+    @GetMapping("/shifts/current-status")
+    public Map<String,Boolean> currentStatus(Principal principal) {
+        return Map.of("has_active_shift",shifts.hasActiveShift(users.employeeId(principal)));
+    }
     @PostMapping("/shifts")
     public Map<String,Object> open(Principal principal,@Valid @RequestBody Open body) {
         return shifts.open(users.employeeId(principal),body.id(),body.openingCash());
@@ -34,6 +45,39 @@ public class CashShiftController {
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to) {
         return shifts.revenue(from,to);
     }
+    @GetMapping("/revenue/transactions")
+    public Map<String,Object> transactions(@RequestParam LocalDate from, @RequestParam LocalDate to,
+            @RequestParam(defaultValue="") String q, @RequestParam(defaultValue="1") int page) {
+        return shifts.revenueTransactions(from,to,q,page);
+    }
+    @GetMapping("/revenue/invoices/{id}")
+    public Map<String,Object> invoice(@PathVariable String id) {
+        return shifts.reportInvoice(id);
+    }
+    @GetMapping("/invoices/lookup")
+    public Map<String,Object> lookupInvoice(@RequestParam String code) {
+        return shifts.receiptDetails(code.strip());
+    }
+    @GetMapping(value="/invoices/{id}/receipt", produces="application/pdf")
+    public org.springframework.http.ResponseEntity<byte[]> receipt(@PathVariable String id) {
+        var invoice = paidInvoice(id);
+        return org.springframework.http.ResponseEntity.ok()
+                .header("X-Frame-Options","SAMEORIGIN")
+                .header("Content-Disposition","inline; filename=receipt-HD"+invoice.get("invoiceNumber")+".pdf")
+                .body(receipts.create(invoice));
+    }
+    @GetMapping(value="/invoices/{id}/receipt-preview", produces="image/png")
+    public org.springframework.http.ResponseEntity<byte[]> preview(@PathVariable String id) {
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(receipts.preview(paidInvoice(id)));
+    }
+
+    private Map<String,Object> paidInvoice(String id) {
+        var invoice = shifts.receiptDetails(id);
+        if (invoice.get("paidAt") == null) throw new IllegalStateException("Hóa đơn chưa có giao dịch để in biên lai.");
+        return invoice;
+    }
+
     public record Open(@NotBlank @Pattern(regexp="[0-9a-fA-F-]{36}") String id,
             @NotNull @DecimalMin("0") @Digits(integer=13,fraction=2) BigDecimal openingCash) {}
     public record Close(@NotNull @DecimalMin("0") @Digits(integer=13,fraction=2) BigDecimal actualCash,

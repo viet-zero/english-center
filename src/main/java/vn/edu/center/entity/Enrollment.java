@@ -22,6 +22,7 @@ public class Enrollment {
     private BigDecimal appliedTuition;
 
     private String status;
+    private boolean coursePriced;
 
     public Enrollment() {
     }
@@ -73,4 +74,6 @@ public class Enrollment {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public void setCoursePriced(boolean coursePriced) { this.coursePriced = coursePriced; }
 }

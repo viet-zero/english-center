@@ -33,3 +33,4 @@ build/
 .vscode/
 /config/payos.local.ps1
 /config/sepay.local.ps1
+/config/brevo.local.ps1

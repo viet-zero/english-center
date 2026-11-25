@@ -24,6 +24,7 @@ class CreateUserServiceTest {
     private final EntityManager database = mock(EntityManager.class, withSettings().mockMaker("mock-maker-subclass"));
     private final Query permission = mock(Query.class, withSettings().mockMaker("mock-maker-subclass").defaultAnswer(RETURNS_SELF));
     private final Query assignment = mock(Query.class, withSettings().mockMaker("mock-maker-subclass").defaultAnswer(RETURNS_SELF));
+    private final Query sequence = mock(Query.class, withSettings().mockMaker("mock-maker-subclass"));
     private final CreateUserService service = new CreateUserService(database);
     private final CreateUserService.AccountRequest account =
             new CreateUserService.AccountRequest("Demo User", null, null, null,
@@ -33,22 +34,27 @@ class CreateUserServiceTest {
     void setUp() {
         when(database.createNativeQuery(startsWith("SELECT COUNT(*)"))).thenReturn(permission);
         when(database.createNativeQuery(startsWith("INSERT INTO"))).thenReturn(assignment);
+        when(database.createNativeQuery("INSERT INTO ma_nhan_vien_tu_tang () VALUES ()")).thenReturn(sequence);
+        when(database.createNativeQuery("SELECT LAST_INSERT_ID()")).thenReturn(sequence);
+        when(sequence.getSingleResult()).thenReturn(100000L);
         when(permission.getSingleResult()).thenReturn(1L);
         when(database.find(eq(Role.class), anyString())).thenReturn(new Role());
     }
 
     @Test
     void createsStudentWithHashedPasswordAndStudentRole() {
-        var created = service.createStudent("admin", new CreateUserService.StudentRequest(account, "HV01"));
+        var created = service.createStudent("training", new CreateUserService.StudentRequest(account, "HV01"));
         var savedAccount = ArgumentCaptor.forClass(Account.class);
         var savedStudent = ArgumentCaptor.forClass(Student.class);
         verify(database).persist(savedAccount.capture());
         verify(database).persist(savedStudent.capture());
         assertEquals(created.userId(), savedAccount.getValue().getUserId());
         assertEquals(created.userId(), savedStudent.getValue().getUserId());
+        assertEquals("HV100000", savedStudent.getValue().getStudentCode());
+        assertTrue(savedAccount.getValue().isFirstLogin());
         assertTrue(new BCryptPasswordEncoder().matches(account.password(),
                 savedAccount.getValue().getPasswordHash()));
-        verify(permission).setParameter("role", "ADMIN");
+        verify(permission).setParameter("role", "TRAINING_STAFF");
         verify(assignment).setParameter("accountId", created.accountId());
         verify(assignment).setParameter("role", "STUDENT");
     }
@@ -59,7 +65,9 @@ class CreateUserServiceTest {
                 Set.of(CreateUserService.EmployeeRole.TEACHER, CreateUserService.EmployeeRole.ACCOUNTANT));
         verify(database).persist(any(User.class));
         verify(database).persist(any(Account.class));
-        verify(database).persist(any(Employee.class));
+        var employee = ArgumentCaptor.forClass(Employee.class);
+        verify(database).persist(employee.capture());
+        assertEquals("KT100000", employee.getValue().getEmployeeCode());
         verify(permission).setParameter("role", "ADMIN");
         verify(assignment).setParameter("role", "TEACHER");
         verify(assignment).setParameter("role", "ACCOUNTANT");

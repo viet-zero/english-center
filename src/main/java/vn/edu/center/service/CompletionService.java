@@ -24,8 +24,9 @@ public class CompletionService {
 
     public List<Map<String,Object>> classes(String teacher) {
         return sql.queryForList("""
-                SELECT c.id,c.class_code AS classCode,c.finalized_at AS finalizedAt,m.name AS moduleName
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
+                SELECT c.id,c.class_code AS classCode,c.finalized_at AS finalizedAt,m.name AS moduleName,
+                       k.id AS courseId,k.name AS courseName
+                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
                 """ + (teacher == null ? "" : " WHERE c.teacher_id=?") + " ORDER BY c.class_code",
                 teacher == null ? new Object[]{} : new Object[]{teacher});
     }
@@ -63,18 +64,15 @@ public class CompletionService {
             BigDecimal attendance = total==0 ? BigDecimal.ZERO : BigDecimal.valueOf(attended*100)
                     .divide(BigDecimal.valueOf(total),2,RoundingMode.HALF_UP);
             boolean gradesComplete = !exams.isEmpty() && ((Number)row.get("graded")).longValue()==exams.size();
-            boolean marked = total>0 && ((Number)row.get("marked")).longValue()==total;
             boolean paid = paid(enrollment);
             BigDecimal score=(BigDecimal)row.get("finalScore");
-            boolean academic = gradesComplete && marked && score.compareTo((BigDecimal)classroom.get("completion_pass_score"))>=0
-                    && BigDecimal.valueOf(attended*100).compareTo(((BigDecimal)classroom.get("completion_attendance"))
-                            .multiply(BigDecimal.valueOf(total)))>=0;
+            boolean academic = gradesComplete && score.compareTo((BigDecimal)classroom.get("completion_pass_score"))>=0;
             row.put("attendancePercent",attendance);
             row.put("totalLessons",total);
             row.put("missingGrades",exams.size()-((Number)row.get("graded")).longValue());
             row.put("missingAttendance",total-((Number)row.get("marked")).longValue());
             row.put("paid",paid);
-            row.put("ready",ended && gradesComplete && marked);
+            row.put("ready",ended && gradesComplete);
             row.put("decision",academic ? paid ? "PASS" : "FINANCIAL_HOLD" : "FAIL");
             if (classroom.get("finalized_at")!=null) {
                 var saved=sql.queryForList("SELECT * FROM ket_qua_cuoi_khoa WHERE enrollment_id=?",enrollment);
@@ -94,7 +92,7 @@ public class CompletionService {
         if (classroom.get("finalized_at")!=null) throw new IllegalStateException("Lớp đã chốt kết quả.");
         Set<String> ids=new HashSet<>(sql.queryForList("SELECT id FROM lich_thi WHERE class_id=?",String.class,classId));
         if (!ids.equals(weights.keySet())) throw new IllegalStateException("Danh sách kỳ thi đã thay đổi. Hãy tải lại.");
-        sql.update("UPDATE lop_hoc SET completion_pass_score=?,completion_attendance=? WHERE id=?",passScore,attendance,classId);
+        sql.update("UPDATE lop_hoc SET completion_pass_score=?,completion_attendance=0 WHERE id=?",passScore,classId);
         weights.forEach((id,weight)->sql.update("UPDATE lich_thi SET grade_weight=? WHERE id=? AND class_id=?",weight,id,classId));
     }
 
@@ -107,7 +105,7 @@ public class CompletionService {
         var rows=(List<Map<String,Object>>)view.get("students");
         if (rows.isEmpty() || !Boolean.TRUE.equals(view.get("ended"))
                 || rows.stream().anyMatch(row->!Boolean.TRUE.equals(row.get("ready")))) {
-            throw new IllegalStateException("Lớp phải kết thúc, có lịch học/kỳ thi và đủ 100% điểm, điểm danh trước khi chốt.");
+            throw new IllegalStateException("Lớp và kỳ thi phải kết thúc, đồng thời phải nhập đủ điểm trước khi chốt.");
         }
         var module=sql.queryForMap("SELECT course_id,duration_hours FROM hoc_phan WHERE id=?",classroom.get("module_id"));
         for (var row:rows) {
@@ -122,7 +120,7 @@ public class CompletionService {
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                     """,enrollment,module.get("course_id"),classroom.get("module_id"),module.get("duration_hours"),row.get("finalScore"),
                     row.get("attended"),row.get("totalLessons"),row.get("attendancePercent"),classroom.get("completion_pass_score"),
-                    classroom.get("completion_attendance"),decision,employee);
+                    BigDecimal.ZERO,decision,employee);
             sql.update("UPDATE dang_ky_hoc_phan SET status=? WHERE id=?",
                     "PASS".equals(decision) ? "COMPLETED" : "FAIL".equals(decision) ? "FAILED" : "CONFIRMED",enrollment);
             notifications.notifyStudent((String)row.get("studentId"),"Đã chốt kết quả lớp "+classroom.get("class_code")+".");
@@ -138,7 +136,7 @@ public class CompletionService {
         var registration=sql.queryForList("SELECT * FROM dang_ky_hoc_phan WHERE id=? AND class_id=? FOR UPDATE",enrollment,classId)
                 .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
         var result=sql.queryForMap("SELECT * FROM ket_qua_cuoi_khoa WHERE enrollment_id=?",enrollment);
-        if ("FAIL".equals(result.get("decision"))) throw new IllegalStateException("Chưa đạt điểm hoặc chuyên cần.");
+        if ("FAIL".equals(result.get("decision"))) throw new IllegalStateException("Chưa đạt điểm tổng kết.");
         lockInvoice(enrollment);
         if (!paid(enrollment)) throw new IllegalStateException("Học phí chưa hoàn tất hoặc đã phát sinh hoàn tiền.");
         if (!Set.of("CONFIRMED","COMPLETED").contains(registration.get("status"))) {
@@ -152,13 +150,28 @@ public class CompletionService {
     private void issueCourse(String student,String course,String employee) {
         var courseInfo=sql.queryForMap("SELECT name FROM khoa_hoc WHERE id=? FOR UPDATE",course);
         if (sql.queryForObject("SELECT COUNT(*) FROM chung_chi WHERE student_id=? AND course_id=?",Long.class,student,course)>0) return;
+        var courseResults=sql.queryForList("""
+                SELECT r.* FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc_phan e ON e.id=r.enrollment_id
+                WHERE e.student_id=? AND r.course_id=? AND e.course_priced
+                  AND e.status='COMPLETED' AND r.decision='PASS'
+                ORDER BY r.finalized_at DESC,r.enrollment_id
+                """,student,course);
+        var eligible = courseResults.stream()
+                .filter(row -> paid((String)row.get("enrollment_id"))).findFirst();
+        if (eligible.isPresent()) {
+            var row = eligible.get();
+            saveCertificate(student,course,employee,(BigDecimal)row.get("final_score"),
+                    (BigDecimal)row.get("attendance_percent"),(String)courseInfo.get("name"));
+            return;
+        }
         var modules=sql.queryForList("SELECT id FROM hoc_phan WHERE course_id=? AND status='ACTIVE' ORDER BY sequence_number",String.class,course);
         BigDecimal weighted=BigDecimal.ZERO;
         long hours=0,attended=0,total=0;
         for (String module:modules) {
             var matches=sql.queryForList("""
                     SELECT r.* FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc_phan e ON e.id=r.enrollment_id
-                    WHERE e.student_id=? AND r.module_id=? AND e.status='COMPLETED' AND r.decision='PASS'
+                    WHERE e.student_id=? AND r.module_id=? AND NOT e.course_priced
+                      AND e.status='COMPLETED' AND r.decision='PASS'
                     ORDER BY r.finalized_at DESC,r.enrollment_id
                     """,student,module);
             if (matches.isEmpty() || !paid((String)matches.getFirst().get("enrollment_id"))) {
@@ -172,22 +185,27 @@ public class CompletionService {
             attended+=((Number)result.get("attended_lessons")).longValue();
             total+=((Number)result.get("total_lessons")).longValue();
         }
-        if (modules.isEmpty() || hours==0 || total==0) {
+        if (modules.isEmpty() || hours==0) {
 
             return;
         }
         BigDecimal score=weighted.divide(BigDecimal.valueOf(hours),2,RoundingMode.HALF_UP);
-        BigDecimal attendance=BigDecimal.valueOf(attended*100).divide(BigDecimal.valueOf(total),2,RoundingMode.HALF_UP);
+        BigDecimal attendance=total==0 ? BigDecimal.ZERO : BigDecimal.valueOf(attended*100).divide(BigDecimal.valueOf(total),2,RoundingMode.HALF_UP);
+        saveCertificate(student,course,employee,score,attendance,(String)courseInfo.get("name"));
+    }
+
+    private void saveCertificate(String student,String course,String employee,BigDecimal score,
+            BigDecimal attendance,String courseName) {
         String name=sql.queryForObject("SELECT u.full_name FROM hoc_vien s JOIN nguoi_dung u ON u.id=s.user_id WHERE s.id=?",String.class,student);
         String id=UUID.randomUUID().toString(),token=UUID.randomUUID().toString();
         sql.update("""
                 INSERT INTO chung_chi(id,verification_token,student_id,course_id,student_name,course_name,final_score,attendance_percent,issued_by)
                 VALUES (?,?,?,?,?,?,?,?,?)
-                """,id,token,student,course,name,courseInfo.get("name"),score,attendance,employee);
+                """,id,token,student,course,name,courseName,score,attendance,employee);
         String code="CC"+sql.queryForObject("SELECT certificate_number FROM chung_chi WHERE id=?",Long.class,id);
-        sql.update("UPDATE chung_chi SET pdf=? WHERE id=?",pdf.create(code,token,name,(String)courseInfo.get("name"),
+        sql.update("UPDATE chung_chi SET pdf=? WHERE id=?",pdf.create(code,token,name,courseName,
                 score.toPlainString(),attendance.toPlainString()),id);
-        notifications.notifyStudent(student,"Đã cấp chứng chỉ "+code+" cho khóa "+courseInfo.get("name")+".");
+        notifications.notifyStudent(student,"Đã cấp chứng chỉ "+code+" cho khóa "+courseName+".");
     }
 
     private boolean paid(String enrollment) {
