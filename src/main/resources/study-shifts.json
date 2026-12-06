@@ -1,0 +1,20 @@
+{
+  "MORNING": {
+    "label": "Ca sáng",
+    "start": "08:30",
+    "end": "11:30",
+    "from": "00:00"
+  },
+  "AFTERNOON": {
+    "label": "Ca chiều",
+    "start": "13:30",
+    "end": "16:30",
+    "from": "12:00"
+  },
+  "EVENING": {
+    "label": "Ca tối",
+    "start": "18:00",
+    "end": "20:00",
+    "from": "17:00"
+  }
+}

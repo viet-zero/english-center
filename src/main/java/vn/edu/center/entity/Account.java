@@ -18,6 +18,16 @@ public class Account {
 
     private String passwordHash;
 
+    @jakarta.persistence.Column(name = "auth_version")
+    private long authVersion;
+    @jakarta.persistence.Column(name = "is_first_login", nullable = false)
+    private boolean firstLogin;
+
+    public boolean isFirstLogin() { return firstLogin; }
+    public void setFirstLogin(boolean firstLogin) { this.firstLogin = firstLogin; }
+
+    public long getAuthVersion() { return authVersion; }
+
     private String status;
 
     private LocalDateTime lastLogin;

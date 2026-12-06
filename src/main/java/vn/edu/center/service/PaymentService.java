@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.center.entity.Invoice;
@@ -18,9 +19,22 @@ public class PaymentService {
     private final InvoiceRepository invoices;
     private final PaymentRepository payments;
 
-    public PaymentService(InvoiceRepository invoices, PaymentRepository payments) {
+    private final NotificationService notifications;
+    private final CashShiftService shifts;
+
+    private final StaffEnrollmentService staff;
+    private final SePayClient sepay;
+    private final JdbcTemplate sql;
+
+    public PaymentService(InvoiceRepository invoices, PaymentRepository payments, NotificationService notifications,
+            CashShiftService shifts, StaffEnrollmentService staff, SePayClient sepay, JdbcTemplate sql) {
         this.invoices = invoices;
         this.payments = payments;
+        this.notifications = notifications;
+        this.shifts = shifts;
+        this.staff = staff;
+        this.sepay = sepay;
+        this.sql = sql;
     }
 
     // employeeId must be derived from authentication; this operation records confirmed receipts.
@@ -37,6 +51,8 @@ public class PaymentService {
         if (normalized.precision() > 15) {
             throw new IllegalArgumentException("Amount exceeds supported precision");
         }
+        invoices.lockStudentForInvoice(invoiceId);
+        var counterCourseStatus = invoices.lockCounterCourseStatus(invoiceId);
         Invoice invoice = invoices.findLockedById(invoiceId)
                 .orElseThrow(() -> new IllegalArgumentException("Invoice not found"));
         if (payments.countAccountantRole(employeeId) == 0) {
@@ -52,25 +68,100 @@ public class PaymentService {
             }
             return previous;
         }
+        if (counterCourseStatus.filter(status -> !"ACTIVE".equals(status)).isPresent()) {
+            throw new IllegalStateException("Khóa học đã ngừng đăng ký.");
+        }
         BigDecimal collected = payments.sumSuccessfulPayments(invoiceId);
         BigDecimal updatedTotal = collected.add(normalized);
-        if (updatedTotal.compareTo(invoice.getTotalDue()) > 0) {
-            throw new IllegalStateException("Payment exceeds remaining tuition");
+        if ("PAID".equals(invoice.getStatus()) || invoices.countOtherPaidCourseInvoices(invoiceId)>0) {
+            throw new IllegalStateException("Học phí của khóa đã được thanh toán.");
         }
+        if (updatedTotal.compareTo(invoice.getTotalDue()) != 0) {
+            throw new IllegalStateException("Cần thu đúng toàn bộ số tiền còn phải đóng trên hóa đơn.");
+        }
+        return saveReceipt(invoice, employeeId, normalized, updatedTotal, method, referenceCode);
+    }
+
+    public CounterPayment counterStatus(long code) {
+        return sql.query("""
+                SELECT o.status,o.checkout_url,o.receiving_account,h.total_due-h.total_paid AS balance
+                FROM don_thanh_toan o JOIN hoa_don h ON h.id=o.invoice_id
+                WHERE o.order_code=? AND o.provider='COUNTER'
+                """,(row,index) -> new CounterPayment(row.getString("status"),row.getBigDecimal("balance"),
+                row.getString("receiving_account"),"EC"+code,row.getString("checkout_url")),code).stream().findFirst()
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public CounterPayment counterQr(long code) {
+        var ids = sql.queryForList("SELECT invoice_id FROM don_thanh_toan WHERE order_code=? AND provider='COUNTER'",
+                String.class,code);
+        if (ids.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        String invoiceId = ids.getFirst();
+        invoices.lockStudentForInvoice(invoiceId);
+        var courseStatus = invoices.lockCounterCourseStatus(invoiceId);
+        invoices.findLockedById(invoiceId).orElseThrow();
+        var current = counterStatus(code);
+        if (!"PENDING".equals(current.status())) return current;
+        if (courseStatus.filter(status -> !"ACTIVE".equals(status)).isPresent()) {
+            throw new IllegalStateException("Khóa học đã ngừng đăng ký.");
+        }
+        int amount;
+        try { amount = current.amount().intValueExact(); }
+        catch (ArithmeticException invalid) { throw new IllegalStateException("Số tiền VietQR phải là số nguyên VND hợp lệ."); }
+        if (amount<=0) throw new IllegalStateException("Hóa đơn không còn số tiền phải thu.");
+        var link = sepay.create(code,amount);
+        sql.update("""
+                UPDATE don_thanh_toan SET checkout_url=?,receiving_account=?,link_id=? WHERE order_code=?
+                """,link.checkoutUrl(),link.accountNumber(),link.paymentLinkId(),code);
+        return counterStatus(code);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public boolean recordCounterTransfer(long code, String invoiceId, String account, long amount, String reference) {
+        invoices.lockStudentForInvoice(invoiceId);
+        var courseStatus = invoices.lockCounterCourseStatus(invoiceId);
+        var invoice = invoices.findLockedById(invoiceId).orElseThrow();
+        var current = counterStatus(code);
+        BigDecimal verified = BigDecimal.valueOf(amount);
+        if (!"PENDING".equals(current.status()) || !account.equals(current.receivingAccount())
+                || courseStatus.filter(status -> !"ACTIVE".equals(status)).isPresent()
+                || "PAID".equals(invoice.getStatus()) || invoices.countOtherPaidCourseInvoices(invoiceId)>0) {
+            return false;
+        }
+        BigDecimal total = payments.sumSuccessfulPayments(invoiceId).add(verified);
+        if (total.compareTo(invoice.getTotalDue())!=0 || verified.compareTo(current.amount())!=0) return false;
+        saveReceipt(invoice,null,verified,total,"BANK_TRANSFER",reference);
+        return true;
+    }
+
+    public record CounterPayment(String status,BigDecimal amount,String receivingAccount,String paymentCode,String qrUrl) {}
+
+    private Payment saveReceipt(Invoice invoice, String employeeId, BigDecimal amount, BigDecimal total,
+            String method, String referenceCode) {
+        String invoiceId = invoice.getId();
         Payment payment = new Payment();
         payment.setId(UUID.randomUUID().toString());
+        payment.setShiftId("CASH".equals(method) ? shifts.openShiftId(employeeId) : null);
         payment.setInvoiceId(invoiceId);
         payment.setCollectedBy(employeeId);
-        payment.setAmount(normalized);
+        payment.setAmount(amount);
         payment.setPaidAt(LocalDateTime.now());
         payment.setMethod(method);
         payment.setReferenceCode(referenceCode);
         payment.setStatus("SUCCESS");
         // A unique reference constraint also rejects simultaneous requests on different invoices.
         payments.saveAndFlush(payment);
-        invoice.setTotalPaid(updatedTotal);
-        invoice.setStatus(updatedTotal.compareTo(invoice.getTotalDue()) == 0 ? "PAID" : "PARTIAL");
+        invoice.setTotalPaid(total);
+        invoice.setStatus("PAID");
         invoices.saveAndFlush(invoice);
+        boolean waiting = "PAID".equals(invoice.getStatus()) && invoices.markPaidAwaitingAssignment(invoiceId)>0;
+        if (waiting && invoices.markCounterOrderPaid(invoiceId)>0) {
+            waiting = !staff.tryCounterPlacement(invoiceId);
+        }
+        String message = "Học phí đã cập nhật cho hóa đơn HD" + invoices.findNumberById(invoiceId);
+        notifications.notifyStudent(invoice.getStudentId(),
+                waiting ? message + ". Đăng ký đang chờ xếp lớp." : message);
         return payment;
     }
 }

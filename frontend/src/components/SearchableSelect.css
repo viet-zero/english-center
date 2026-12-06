@@ -1,0 +1,55 @@
+.searchable-select {
+  position: relative;
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+}
+
+.searchable-select-field {
+  position: relative;
+}
+
+.searchable-select-field input {
+  padding-right: 2rem;
+}
+
+.searchable-select-field > span {
+  position: absolute;
+  right: .7rem;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.searchable-select-menu {
+  position: absolute;
+  top: calc(100% + .3rem);
+  inset-inline: 0;
+  z-index: 4;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  box-shadow: 0 .4rem 1rem #0002;
+}
+
+.searchable-select-menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.searchable-select-menu li, .searchable-select-menu p {
+  padding: .55rem .75rem;
+  margin: 0;
+}
+
+.searchable-select-menu li {
+  cursor: pointer;
+}
+
+.searchable-select-menu li:hover, .searchable-select-menu li[aria-selected="true"] {
+  background: var(--selected);
+  color: var(--heading);
+}

@@ -17,11 +17,14 @@ public class Enrollment {
 
     private String classId;
 
+    private String courseId;
+
     private LocalDateTime registeredAt;
 
     private BigDecimal appliedTuition;
 
     private String status;
+    private boolean coursePriced;
 
     public Enrollment() {
     }
@@ -50,6 +53,8 @@ public class Enrollment {
         this.classId = classId;
     }
 
+    public void setCourseId(String courseId) { this.courseId = courseId; }
+
     public LocalDateTime getRegisteredAt() {
         return registeredAt;
     }
@@ -73,4 +78,6 @@ public class Enrollment {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public void setCoursePriced(boolean coursePriced) { this.coursePriced = coursePriced; }
 }

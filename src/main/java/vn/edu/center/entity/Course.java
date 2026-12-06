@@ -16,6 +16,10 @@ public class Course {
     private String description;
 
     private String status;
+    private boolean catalogListed = true;
+    public boolean isCatalogListed() { return catalogListed; }
+    @jakarta.persistence.Column(precision = 15, scale = 2)
+    private java.math.BigDecimal tuition;
 
     public Course() {
     }
@@ -27,6 +31,8 @@ public class Course {
     public void setId(String id) {
         this.id = id;
     }
+
+    public String getImageUrl() { return CourseImages.coverFor(name); }
 
     public String getName() {
         return name;
@@ -51,4 +57,22 @@ public class Course {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public java.math.BigDecimal getTuition() { return tuition; }
+    public void setTuition(java.math.BigDecimal tuition) { this.tuition = tuition; }
+    private String courseCode;
+    private Integer durationHours;
+    @jakarta.persistence.Column(precision = 4, scale = 2)
+    private java.math.BigDecimal entryScore;
+    @jakarta.persistence.Column(precision = 4, scale = 2)
+    private java.math.BigDecimal passScore;
+
+    public String getCourseCode() { return courseCode; }
+    public void setCourseCode(String value) { courseCode = value; }
+    public Integer getDurationHours() { return durationHours; }
+    public void setDurationHours(Integer value) { durationHours = value; }
+    public java.math.BigDecimal getEntryScore() { return entryScore; }
+    public void setEntryScore(java.math.BigDecimal value) { entryScore = value; }
+    public java.math.BigDecimal getPassScore() { return passScore; }
+    public void setPassScore(java.math.BigDecimal value) { passScore = value; }
 }

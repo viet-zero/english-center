@@ -24,6 +24,10 @@ public class Classroom {
 
     private Integer maxStudents;
 
+    private java.time.LocalDateTime finalizedAt;
+
+    public java.time.LocalDateTime getFinalizedAt() { return finalizedAt; }
+
     private String status;
 
     public Classroom() {
@@ -92,4 +96,12 @@ public class Classroom {
     public void setStatus(String status) {
         this.status = status;
     }
+    @jakarta.persistence.Transient
+    private Long enrolledCount;
+
+    public Long getEnrolledCount() { return enrolledCount; }
+    public void setEnrolledCount(long enrolledCount) { this.enrolledCount = enrolledCount; }
+    @jakarta.persistence.Column(precision = 4, scale = 2, nullable = false)
+    private java.math.BigDecimal completionPassScore = java.math.BigDecimal.valueOf(5);
+    public void setCompletionPassScore(java.math.BigDecimal value) { completionPassScore = value; }
 }
