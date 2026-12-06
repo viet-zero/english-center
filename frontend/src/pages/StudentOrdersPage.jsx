@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import CourseCover from '../components/CourseCover.jsx';
 import { api } from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { money } from './TuitionPage.jsx';
@@ -6,16 +7,28 @@ import ActionDialog from '../components/ActionDialog.jsx';
 
 const empty = { q: '', status: '', from: '', to: '' };
 const filterLabels = { q: 'Từ khóa', status: 'Trạng thái', from: 'Từ ngày', to: 'Đến ngày' };
-const states = { PENDING: 'Chờ thanh toán', PAID_PENDING_ASSIGNMENT: 'Đã thanh toán – Chờ xếp lớp',
+const states = { PAID_OR_REPORTED: 'Đã thanh toán', PENDING: 'Chưa ghi nhận thanh toán', PAID_PENDING_ASSIGNMENT: 'Đã thanh toán – Chờ xếp lớp',
   ENROLLED: 'Đã xếp lớp', REVIEW: 'Cần đối soát',
   CANCELLED: 'Đã hủy', REFUNDED: 'Đã hoàn tiền' };
+function orderStatus(order) {
+  if (order.status !== 'PENDING') return order.status;
+  if (order.transferReported) return 'TRANSFER_REPORTED';
+  return order.provider === 'COUNTER' ? 'COUNTER_COLLECTION' : 'UNVERIFIED_TRANSFER';
+}
 const date = value => new Date(value).toLocaleDateString('vi-VN');
 
+function openDatePicker(event) {
+  const input = event.currentTarget;
+  try {
+    input.showPicker?.();
+  } catch {
+    input.focus();
+  }
+}
 export default function StudentOrdersPage({ active, mode, selected, onSelect, onNavigate, onError }) {
   const purchased = mode === 'orders';
-  const fixedStatus = purchased || mode === 'paid' ? 'PAID' : mode === 'pending' ? 'PENDING' : '';
-  const heading = purchased ? 'Khóa học' : mode === 'paid' ? 'Đã thanh toán' :
-    mode === 'pending' ? 'Chờ thanh toán' : 'Lịch sử thanh toán';
+  const fixedStatus = purchased ? 'PAID' : mode === 'paid' ? 'PAID_OR_REPORTED' : '';
+  const heading = purchased ? 'Khóa học' : mode === 'paid' ? 'Đã thanh toán' : 'Lịch sử thanh toán';
   const [filters, setFilters] = useState(empty);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState('newest');
@@ -53,7 +66,7 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
 
   const details = String(checkout?.orderCode) === String(orderCode) ? checkout : selected;
   const detailDialog = selected && <ActionDialog title={selected.courseName} onClose={() => onSelect(null)}>
-    <p>Đơn <code>{selected.orderCode}</code> · {date(selected.createdAt)} <StatusBadge status={details.status} /></p>
+    <p>Đơn <code>{selected.orderCode}</code> · {date(selected.createdAt)} <StatusBadge status={orderStatus(details)} /></p>
     <div className="action-row" aria-label="Thông tin đơn">
       {[['payment', 'Thanh toán'], ['class', 'Lớp học'], ['request', 'Yêu cầu']].map(([key, label]) =>
         <button type="button" className="secondary" aria-pressed={tab === key}
@@ -62,7 +75,9 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
     {tab === 'payment' && <div className="detail-section">
       <p>Học phí <strong className="money">{money(selected.amount)}</strong></p>
       {details.invoiceId && <button onClick={() => onNavigate('tuition', details.invoiceId)}>Xem hóa đơn</button>}
-      {details.status === 'PENDING' && !details.invoiceId && <button onClick={() => onNavigate('courses', selected.orderCode)}>Mở đơn thanh toán</button>}
+      {details.status === 'PENDING' && !details.invoiceId && <button onClick={() => onNavigate('courses', selected.orderCode)}>
+        {details.transferReported ? 'Xem chi tiết thanh toán' : 'Mở đơn thanh toán'}
+      </button>}
     </div>}
     {tab === 'class' && <div className="detail-section">
       {selected.classId ? <button onClick={() => onNavigate('study', selected.classId)}>Mở lớp {selected.classCode}</button>
@@ -85,8 +100,8 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
         <option value="">Tất cả trạng thái</option>
         {Object.entries(states).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
       </select></label>}
-      <label>Từ ngày<input type="date" value={filters.from} onChange={event => filter('from', event.target.value)} /></label>
-      <label>Đến ngày<input type="date" value={filters.to} aria-invalid={!!invalidDate}
+      <label>Từ ngày<input type="date" value={filters.from} onDoubleClick={openDatePicker} onChange={event => filter('from', event.target.value)} /></label>
+      <label>Đến ngày<input type="date" value={filters.to} onDoubleClick={openDatePicker} aria-invalid={!!invalidDate}
         aria-describedby={invalidDate ? 'order-date-error' : undefined}
         onChange={event => filter('to', event.target.value)} /></label>
     </div>
@@ -109,11 +124,11 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
       {!busy && data.items.length > 0 && <>
         {purchased ? <div className="course-gallery">
           {data.items.map(item => <article className="course-tile" key={item.orderCode}>
-            <img src="/course-cover.jpg" alt="" loading="lazy" />
+            <CourseCover src={item.courseImageUrl} />
             <div className="course-tile-body">
               <h2>{item.courseName}</h2>
               {item.courseDescription && <p>{item.courseDescription}</p>}
-              <div><StatusBadge status={item.status} /></div>
+              <div><StatusBadge status={orderStatus(item)} /></div>
               <div className="action-row">
                 {item.classId && <button onClick={() => onNavigate('study', item.classId)}>Vào bài giảng</button>}
                 <button className="outline" onClick={() => onSelect(item)}>Xem chi tiết</button>
@@ -126,7 +141,7 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
           <tbody>{data.items.map(item => <tr key={item.orderCode}>
             <td><button className="text-button" onClick={() => onSelect(item)}><code>{item.orderCode}</code></button></td>
             <td>{item.courseName}{item.classCode && <small>{item.classCode}</small>}</td>
-            <td><StatusBadge status={item.status} /></td><td>{date(item.createdAt)}</td>
+            <td><StatusBadge status={orderStatus(item)} /></td><td>{date(item.createdAt)}</td>
             <td className="money">{money(item.amount)}</td>
           </tr>)}</tbody>
         </table></div>}

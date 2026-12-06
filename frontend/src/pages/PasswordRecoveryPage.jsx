@@ -30,7 +30,7 @@ export default function PasswordRecoveryPage({ token, onBack }) {
         setDone(true);
         setMessage('Đã đặt mật khẩu. Hãy đăng nhập bằng số điện thoại và mật khẩu mới.');
       } else {
-        const result = await api.forgotPassword(data.email.trim());
+        const result = await api.forgotPassword(data.phone.trim());
         setMessage(result.message);
       }
     } catch (failure) { setError(failure.message); }
@@ -41,7 +41,7 @@ export default function PasswordRecoveryPage({ token, onBack }) {
     <p>{token
       ? 'Liên kết chỉ dùng một lần. Khi được cấp liên kết hoặc mã mới, liên kết cũ sẽ hết hiệu lực.'
       : useTemporary ? 'Nhập mật khẩu tạm trong email và đặt mật khẩu mới để đăng nhập.'
-      : 'Nhập email đã được đăng ký trong hồ sơ tài khoản.'}</p>
+      : 'Nhập số điện thoại đăng nhập. Mật khẩu tạm sẽ được gửi đến email đã lưu trong hồ sơ.'}</p>
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {!done && <form onSubmit={submit}><fieldset disabled={busy}>
@@ -50,7 +50,7 @@ export default function PasswordRecoveryPage({ token, onBack }) {
           autoComplete="one-time-code" maxLength={43} />}
         <PasswordField label="Mật khẩu mới" name="newPassword" required minLength={8} maxLength={72} autoComplete="new-password" />
         <PasswordField label="Xác nhận mật khẩu mới" name="confirmPassword" required maxLength={72} autoComplete="new-password" />
-      </> : <label>Email khôi phục<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>}
+      </> : <label>Số điện thoại đăng nhập<input name="phone" type="tel" inputMode="numeric" required pattern="[0-9]{9,15}" maxLength={15} autoComplete="tel" /></label>}
       <button>{busy ? 'Đang xử lý…' : settingPassword ? 'Lưu mật khẩu mới' : 'Gửi mật khẩu tạm'}</button>
     </fieldset></form>}
     {!token && !done && <button className="outline" disabled={busy} onClick={() => {

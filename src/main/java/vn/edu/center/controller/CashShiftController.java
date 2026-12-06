@@ -16,11 +16,19 @@ public class CashShiftController {
     private final CashShiftService shifts;
     private final CurrentUserService users;
     private final ReceiptPdf receipts;
-    public CashShiftController(CashShiftService shifts,CurrentUserService users,ReceiptPdf receipts) {
+    private final PaymentService payments;
+    public CashShiftController(CashShiftService shifts,CurrentUserService users,ReceiptPdf receipts,PaymentService payments) {
         this.shifts=shifts;
         this.users=users;
         this.receipts=receipts;
+        this.payments=payments;
     }
+    @GetMapping("/counter-payments/{code}")
+    public PaymentService.CounterPayment counterStatus(@PathVariable long code) { return payments.counterStatus(code); }
+
+    @PostMapping("/counter-payments/{code}/qr")
+    public PaymentService.CounterPayment counterQr(@PathVariable long code) { return payments.counterQr(code); }
+
     @GetMapping("/tuition/yearly-summary")
     public Map<String,Object> collections(@RequestParam(required=false) Integer year, @RequestParam(defaultValue="1") int page) {
         return shifts.collections(year == null ? LocalDate.now().getYear() : year, page);
@@ -53,6 +61,18 @@ public class CashShiftController {
     @GetMapping("/revenue/invoices/{id}")
     public Map<String,Object> invoice(@PathVariable String id) {
         return shifts.reportInvoice(id);
+    }
+    @GetMapping("/invoices/search")
+    public Map<String,Object> searchInvoices(@RequestParam String q,@RequestParam(defaultValue="1") int page) {
+        return shifts.searchInvoices(q,page);
+    }
+    @GetMapping("/invoices/classes")
+    public java.util.List<Map<String,Object>> invoiceClasses(@RequestParam String q) {
+        return shifts.searchInvoiceClasses(q);
+    }
+    @GetMapping("/invoices/classes/{classId}")
+    public Map<String,Object> classInvoices(@PathVariable String classId) {
+        return shifts.classInvoices(classId);
     }
     @GetMapping("/invoices/lookup")
     public Map<String,Object> lookupInvoice(@RequestParam String code) {

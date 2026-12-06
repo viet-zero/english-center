@@ -17,8 +17,11 @@ import vn.edu.center.service.CourseService.ModuleRequest;
 public class CourseController {
     private final CourseService catalog;
 
-    public CourseController(CourseService catalog) {
+    private final vn.edu.center.service.CurrentUserService users;
+
+    public CourseController(CourseService catalog, vn.edu.center.service.CurrentUserService users) {
         this.catalog = catalog;
+        this.users = users;
     }
 
     @GetMapping("/catalog/courses")
@@ -36,11 +39,16 @@ public class CourseController {
         return catalog.listCourseClasses(courseId);
     }
 
-    @PostMapping("/training/courses/{courseId}/classes")
+    @GetMapping("/training/classes/{classId}/roster")
+    public List<vn.edu.center.repository.EnrollmentRepository.ClassMember> roster(@PathVariable String classId) {
+        return catalog.classRoster(classId);
+    }
+
+    @PostMapping("/training/courses/{courseId}/scheduled-classes")
     @ResponseStatus(HttpStatus.CREATED)
-    public vn.edu.center.entity.Classroom createClass(@PathVariable String courseId,
-            @Valid @RequestBody CourseService.ClassRequest request) {
-        return catalog.createCourseClass(courseId,request);
+    public vn.edu.center.entity.Classroom createScheduledClass(java.security.Principal principal,
+            @PathVariable String courseId, @Valid @RequestBody CourseService.ScheduledClassRequest request) {
+        return catalog.createScheduledCourseClass(courseId, request, users.employeeId(principal));
     }
 
     @GetMapping("/catalog/courses/{courseId}/modules")

@@ -31,10 +31,21 @@ public class CompletionService {
                 teacher == null ? new Object[]{} : new Object[]{teacher});
     }
 
+    private static final BigDecimal PASS_SCORE = new BigDecimal("5.00");
+    private static final String EXAM_KIND = """
+            CASE
+                WHEN LOWER(TRIM(title)) COLLATE utf8mb4_0900_ai_ci REGEXP '^(thi thử|kiểm tra thử|mock)([^[:alnum:]]|$)' THEN 'MOCK'
+                WHEN LOWER(TRIM(title)) COLLATE utf8mb4_0900_ai_ci REGEXP '^(thi cuối khóa|kiểm tra cuối khóa|cuối kỳ|final)([^[:alnum:]]|$)' THEN 'FINAL'
+            END
+            """;
+
     public Map<String,Object> preview(String classId, String teacher) {
         var classroom = classroom(classId,false);
         if (teacher != null && !teacher.equals(classroom.get("teacher_id"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        var exams = sql.queryForList("SELECT id,title,grade_weight AS weight FROM lich_thi WHERE class_id=? ORDER BY starts_at,id",classId);
+        var exams = sql.queryForList("SELECT id,title," + EXAM_KIND + " AS kind FROM lich_thi WHERE class_id=? ORDER BY starts_at,id",classId);
+        int requiredGrades = (int) exams.stream().filter(exam -> exam.get("kind") != null).count();
+        boolean hasMock = exams.stream().anyMatch(exam -> "MOCK".equals(exam.get("kind")));
+        boolean hasFinal = exams.stream().anyMatch(exam -> "FINAL".equals(exam.get("kind")));
         var lessons = sql.queryForMap("""
                 SELECT COUNT(*) AS total,
                     COALESCE(SUM(TIMESTAMP(lesson_date,end_time)>CURRENT_TIMESTAMP),0) AS future
@@ -46,30 +57,38 @@ public class CompletionService {
         long total = ((Number) lessons.get("total")).longValue();
         var students = sql.queryForList("""
                 SELECT e.id AS enrollmentId,e.student_id AS studentId,u.full_name AS fullName,e.status AS enrollmentStatus,
-                  (SELECT COUNT(*) FROM diem_thi g JOIN lich_thi x ON x.id=g.exam_id
-                   WHERE x.class_id=e.class_id AND g.enrollment_id=e.id) AS graded,
-                  (SELECT ROUND(SUM(g.score*x.grade_weight)/SUM(x.grade_weight),2)
-                   FROM lich_thi x JOIN diem_thi g ON g.exam_id=x.id AND g.enrollment_id=e.id WHERE x.class_id=e.class_id) AS finalScore,
+                  COALESCE(grade.graded,0) AS graded,
+                  ROUND((grade.mockScore+grade.finalExamScore)/2,2) AS finalScore,
                   (SELECT COUNT(*) FROM diem_danh a JOIN lich_hoc l ON l.id=a.lesson_id
                    WHERE a.enrollment_id=e.id AND l.class_id=e.class_id AND l.status<>'CANCELLED') AS marked,
                   (SELECT COUNT(*) FROM diem_danh a JOIN lich_hoc l ON l.id=a.lesson_id
                    WHERE a.enrollment_id=e.id AND l.class_id=e.class_id AND l.status<>'CANCELLED'
                      AND a.attendance_status IN ('PRESENT','LATE')) AS attended
                 FROM dang_ky_hoc_phan e JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id
+                LEFT JOIN (
+                    SELECT g.enrollment_id,COUNT(*) AS graded,
+                           AVG(CASE WHEN x.kind='MOCK' THEN g.score END) AS mockScore,
+                           AVG(CASE WHEN x.kind='FINAL' THEN g.score END) AS finalExamScore
+                    FROM diem_thi g JOIN (
+                        SELECT id, %s AS kind FROM lich_thi WHERE class_id=?
+                    ) x ON x.id=g.exam_id WHERE x.kind IS NOT NULL
+                    GROUP BY g.enrollment_id
+                ) grade ON grade.enrollment_id=e.id
                 WHERE e.class_id=? AND e.status IN ('CONFIRMED','COMPLETED','FAILED') ORDER BY u.full_name,e.id
-                """,classId);
+                """.formatted(EXAM_KIND),classId,classId);
         for (var row : students) {
             String enrollment = (String)row.get("enrollmentId");
             long attended = ((Number)row.get("attended")).longValue();
             BigDecimal attendance = total==0 ? BigDecimal.ZERO : BigDecimal.valueOf(attended*100)
                     .divide(BigDecimal.valueOf(total),2,RoundingMode.HALF_UP);
-            boolean gradesComplete = !exams.isEmpty() && ((Number)row.get("graded")).longValue()==exams.size();
+            boolean gradesComplete = hasMock && hasFinal && ((Number)row.get("graded")).longValue()==requiredGrades;
             boolean paid = paid(enrollment);
             BigDecimal score=(BigDecimal)row.get("finalScore");
-            boolean academic = gradesComplete && score.compareTo((BigDecimal)classroom.get("completion_pass_score"))>=0;
+            boolean academic = gradesComplete && score != null && score.compareTo(PASS_SCORE)>=0;
+            if (!gradesComplete) row.put("finalScore", null);
             row.put("attendancePercent",attendance);
             row.put("totalLessons",total);
-            row.put("missingGrades",exams.size()-((Number)row.get("graded")).longValue());
+            row.put("missingGrades",requiredGrades-((Number)row.get("graded")).longValue() + (hasMock ? 0 : 1) + (hasFinal ? 0 : 1));
             row.put("missingAttendance",total-((Number)row.get("marked")).longValue());
             row.put("paid",paid);
             row.put("ready",ended && gradesComplete);
@@ -119,7 +138,7 @@ public class CompletionService {
                         attended_lessons,total_lessons,attendance_percent,pass_score,minimum_attendance,decision,finalized_by)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                     """,enrollment,module.get("course_id"),classroom.get("module_id"),module.get("duration_hours"),row.get("finalScore"),
-                    row.get("attended"),row.get("totalLessons"),row.get("attendancePercent"),classroom.get("completion_pass_score"),
+                    row.get("attended"),row.get("totalLessons"),row.get("attendancePercent"),PASS_SCORE,
                     BigDecimal.ZERO,decision,employee);
             sql.update("UPDATE dang_ky_hoc_phan SET status=? WHERE id=?",
                     "PASS".equals(decision) ? "COMPLETED" : "FAIL".equals(decision) ? "FAILED" : "CONFIRMED",enrollment);

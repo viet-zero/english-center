@@ -20,6 +20,24 @@ class CouponServiceTest {
         verify(sql,never()).update(anyString(),any(Object[].class));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "10001,25,,2500", "10000,25,1500,1500", "2147483647,100,,2147483647"
+    })
+    void percentageUsesWholeDongAndOptionalCap(int tuition, int percent, Integer cap, int expected) {
+        var sql = mock(JdbcTemplate.class, withSettings().mockMaker("mock-maker-subclass"));
+        var coupon = new java.util.HashMap<String,Object>(Map.of(
+                "id","coupon","course_id","course","code","SALE","amount",percent,
+                "valid",true,"status","ACTIVE","max_uses",10,"discount_type","PERCENTAGE"));
+        coupon.put("max_discount",cap);
+        when(sql.queryForList(anyString(),eq("SALE"))).thenReturn(List.of(coupon));
+        when(sql.queryForObject(anyString(),eq(Long.class),eq("coupon"),eq("student"))).thenReturn(0L);
+        when(sql.queryForObject(anyString(),eq(Long.class),eq("coupon"))).thenReturn(0L);
+        var price = new CouponService(sql).price("student","course",tuition,"SALE");
+        assertEquals(expected,price.discount());
+        assertEquals(tuition-expected,price.due());
+    }
+
     @Test
     void checkoutWithoutCouponRetainsTheOriginalTuitionAndDoesNotTouchUsage() {
         var sql=mock(JdbcTemplate.class,withSettings().mockMaker("mock-maker-subclass"));

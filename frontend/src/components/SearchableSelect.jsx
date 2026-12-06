@@ -6,7 +6,7 @@ export const normalizeSearch = value =>
 
 export default function SearchableSelect({
   label, options, value, onChange, name, required, disabled,
-  placeholder = 'Gõ để tìm hoặc chọn', onQueryChange, pending, emptyText = 'Không có lựa chọn phù hợp.',
+  placeholder = 'Gõ để tìm hoặc chọn', onQueryChange, pending, emptyAction, emptyText = 'Không có lựa chọn phù hợp.',
 }) {
   const inputId = useId();
   const listId = inputId + '-options';
@@ -58,7 +58,9 @@ export default function SearchableSelect({
     }
   }
 
-  return <div className="searchable-select">
+  return <div className="searchable-select" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
+  }}>
     <label htmlFor={inputId}>{label}</label>
     <div className="searchable-select-field">
       <input id={inputId} ref={input} role="combobox" aria-autocomplete="list"
@@ -68,7 +70,7 @@ export default function SearchableSelect({
           setOpen(true);
           event.currentTarget.select();
         }} onClick={() => setOpen(true)}
-        onKeyDown={handleKey} onBlur={dismiss}
+        onKeyDown={handleKey}
         onChange={event => {
           setOpen(true);
           setDraft(event.target.value);
@@ -85,6 +87,7 @@ export default function SearchableSelect({
           onMouseDown={event => event.preventDefault()} onClick={() => choose(choice)}>{choice.label}</li>)}
       </ul>
       {(pending || !choices.length) && <p role="status">{pending ? 'Đang tìm…' : emptyText}</p>}
+      {!pending && emptyAction}
     </div>
   </div>;
 }

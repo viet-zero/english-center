@@ -36,17 +36,31 @@ public class AcademicService {
     }
 
     public List<Map<String, Object>> studentClasses(String student) {
-        return sql.queryForList("""
-                SELECT c.id, c.class_code,
-                       CASE WHEN c.end_date > c.start_date THEN
-                           ROUND(LEAST(100, GREATEST(0,
-                               100.0 * DATEDIFF(CURRENT_DATE, c.start_date) / DATEDIFF(c.end_date, c.start_date))), 2)
-                       END AS progress_percent
-                FROM lop_hoc c
-                JOIN dang_ky_hoc_phan e ON e.class_id = c.id
-                WHERE e.student_id = ? AND e.status IN ('CONFIRMED','COMPLETED')
-                ORDER BY c.class_code
+        var classes = sql.queryForList("""
+                SELECT c.id, c.class_code, k.name AS course, u.full_name AS teacher,
+                    COALESCE(s.total_lessons,0) AS total_lessons,
+                    COALESCE(s.completed_lessons,0) AS completed_lessons,
+                    s.rooms, s.schedule
+                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
+                JOIN khoa_hoc k ON k.id=m.course_id
+                JOIN nhan_vien t ON t.id=c.teacher_id JOIN nguoi_dung u ON u.id=t.user_id
+                LEFT JOIN (
+                    SELECT l.class_id, COUNT(*) AS total_lessons,
+                        SUM(l.status='COMPLETED' OR TIMESTAMP(l.lesson_date,l.end_time) <=
+                            UTC_TIMESTAMP() + INTERVAL 7 HOUR) AS completed_lessons,
+                        GROUP_CONCAT(DISTINCT p.name ORDER BY p.name SEPARATOR ', ') AS rooms,
+                        GROUP_CONCAT(DISTINCT CONCAT(WEEKDAY(l.lesson_date),' ',
+                            TIME_FORMAT(l.start_time,'%H:%i'),'–',TIME_FORMAT(l.end_time,'%H:%i'))
+                            ORDER BY WEEKDAY(l.lesson_date), l.start_time, l.end_time SEPARATOR '|') AS schedule
+                    FROM lich_hoc l JOIN phong_hoc p ON p.id=l.room_id
+                    WHERE l.status<>'CANCELLED' GROUP BY l.class_id
+                ) s ON s.class_id=c.id
+                WHERE EXISTS (SELECT 1 FROM dang_ky_hoc_phan e WHERE e.class_id=c.id
+                    AND e.student_id=? AND e.status IN ('CONFIRMED','COMPLETED'))
+                ORDER BY k.name, c.class_code
                 """, student);
+        classes.forEach(item -> item.put("courseImageUrl", vn.edu.center.entity.CourseImages.coverFor((String) item.get("course"))));
+        return classes;
     }
 
     public Map<String, Object> teacherView(String teacher, String classId) {

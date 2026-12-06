@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +14,22 @@ import vn.edu.center.repository.*;
 
 @Service
 public class EnrollmentService {
+    private static final String CHECKOUT_EXPIRED = """
+            (o.transfer_reported_at IS NULL AND COALESCE(o.checkout_expires_at <= CURRENT_TIMESTAMP(6),
+              o.provider='SEPAY' AND o.amount>0 AND o.created_at <= CURRENT_TIMESTAMP - INTERVAL 15 MINUTE))
+            """;
+    private static final String VISIBLE_ORDER = """
+            AND (o.status <> 'PENDING' OR o.checkout_expires_at IS NULL OR o.transfer_reported_at IS NOT NULL)
+            """;
+    @org.springframework.beans.factory.annotation.Value("${checkout.self-confirm:false}")
+    private boolean selfConfirmationEnabled;
+    @org.springframework.beans.factory.annotation.Value("${server.address:}")
+    private String serverAddress;
+
+    public boolean allowsSelfConfirmation() {
+        return selfConfirmationEnabled && "127.0.0.1".equals(serverAddress);
+    }
+
     private final JdbcTemplate sql;
     private final StudentRepository students;
     private final ClassroomRepository classes;
@@ -51,7 +68,7 @@ public class EnrollmentService {
                 SELECT c.id FROM lop_hoc c
                 JOIN hoc_phan m ON m.id=c.module_id
                 JOIN khoa_hoc k ON k.id=m.course_id
-                WHERE m.course_id=? AND m.status='ACTIVE' AND k.status='ACTIVE'
+                WHERE m.course_id=? AND m.status='ACTIVE' AND k.status='ACTIVE' AND k.catalog_listed=TRUE
                 ORDER BY EXISTS (
                     SELECT 1 FROM don_thanh_toan o WHERE o.class_id=c.id
                     AND o.student_id=? AND o.status='PENDING' AND o.provider=?
@@ -69,14 +86,11 @@ public class EnrollmentService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Checkout openCheckout(String studentId, String classId, String couponCode, String shift) {
         Student student = students.findLockedById(studentId).orElseThrow();
-        Classroom classroom = classes.findLockedById(classId).orElseThrow();
+        Classroom classroom = classes.findById(classId).orElseThrow();
         verifyRegistration(student, classroom);
-        int amount;
-        try {
-            amount = courseTuition(classroom);
-        } catch (ArithmeticException error) {
-            throw new IllegalStateException("Học phí phải là số nguyên VND.");
-        }
+        Long reported = reportedOrder(studentId, courseId(classroom));
+        if (reported != null) return checkout(studentId, reported);
+        int amount = courseTuition(courses.findById(courseId(classroom)).orElseThrow());
         if (amount <= 0) throw new IllegalStateException("Học phí phải lớn hơn 0.");
         long code = UUID.randomUUID().getLeastSignificantBits() & ((1L << 52) - 1);
         var pricing=coupons.price(studentId,courseId(classroom),amount,couponCode);
@@ -84,9 +98,9 @@ public class EnrollmentService {
                 SELECT o.order_code FROM don_thanh_toan o
                 WHERE o.student_id=? AND o.class_id=? AND o.status='PENDING' AND o.provider='SEPAY'
                   AND o.tuition_amount=? AND o.discount_amount=? AND o.coupon_id <=> ? AND o.preferred_shift <=> ?
-                  AND (o.amount=0 OR o.created_at > CURRENT_TIMESTAMP - INTERVAL 15 MINUTE)
+                  AND o.checkout_expires_at IS NOT NULL AND NOT %s
                 ORDER BY o.created_at DESC, o.order_code DESC LIMIT 1
-                """, (row, index) -> row.getLong(1), studentId, classId,
+                """.formatted(CHECKOUT_EXPIRED), (row, index) -> row.getLong(1), studentId, classId,
                 pricing.tuition(), pricing.discount(), pricing.couponId(),shift);
         if (!pending.isEmpty()) return checkout(studentId, pending.getFirst());
         sql.update("""
@@ -94,12 +108,13 @@ public class EnrollmentService {
                 JOIN hoc_phan m ON m.id=c.module_id
                 SET o.status='CANCELLED'
                 WHERE o.student_id=? AND m.course_id=? AND o.status='PENDING'
+                  AND o.checkout_expires_at IS NOT NULL AND o.transfer_reported_at IS NULL
                 """, studentId, courseId(classroom));
         var link=pricing.due()==0 ? new SePayClient.Link("free-"+code,null,null) : sepay.create(code,pricing.due());
         sql.update("""
                 INSERT INTO don_thanh_toan(order_code,student_id,class_id,amount,provider,link_id,checkout_url,receiving_account,
-                    tuition_amount,discount_amount,coupon_id,coupon_code,preferred_shift)
-                VALUES (?,?,?,?,'SEPAY',?,?,?,?,?,?,?,?)
+                    tuition_amount,discount_amount,coupon_id,coupon_code,preferred_shift,checkout_expires_at)
+                VALUES (?,?,?,?,'SEPAY',?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP(6) + INTERVAL 5 MINUTE)
                 """,code,studentId,classId,pricing.due(),link.paymentLinkId(),link.checkoutUrl(),link.accountNumber(),
                 pricing.tuition(),pricing.discount(),pricing.couponId(),pricing.code(),shift);
         return checkout(studentId,code);
@@ -107,82 +122,154 @@ public class EnrollmentService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Checkout openCounter(String studentId, String classId, String shift) {
-        return openCounter(studentId, classId, shift, null);
+        return openCounter(studentId, null, classId, shift, null, null, false);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Checkout openCounter(String studentId, String classId, String shift, String creator) {
+    public Checkout openCounter(String studentId, String courseId, String classId, String shift, Integer sessions, String creator, boolean autoPlace) {
         Student student = students.findLockedById(studentId).orElseThrow();
-        Classroom classroom = classes.findLockedById(classId).orElseThrow();
-        var alreadyOpened = sql.query("""
-                SELECT o.order_code FROM don_thanh_toan o JOIN lop_hoc c ON c.id=o.class_id
-                JOIN hoc_phan m ON m.id=c.module_id
-                WHERE o.student_id=? AND m.course_id=? AND o.provider='COUNTER' AND o.status='PENDING'
+        Classroom preference = classId == null ? null : classes.findById(classId).orElseThrow();
+        Module module = preference == null ? null : modules.findById(preference.getModuleId()).orElseThrow();
+        String chosenCourse = courseId == null && module != null ? module.getCourseId() : courseId;
+        if (chosenCourse == null || chosenCourse.isBlank()) throw new IllegalArgumentException("Hãy chọn khóa học.");
+        Course course = courses.findLockedById(chosenCourse).orElseThrow();
+        if (!"ACTIVE".equals(course.getStatus())) throw new IllegalStateException("Khóa học đã ngừng đăng ký.");
+        if (module != null && (!chosenCourse.equals(module.getCourseId()) || !"ACTIVE".equals(module.getStatus())
+                || (creator != null && !"OPEN".equals(preference.getStatus())))) {
+            throw new IllegalArgumentException("Lớp mong muốn phải đang mở và thuộc khóa đã chọn.");
+        }
+        var alreadyOpened = sql.queryForList("""
+                SELECT o.order_code,o.class_id,o.auto_place FROM don_thanh_toan o LEFT JOIN lop_hoc c ON c.id=o.class_id
+                LEFT JOIN hoc_phan m ON m.id=c.module_id
+                WHERE o.student_id=? AND COALESCE(o.course_id,m.course_id)=? AND o.provider='COUNTER' AND o.status='PENDING'
                 ORDER BY o.created_at DESC,o.order_code DESC LIMIT 1
-                """,(row,index) -> row.getLong(1),studentId,courseId(classroom));
-        if (!alreadyOpened.isEmpty()) return checkout(studentId,alreadyOpened.getFirst());
-        verifyRegistration(student,classroom);
-        int tuition = courseTuition(classroom);
+                """,studentId,chosenCourse);
+        if (!alreadyOpened.isEmpty()) {
+            var existing = alreadyOpened.getFirst();
+            if (autoPlace && (!Boolean.TRUE.equals(existing.get("auto_place"))
+                    || !java.util.Objects.equals(classId,existing.get("class_id")))) {
+                throw new IllegalStateException("Học viên đã có đơn chờ thu cho khóa này. Hãy xử lý đơn hiện tại.");
+            }
+            return checkout(studentId,((Number)existing.get("order_code")).longValue());
+        }
+        if (autoPlace && (preference == null || preference.getFinalizedAt()!=null
+                || !preference.getStartDate().isAfter(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))
+                || enrollments.countOccupiedSeats(classId)>=preference.getMaxStudents())) {
+            throw new IllegalStateException("Lớp đã đầy hoặc không còn mở. Hãy chọn lớp khác.");
+        }
+        verifyStudentRegistration(student, chosenCourse);
+        if (reportedOrder(studentId, chosenCourse) != null) {
+            throw new IllegalStateException("Học viên đã báo chuyển khoản cho khóa này. Hãy chờ đối soát trước khi tạo đơn thu tại quầy.");
+        }
+        if (!course.isCatalogListed()) throw new IllegalStateException("Khóa học đã ngừng nhận đăng ký mới.");
+        int tuition = courseTuition(course);
         if (tuition <= 0) throw new IllegalStateException("Học phí tại quầy phải lớn hơn 0.");
         var pricing = new CouponService.Pricing(tuition,0,null,null);
         long code = UUID.randomUUID().getLeastSignificantBits() & ((1L << 52) - 1);
         sql.update("""
-                UPDATE don_thanh_toan o JOIN lop_hoc c ON c.id=o.class_id
-                JOIN hoc_phan m ON m.id=c.module_id SET o.status='CANCELLED'
-                WHERE o.student_id=? AND m.course_id=? AND o.status='PENDING' AND o.provider<>'COUNTER'
-                """,studentId,courseId(classroom));
-        String invoice = createRegistration(studentId,classId,pricing,"PENDING_PAYMENT");
-        saveShift(invoice,shift);
+                UPDATE don_thanh_toan o LEFT JOIN lop_hoc c ON c.id=o.class_id
+                LEFT JOIN hoc_phan m ON m.id=c.module_id SET o.status='CANCELLED'
+                WHERE o.student_id=? AND COALESCE(o.course_id,m.course_id)=? AND o.status='PENDING'
+                  AND o.checkout_expires_at IS NOT NULL AND o.transfer_reported_at IS NULL
+                """,studentId,chosenCourse);
+        String invoice = createRegistration(studentId,classId,chosenCourse,pricing,"PENDING_PAYMENT");
+        sql.update("""
+                UPDATE dang_ky_hoc_phan e JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id
+                SET e.preferred_shift=?,e.preferred_sessions=? WHERE d.invoice_id=?
+                """,shift,sessions,invoice);
         sql.update("""
                 INSERT INTO don_thanh_toan
-                    (order_code,student_id,class_id,amount,provider,invoice_id,tuition_amount,discount_amount,preferred_shift,created_by_staff_id)
-                VALUES (?,?,?,?,'COUNTER',?,?,0,?,?)
-                """,code,studentId,classId,tuition,invoice,tuition,shift,creator);
+                    (order_code,student_id,class_id,course_id,amount,provider,invoice_id,tuition_amount,discount_amount,preferred_shift,created_by_staff_id,auto_place)
+                VALUES (?,?,?,?,?,'COUNTER',?,?,0,?,?,?)
+                """,code,studentId,classId,chosenCourse,tuition,invoice,tuition,shift,creator,autoPlace);
         return checkout(studentId,code);
     }
+    private Long reportedOrder(String studentId, String courseId) {
+        return sql.query("""
+                SELECT o.order_code FROM don_thanh_toan o
+                JOIN lop_hoc c ON c.id=o.class_id JOIN hoc_phan m ON m.id=c.module_id
+                WHERE o.student_id=? AND m.course_id=? AND o.provider='SEPAY' AND o.status='PENDING'
+                  AND o.transfer_reported_at IS NOT NULL
+                ORDER BY o.created_at DESC LIMIT 1
+                """, (row, index) -> row.getLong(1), studentId, courseId).stream().findFirst().orElse(null);
+    }
+
     public Checkout checkout(String studentId, long code) {
         return sql.query("""
-                SELECT order_code, amount, status, checkout_url, invoice_id, provider, receiving_account,
-                       tuition_amount, discount_amount, coupon_code,
-                       (provider='SEPAY' AND amount > 0 AND created_at <= CURRENT_TIMESTAMP - INTERVAL 15 MINUTE) AS expired
-                FROM don_thanh_toan WHERE order_code = ? AND student_id = ?
-                """, (row, index) -> new Checkout(row.getLong("order_code"), row.getInt("amount"),
-                row.getString("status"), row.getString("checkout_url"), row.getString("invoice_id"), row.getString("provider"),
-                "SEPAY".equals(row.getString("provider")) ? "EC"+code : null,
-                "SEPAY".equals(row.getString("provider")) ? row.getString("checkout_url") : null,
-                row.getString("receiving_account"),row.getInt("tuition_amount"),row.getInt("discount_amount"),
-                row.getString("coupon_code"),row.getBoolean("expired")),
-                code, studentId).stream().findFirst().orElseThrow(() ->
-                        new org.springframework.web.server.ResponseStatusException(
-                                org.springframework.http.HttpStatus.NOT_FOUND));
+                SELECT o.order_code, o.amount, o.status, o.checkout_url, o.invoice_id, o.provider, o.receiving_account,
+                       o.tuition_amount, o.discount_amount, o.coupon_code,
+                       %s AS expired, o.transfer_reported_at IS NOT NULL AS transfer_reported,
+                       CASE WHEN o.status='PENDING' AND o.transfer_reported_at IS NULL THEN
+                           TIMESTAMPDIFF(MICROSECOND,CURRENT_TIMESTAMP(6),o.checkout_expires_at) DIV 1000 END AS remaining_ms
+                FROM don_thanh_toan o WHERE o.order_code=? AND o.student_id=?
+                """.formatted(CHECKOUT_EXPIRED), (row, index) -> {
+                    boolean online = "SEPAY".equals(row.getString("provider"));
+                    Long remainingMillis = row.getObject("remaining_ms", Long.class);
+                    boolean expired = row.getBoolean("expired");
+                    String status = expired && remainingMillis != null ? "CANCELLED" : row.getString("status");
+                    return new Checkout(row.getLong("order_code"), row.getInt("amount"), status,
+                            row.getString("checkout_url"), row.getString("invoice_id"), row.getString("provider"),
+                            online ? "EC" + code : null, online ? row.getString("checkout_url") : null,
+                            row.getString("receiving_account"), row.getInt("tuition_amount"), row.getInt("discount_amount"),
+                            row.getString("coupon_code"), expired, remainingMillis, row.getBoolean("transfer_reported"));
+                }, code, studentId).stream().findFirst().orElseThrow(() ->
+                        new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Checkout cancelCheckout(String studentId, long code) {
         students.findLockedById(studentId).orElseThrow();
-        var current = checkout(studentId, code);
-        if ("CANCELLED".equals(current.status())) return current;
-        if ("COUNTER".equals(current.provider())) {
+        if ("COUNTER".equals(checkout(studentId, code).provider())) {
             throw new IllegalStateException("Liên hệ kế toán để hủy hóa đơn thu tại quầy.");
         }
-        int changed = sql.update("""
+        sql.update("""
                 UPDATE don_thanh_toan SET status='CANCELLED'
-                WHERE order_code=? AND student_id=? AND status='PENDING'
+                WHERE order_code=? AND student_id=? AND status='PENDING' AND transfer_reported_at IS NULL
                 """, code, studentId);
-        if (changed != 1) throw new IllegalStateException("Đơn không còn chờ thanh toán. Hãy tải lại trạng thái.");
         return checkout(studentId, code);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Checkout reportTransfer(String studentId, long code) {
+        students.findLockedById(studentId).orElseThrow();
+        var order = checkout(studentId, code);
+        if (!"SEPAY".equals(order.provider()) || order.qrUrl() == null) {
+            throw new IllegalStateException("Đơn không có mã chuyển khoản ngân hàng.");
+        }
+        if (allowsSelfConfirmation() && "PENDING".equals(order.status()) && !order.expired()) {
+            Order pending = lockOrder(code);
+            settle(code, pending.linkId(), "SELF-CONFIRMED-" + code, pending.amount());
+            return checkout(studentId, code);
+        }
+        sql.update("""
+                UPDATE don_thanh_toan o SET o.transfer_reported_at=CURRENT_TIMESTAMP(6)
+                WHERE o.order_code=? AND o.student_id=? AND o.status='PENDING'
+                  AND o.transfer_reported_at IS NULL AND NOT %s
+                """.formatted(CHECKOUT_EXPIRED), code, studentId);
+        return checkout(studentId, code);
+    }
+
+    @Scheduled(fixedDelay = 5000)
+    public void cancelExpiredCheckouts() {
+        sql.update("""
+                UPDATE don_thanh_toan SET status='CANCELLED' WHERE status='PENDING'
+                  AND checkout_expires_at <= CURRENT_TIMESTAMP(6) AND transfer_reported_at IS NULL
+                """);
+    }
+
     public java.util.List<java.util.Map<String, Object>> studentOrders(String studentId, int page) {
-        return sql.queryForList("""
+        var orders = sql.queryForList("""
                 SELECT o.order_code AS orderCode, co.name AS courseName,
                        CASE WHEN o.status='ENROLLED' THEN c.class_code END AS classCode,
                        o.amount, o.status, o.created_at AS createdAt, o.invoice_id AS invoiceId
-                FROM don_thanh_toan o JOIN lop_hoc c ON c.id=o.class_id
-                JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc co ON co.id=m.course_id
+                FROM don_thanh_toan o LEFT JOIN lop_hoc c ON c.id=o.class_id
+                LEFT JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc co ON co.id=COALESCE(o.course_id,m.course_id)
                 WHERE o.student_id=?
+                """ + VISIBLE_ORDER + """
                 ORDER BY o.created_at DESC, o.order_code DESC LIMIT 20 OFFSET ?
                 """, studentId, (Math.max(1L, page) - 1) * 20);
+        orders.forEach(order -> order.put("courseImageUrl", CourseImages.coverFor((String) order.get("courseName"))));
+        return orders;
     }
 
     public java.util.Map<String,Object> tuitionSummary(String student) {
@@ -191,9 +278,10 @@ public class EnrollmentService {
                        (SELECT COALESCE(SUM(COALESCE(h.total_due-h.total_paid,o.amount)),0)
                         FROM don_thanh_toan o LEFT JOIN hoa_don h ON h.id=o.invoice_id
                         WHERE o.student_id=? AND o.status='PENDING'
+                """ + VISIBLE_ORDER + """
                           AND (h.id IS NULL OR h.status<>'PAID')) AS pending,
-                       (SELECT COUNT(DISTINCT m.course_id) FROM don_thanh_toan o
-                        JOIN lop_hoc c ON c.id=o.class_id JOIN hoc_phan m ON m.id=c.module_id
+                       (SELECT COUNT(DISTINCT COALESCE(o.course_id,m.course_id)) FROM don_thanh_toan o
+                        LEFT JOIN lop_hoc c ON c.id=o.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
                         WHERE o.student_id=? AND o.status IN ('ENROLLED','PAID_PENDING_ASSIGNMENT')) AS courses
                 """,student,student,student);
     }
@@ -204,11 +292,11 @@ public class EnrollmentService {
             throw new IllegalArgumentException("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
         }
         StringBuilder scope = new StringBuilder("""
-                FROM don_thanh_toan o JOIN lop_hoc c ON c.id=o.class_id
-                JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc co ON co.id=m.course_id
+                FROM don_thanh_toan o LEFT JOIN lop_hoc c ON c.id=o.class_id
+                LEFT JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc co ON co.id=COALESCE(o.course_id,m.course_id)
                 LEFT JOIN hoa_don h ON h.id=o.invoice_id
                 WHERE o.student_id=?
-                """);
+                """ + VISIBLE_ORDER);
         var args = new java.util.ArrayList<Object>();
         args.add(studentId);
         if (!term.isBlank()) {
@@ -220,7 +308,9 @@ public class EnrollmentService {
                     """);
             args.add(term.strip());
         }
-        if ("PAID".equals(status)) {
+        if ("PAID_OR_REPORTED".equals(status)) {
+            scope.append(" AND (o.status IN ('PAID_PENDING_ASSIGNMENT','ENROLLED') OR (o.status='PENDING' AND o.transfer_reported_at IS NOT NULL))");
+        } else if ("PAID".equals(status)) {
             scope.append(" AND o.status IN ('PAID_PENDING_ASSIGNMENT','ENROLLED')");
         } else if (!status.isBlank()) {
             scope.append(" AND o.status=?");
@@ -246,9 +336,11 @@ public class EnrollmentService {
                 SELECT o.order_code AS orderCode, co.id AS courseId, co.name AS courseName, co.description AS courseDescription,
                        CASE WHEN o.status='ENROLLED' THEN c.class_code END AS classCode,
                        CASE WHEN o.status='ENROLLED' THEN c.id END AS classId,
-                       o.amount, o.status, o.created_at AS createdAt, o.invoice_id AS invoiceId,
+                       o.amount, o.status, o.provider, o.transfer_reported_at IS NOT NULL AS transferReported,
+                       o.created_at AS createdAt, o.invoice_id AS invoiceId,
                        IF(h.invoice_number IS NULL,NULL,CONCAT('HD',h.invoice_number)) AS invoiceCode
                 """ + scope + " ORDER BY " + orderBy + " LIMIT 20 OFFSET ?", args.toArray());
+        items.forEach(order -> order.put("courseImageUrl", CourseImages.coverFor((String) order.get("courseName"))));
         return new OrderPage(items, total, currentPage);
     }
 
@@ -256,12 +348,12 @@ public class EnrollmentService {
 
     public java.util.List<String> registeredCourseIds(String studentId) {
         return sql.queryForList("""
-                SELECT m.course_id FROM dang_ky_hoc_phan e
-                JOIN lop_hoc c ON c.id=e.class_id JOIN hoc_phan m ON m.id=c.module_id
+                SELECT COALESCE(e.course_id,m.course_id) FROM dang_ky_hoc_phan e
+                LEFT JOIN lop_hoc c ON c.id=e.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
                 WHERE e.student_id=?
                 UNION
-                SELECT m.course_id FROM don_thanh_toan o
-                JOIN lop_hoc c ON c.id=o.class_id JOIN hoc_phan m ON m.id=c.module_id
+                SELECT COALESCE(o.course_id,m.course_id) FROM don_thanh_toan o
+                LEFT JOIN lop_hoc c ON c.id=o.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
                 WHERE o.student_id=? AND o.status IN ('PAID_PENDING_ASSIGNMENT','ENROLLED')
                 """, String.class, studentId, studentId);
     }
@@ -276,14 +368,20 @@ public class EnrollmentService {
     public java.util.List<java.util.Map<String, Object>> paymentReviews() {
         return sql.queryForList("""
                 SELECT r.order_code AS orderCode, r.reference, r.amount AS receivedAmount,
-                       o.amount AS expectedAmount, r.reason, r.resolution, r.resolved_by AS resolvedBy, r.resolution_note AS resolutionNote, r.resolved_at AS resolvedAt,
+                       o.amount AS expectedAmount, r.reason, r.resolution, r.resolved_by AS resolvedBy,
+                       worker.full_name AS resolvedByName,r.resolution_note AS resolutionNote,r.resolved_at AS resolvedAt,
+                       r.adjustment_refund AS refundAmount,r.adjustment_refund_reference AS refundReference,
+                       SUM(CASE WHEN r.resolution IS NULL THEN r.amount ELSE 0 END) OVER (PARTITION BY r.order_code) AS openReceived,
+                       COUNT(CASE WHEN r.resolution IS NULL THEN 1 END) OVER (PARTITION BY r.order_code) AS openReceiptCount,
                        r.target_class_id AS targetClassId, r.resolved_invoice_id AS resolvedInvoiceId,
-                       o.student_id AS studentId,
+                       o.student_id AS studentId, person.full_name AS studentName,
                        c.class_code AS classCode, r.received_at AS receivedAt, o.status AS orderStatus,
                        (o.link_id=CONCAT('sepay-demo-',o.order_code) OR
                         o.link_id=CONCAT('demo-',o.order_code)) AS demo
                 FROM bien_nhan_thanh_toan r JOIN don_thanh_toan o ON o.order_code = r.order_code
                 JOIN lop_hoc c ON c.id = o.class_id
+                JOIN hoc_vien student ON student.id=o.student_id JOIN nguoi_dung person ON person.id=student.user_id
+                LEFT JOIN nhan_vien reviewer ON reviewer.id=r.resolved_by LEFT JOIN nguoi_dung worker ON worker.id=reviewer.user_id
                 WHERE r.reason IS NOT NULL ORDER BY r.received_at DESC
                 """);
     }
@@ -299,7 +397,7 @@ public class EnrollmentService {
         if (sql.queryForObject("SELECT COUNT(*) FROM bien_nhan_thanh_toan WHERE reference = ?",
                 Long.class, reference) > 0) return;
 
-        Classroom classroom = classes.findLockedById(order.classId()).orElseThrow();
+        Classroom classroom = classes.findById(order.classId()).orElseThrow();
         String reason = reviewReason(order, student, classroom, amount);
         sql.update("INSERT INTO bien_nhan_thanh_toan (reference, order_code, amount, reason) VALUES (?, ?, ?, ?)",
                 reference, code, amount, reason);
@@ -327,7 +425,8 @@ public class EnrollmentService {
         if ("CANCELLED".equals(order.status())) return "Đã nhận tiền cho đơn bị hủy. Cần hoàn toàn bộ khoản đã nhận.";
         if (!"PENDING".equals(order.status())) return "Đơn đã được xử lý hoặc đang chờ đối soát.";
         if (order.expired()) return "Tiền đến sau khi mã thanh toán hết hạn. Cần đối soát và hoàn tiền.";
-        if (amount != order.amount()) return "Số tiền nhận được khác học phí.";
+        if (amount != order.amount()) return amount < order.amount()
+                ? "Số tiền nhận được thiếu so với học phí." : "Số tiền nhận được thừa so với học phí.";
         try {
             verifyRegistration(student, classroom);
             coupons.validateSaved(order.studentId(),courseId(classroom),order.pricing());
@@ -349,13 +448,13 @@ public class EnrollmentService {
                 JOIN lop_hoc c ON c.module_id=target_module.id
                 WHERE r.reference = ? AND r.reason IS NOT NULL AND r.resolution IS NULL
                   AND o.status='REVIEW'
-                  AND c.status = 'OPEN' AND c.id <> original.id
+                  AND c.status = 'OPEN' AND target_module.status='ACTIVE' AND c.id <> original.id
                 HAVING remainingSeats > 0 ORDER BY c.class_code
                 """, reference);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void resolveReview(String reference, String employeeId, String action, String targetId, String note) {
+    public void resolveReview(String reference, String employeeId, String action, String targetId, String note, BigDecimal confirmedReceived, String refundReference) {
         if ("TRANSFER".equals(action) && (targetId == null || targetId.isBlank())) {
             throw new IllegalArgumentException("Hãy chọn lớp nhận.");
         }
@@ -368,10 +467,15 @@ public class EnrollmentService {
         if (receipt.get("reason") == null) throw new IllegalStateException("Giao dịch không cần đối soát.");
         if (receipt.get("resolution") != null) {
             if (action.equals(receipt.get("resolution"))
-                    && (!"TRANSFER".equals(action) || java.util.Objects.equals(targetId, receipt.get("target_class_id")))) return;
+                    && (!java.util.Set.of("TRANSFER","ADJUST").contains(action)
+                        || java.util.Objects.equals(targetId, receipt.get("target_class_id")))) return;
             throw new IllegalStateException("Giao dịch đã được xử lý.");
         }
         String studentId = (String) order.get("student_id");
+        if ("ADJUST".equals(action)) {
+            adjustReview(reference, employeeId, targetId, note, confirmedReceived, refundReference, code, student, order);
+            return;
+        }
         String invoiceId = null;
         if ("TRANSFER".equals(action)) {
             if (!"REVIEW".equals(order.get("status")) || order.get("invoice_id") != null) {
@@ -390,18 +494,11 @@ public class EnrollmentService {
             }
             verifyRegistration(student, target);
             if (!"OPEN".equals(target.getStatus())) throw new IllegalStateException("Lớp nhận đã đóng.");
+            if (enrollments.countOccupiedSeats(targetId)>=target.getMaxStudents()) {
+                throw new IllegalStateException("Lớp nhận đã hết chỗ.");
+            }
             coupons.validateSaved(studentId,courseId(target),pricing);
-            invoiceId = createRegistration(studentId, targetId, pricing,"PAID_PENDING_ASSIGNMENT");
-            saveShift(invoiceId, (String) order.get("preferred_shift"));
-            coupons.consume(pricing,studentId,code,invoiceId);
-            sql.update("""
-                    INSERT INTO giao_dich(id, invoice_id, collected_by, amount, paid_at, method, reference_code, status)
-                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 'BANK_TRANSFER', ?, 'SUCCESS')
-                    """, UUID.randomUUID().toString(), invoiceId, employeeId, received, reference);
-            sql.update("""
-                    UPDATE don_thanh_toan SET status='PAID_PENDING_ASSIGNMENT',invoice_id=?,class_id=? WHERE order_code=?
-                    """, invoiceId,targetId,code);
-            notifications.notifyStudent(studentId, "Kế toán đã xác nhận khoản thu. Đăng ký đang chờ Đào tạo xếp lớp.");
+            invoiceId = registerReviewedPayment(reference,employeeId,code,order,targetId,pricing);
         } else if ("REFUND_DEMO".equals(action)) {
             if (!java.util.Set.of("demo-" + code,"sepay-demo-" + code).contains(order.get("link_id"))) {
                 throw new IllegalStateException("Chỉ ghi nhận hoàn tiền demo cho giao dịch demo.");
@@ -425,7 +522,79 @@ public class EnrollmentService {
                 target_class_id = ?, resolved_invoice_id = ?, resolution_note = ? WHERE reference = ?
                 """, action, employeeId, "TRANSFER".equals(action) ? targetId : null, invoiceId, note, reference);
     }
-    public record Checkout(long orderCode, int amount, String status, String checkoutUrl, String invoiceId, String provider, String paymentCode, String qrUrl, String receivingAccount, int tuitionAmount, int discountAmount, String couponCode, boolean expired) {}
+    private void adjustReview(String reference, String employeeId, String targetId, String note,
+            BigDecimal confirmedReceived, String refundReference, long code, Student student, java.util.Map<String,Object> order) {
+        if (!"REVIEW".equals(order.get("status")) || order.get("invoice_id") != null) {
+            throw new IllegalStateException("Đơn đã có kết quả xử lý, hãy đối soát hoàn tiền.");
+        }
+        BigDecimal received = sql.queryForObject("""
+                SELECT COALESCE(SUM(amount),0) FROM bien_nhan_thanh_toan
+                WHERE order_code=? AND reason IS NOT NULL AND resolution IS NULL
+                """,BigDecimal.class,code);
+        if (confirmedReceived==null || confirmedReceived.compareTo(received)!=0) {
+            throw new IllegalStateException("Số tiền đã nhận thay đổi. Hãy mở lại giao dịch để kiểm tra.");
+        }
+        var pricing = pricing(order);
+        BigDecimal due = BigDecimal.valueOf(pricing.due());
+        if (due.signum()==0) throw new IllegalStateException("Đơn miễn phí cần hoàn toàn bộ khoản đã nhận.");
+        BigDecimal refund = received.subtract(due);
+        if (refund.signum()<0) {
+            throw new IllegalStateException("Chưa nhận đủ khoản bổ sung qua SePay.");
+        }
+        boolean demo = java.util.Set.of("demo-"+code,"sepay-demo-"+code).contains(order.get("link_id"));
+        String refundProof = refundReference==null ? "" : refundReference.strip();
+        if (refund.signum()>0 && !demo && refundProof.isEmpty()) {
+            throw new IllegalStateException("Nhập mã chứng từ đã hoàn phần tiền thừa.");
+        }
+        if (refund.signum()<=0 && !refundProof.isEmpty()) {
+            throw new IllegalArgumentException("Đơn không có phần tiền thừa để hoàn.");
+        }
+
+        String originalId = (String) order.get("class_id");
+        String destinationId = targetId==null ? originalId : targetId;
+        Classroom target = classes.findLockedById(destinationId).orElseThrow(() ->
+                new IllegalArgumentException("Không tìm thấy lớp nhận."));
+        Classroom original = classes.findById(originalId).orElseThrow();
+        String course = courseId(original);
+        if (!course.equals(courseId(target))) throw new IllegalStateException("Lớp nhận phải thuộc cùng khóa học.");
+        if (targetId!=null && !"OPEN".equals(target.getStatus())) throw new IllegalStateException("Lớp nhận đã đóng.");
+        if (targetId!=null && enrollments.countOccupiedSeats(destinationId)>=target.getMaxStudents()) {
+            throw new IllegalStateException("Lớp nhận đã hết chỗ.");
+        }
+        verifyRegistration(student,target);
+        String studentId = (String) order.get("student_id");
+        coupons.validateSaved(studentId,course,pricing);
+        String invoiceId = registerReviewedPayment(reference,employeeId,code,order,destinationId,pricing);
+        sql.update("""
+                UPDATE bien_nhan_thanh_toan SET resolution='ADJUST',resolved_by=?,resolved_at=CURRENT_TIMESTAMP,
+                    target_class_id=?,resolved_invoice_id=?,resolution_note=?
+                WHERE order_code=? AND reason IS NOT NULL AND resolution IS NULL
+                """,employeeId,targetId,invoiceId,note,code);
+        if (refund.signum()>0) {
+            sql.update("""
+                    UPDATE bien_nhan_thanh_toan SET adjustment_refund=?,adjustment_refund_reference=? WHERE reference=?
+                    """,refund,refundProof.isEmpty() ? null : refundProof,reference);
+        }
+    }
+
+    private String registerReviewedPayment(String reference,String employeeId,long code,java.util.Map<String,Object> order,
+            String targetId,CouponService.Pricing pricing) {
+        String studentId = (String)order.get("student_id");
+        String invoiceId = createRegistration(studentId,targetId,pricing,"PAID_PENDING_ASSIGNMENT");
+        saveShift(invoiceId,(String)order.get("preferred_shift"));
+        coupons.consume(pricing,studentId,code,invoiceId);
+        sql.update("""
+                INSERT INTO giao_dich(id,invoice_id,collected_by,amount,paid_at,method,reference_code,status)
+                VALUES (?,?,?,?,CURRENT_TIMESTAMP,'BANK_TRANSFER',?,'SUCCESS')
+                """,UUID.randomUUID().toString(),invoiceId,employeeId,BigDecimal.valueOf(pricing.due()),reference);
+        sql.update("""
+                UPDATE don_thanh_toan SET status='PAID_PENDING_ASSIGNMENT',invoice_id=?,class_id=? WHERE order_code=?
+                """,invoiceId,targetId,code);
+        notifications.notifyStudent(studentId,"Kế toán đã xác nhận khoản thu. Đăng ký đang chờ Đào tạo xếp lớp.");
+        return invoiceId;
+    }
+
+    public record Checkout(long orderCode, int amount, String status, String checkoutUrl, String invoiceId, String provider, String paymentCode, String qrUrl, String receivingAccount, int tuitionAmount, int discountAmount, String couponCode, boolean expired, Long remainingMillis, boolean transferReported) {}
     private record Order(String studentId, String classId, int amount, String linkId, String status, CouponService.Pricing pricing, boolean expired) {}
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -435,7 +604,7 @@ public class EnrollmentService {
         if (!studentId.equals(order.studentId())) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
         if (order.amount()!=0) throw new IllegalStateException("Đơn cần thanh toán qua SePay.");
         if ("ENROLLED".equals(order.status()) || "PAID_PENDING_ASSIGNMENT".equals(order.status())) return checkout(studentId,code);
-        if (!"PENDING".equals(order.status())) throw new IllegalStateException("Đơn đang chờ đối soát.");
+        if (!"PENDING".equals(order.status()) || order.expired()) throw new IllegalStateException("Đơn không còn hiệu lực.");
         Classroom classroom=classes.findLockedById(order.classId()).orElseThrow();
         verifyRegistration(student,classroom);
         coupons.validateSaved(studentId,courseId(classroom),order.pricing());
@@ -449,9 +618,9 @@ public class EnrollmentService {
 
     private Order lockOrder(long code) {
         var row=sql.queryForList("""
-                SELECT o.*, (o.amount>0 AND o.created_at <= CURRENT_TIMESTAMP - INTERVAL 15 MINUTE) AS expired
+                SELECT o.*, %s AS expired
                 FROM don_thanh_toan o WHERE order_code=? FOR UPDATE
-                """,code).stream().findFirst()
+                """.formatted(CHECKOUT_EXPIRED),code).stream().findFirst()
                 .orElseThrow(()->new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
         return new Order((String)row.get("student_id"),(String)row.get("class_id"),((Number)row.get("amount")).intValue(),
                 (String)row.get("link_id"),(String)row.get("status"),pricing(row),
@@ -468,8 +637,8 @@ public class EnrollmentService {
         return modules.findById(classroom.getModuleId()).orElseThrow().getCourseId();
     }
 
-    private int courseTuition(Classroom classroom) {
-        BigDecimal tuition = courses.findById(courseId(classroom)).orElseThrow().getTuition();
+    private int courseTuition(Course course) {
+        BigDecimal tuition = course.getTuition();
         if (tuition == null) throw new IllegalStateException("Khóa học chưa được thiết lập học phí.");
         try {
             return tuition.intValueExact();
@@ -514,18 +683,26 @@ public class EnrollmentService {
     }
 
     private void verifyRegistration(Student student, Classroom preference) {
-        if (!"ACTIVE".equals(student.getStatus())) throw new IllegalStateException("Học viên không hoạt động.");
         var module = modules.findById(preference.getModuleId()).orElseThrow();
-        var course = courses.findById(module.getCourseId()).orElseThrow();
+        var course = courses.findLockedById(module.getCourseId()).orElseThrow();
         if (!"ACTIVE".equals(module.getStatus()) || !"ACTIVE".equals(course.getStatus())) {
-            throw new IllegalStateException("Khóa học hoặc học phần đã ngừng đăng ký.");
+            throw new IllegalStateException("Khóa học đã ngừng đăng ký.");
         }
-        if (registeredCourseIds(student.getId()).contains(course.getId())) {
+        verifyStudentRegistration(student, course.getId());
+    }
+
+    private void verifyStudentRegistration(Student student, String courseId) {
+        if (!"ACTIVE".equals(student.getStatus())) throw new IllegalStateException("Học viên không hoạt động.");
+        if (registeredCourseIds(student.getId()).contains(courseId)) {
             throw new IllegalStateException("Học viên đã có đăng ký cho khóa này.");
         }
     }
 
     private String createRegistration(String studentId, String classId, CouponService.Pricing pricing, String enrollmentStatus) {
+        return createRegistration(studentId, classId, null, pricing, enrollmentStatus);
+    }
+
+    private String createRegistration(String studentId, String classId, String courseId, CouponService.Pricing pricing, String enrollmentStatus) {
         BigDecimal tuition=BigDecimal.valueOf(pricing.tuition());
         BigDecimal discount=BigDecimal.valueOf(pricing.discount());
         BigDecimal due=BigDecimal.valueOf(pricing.due());
@@ -536,6 +713,7 @@ public class EnrollmentService {
         enrollment.setId(UUID.randomUUID().toString());
         enrollment.setStudentId(studentId);
         enrollment.setClassId(classId);
+        enrollment.setCourseId(courseId);
         enrollment.setRegisteredAt(LocalDateTime.now());
         enrollment.setAppliedTuition(tuition);
         enrollment.setStatus(enrollmentStatus);

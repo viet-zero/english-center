@@ -1,7 +1,9 @@
+import NumericInput from '../components/NumericInput.jsx';
 import React, { useEffect, useState } from 'react';
 import ActionDialog from '../components/ActionDialog.jsx';
 import PaginatedTable from '../components/PaginatedTable.jsx';
 import StatusToast from '../components/StatusToast.jsx';
+import ReceiptDialog from '../components/ReceiptDialog.jsx';
 import { api } from '../services/api.js';
 import { money } from './TuitionPage.jsx';
 
@@ -13,11 +15,13 @@ export default function CollectionsPage({ onError, course }) {
   const [year, setYear] = useState(new Date().getFullYear());
   const [receiptPage, setReceiptPage] = useState(1);
   const [method, setMethod] = useState("CASH");
+  const [qr, setQr] = useState(null);
+  const [toast, setToast] = useState('');
   const [data, setData] = useState(null);
   const [selection, setSelection] = useState(null);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
-  const [message, setMessage] = useState('');
+  const [receipt, setReceipt] = useState(null);
   const [formError, setFormError] = useState('');
   useEffect(() => {
     let active = true;
@@ -27,21 +31,65 @@ export default function CollectionsPage({ onError, course }) {
   }, [year, receiptPage, version, onError]);
 
   const groups = [...Map.groupBy((data?.pending ?? []).filter(order => !selectedCourse || order.courseId === selectedCourse.courseId), order => order.staffCode ?? '').entries()];
+  useEffect(() => {
+    const order = selection?.order;
+    if (!order || method !== 'BANK_TRANSFER' || !qr) return;
+    const controller = new AbortController();
+    let timer;
+    async function check() {
+      try {
+        const status = await api.counterPaymentStatus(order.orderCode, controller.signal);
+        if (controller.signal.aborted) return;
+        if (['PAID_PENDING_ASSIGNMENT', 'ENROLLED'].includes(status.status)) {
+          const heading = 'Thanh toán chuyển khoản thành công!';
+          setSelection(null);
+          setToast(heading);
+          setReceipt({ invoiceId: order.invoiceId, invoiceNumber: order.invoiceNumber, heading });
+          setVersion(value => value + 1);
+          return;
+        }
+        if (status.status !== 'PENDING') {
+          setFormError('Đơn không còn chờ thanh toán.');
+          return;
+        }
+        setFormError('');
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        setFormError(failure.message);
+      }
+      timer = setTimeout(check, 3000);
+    }
+    check();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [selection, method, qr]);
+
+  async function chooseMethod(value) {
+    setMethod(value);
+    setFormError('');
+    setQr(null);
+    if (value !== 'BANK_TRANSFER') return;
+    setBusy(true);
+    try { setQr(await api.counterPaymentQr(selection.order.orderCode)); }
+    catch (failure) { setFormError(failure.message); }
+    finally { setBusy(false); }
+  }
+
   async function confirm(event) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || method !== 'CASH') return;
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     setFormError('');
     try {
       const { order, reference } = selection;
-      const payment = await api.pay(order?.invoiceId ?? fields.get('invoiceId').trim(), {
-        method: fields.get('method'),
+      const invoiceId = order?.invoiceId ?? fields.get('invoiceId').trim();
+      const payment = await api.pay(invoiceId, {
+        method: 'CASH',
         amount: order?.amount ?? fields.get('amount'),
-        referenceCode: fields.get('bankReference')?.trim() || reference,
+        referenceCode: reference,
       });
       setSelection(null);
-      setMessage('Đã ghi nhận ' + money(payment.amount) + '.');
+      setReceipt({ invoiceId, invoiceNumber: order?.invoiceNumber, heading: 'Đã ghi nhận ' + money(payment.amount) + '.' });
       setVersion(value => value + 1);
     } catch (error) { setFormError(error.message); }
     finally { setBusy(false); }
@@ -49,6 +97,7 @@ export default function CollectionsPage({ onError, course }) {
 
   const open = order => {
     setMethod('CASH');
+    setQr(null);
     setFormError('');
     setSelection({ order, reference: 'TH-' + (globalThis.crypto.randomUUID?.() ??
       Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')) });
@@ -97,17 +146,33 @@ export default function CollectionsPage({ onError, course }) {
     </div>}
     {selection && <ActionDialog title="Xác nhận thu học phí" busy={busy} onClose={() => setSelection(null)}>
       <form onSubmit={confirm}><fieldset disabled={busy}>
-        {selection.order ? <p>{selection.order.studentName} · HD{selection.order.invoiceNumber} · <strong>{money(selection.order.amount)}</strong></p> :
+        {selection.order ? <>
+          <p>{selection.order.studentName}</p>
+          <div className="fields">
+            <label>Mã hóa đơn<input readOnly value={'HD' + selection.order.invoiceNumber} /></label>
+            <label>Số tiền còn phải đóng<input readOnly value={money(selection.order.amount)} /></label>
+          </div>
+        </> :
           <div className="fields">
             <label>Mã hóa đơn nội bộ<input name="invoiceId" required maxLength={36} /></label>
-            <label>Toàn bộ số tiền còn phải đóng<input name="amount" type="number" min="0.01" step="0.01" required /></label>
+            <label>Toàn bộ số tiền còn phải đóng<NumericInput name="amount" min="0.01" step="0.01" required /></label>
           </div>}
-        <label>Phương thức<select name="method" value={method} onChange={event => setMethod(event.target.value)}><option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option></select></label>
-        <label>Mã tham chiếu ngân hàng<input name="bankReference" maxLength={100} required={method === "BANK_TRANSFER"} /></label>
-        {formError && <p role="alert">{formError}</p>}
-        <button>Xác nhận thu</button>
+        <label>Phương thức<select value={method} onChange={event => chooseMethod(event.target.value)}>
+          <option value="CASH">Tiền mặt</option>
+          {selection.order && <option value="BANK_TRANSFER">Chuyển khoản VietQR</option>}
+        </select></label>
+        {method === 'BANK_TRANSFER' && qr?.status === 'PENDING' && <>
+          {qr.qrUrl ? <img width="240" style={{ display: 'block', maxWidth: '100%', marginInline: 'auto' }} src={qr.qrUrl}
+            alt="VietQR chuyển khoản học phí" referrerPolicy="no-referrer" />
+            : <p>Đang chạy thanh toán giả lập.</p>}
+          <label>Nội dung chuyển khoản<input value={qr.paymentCode} readOnly /></label>
+          <p>Tài khoản nhận {qr.receivingAccount} · Hệ thống đang chờ SePay xác nhận.</p>
+        </>}
+        {formError && <p className="notice" role="alert">{formError}</p>}
+        {method === 'CASH' && <button>Xác nhận thu tiền mặt</button>}
       </fieldset></form>
     </ActionDialog>}
-    {message && <StatusToast onClose={() => setMessage('')}>{message}</StatusToast>}
+    {toast && <StatusToast onClose={() => setToast('')}>{toast}</StatusToast>}
+    {receipt && <ReceiptDialog {...receipt} onClose={() => setReceipt(null)} />}
   </section>;
 }

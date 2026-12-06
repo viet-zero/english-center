@@ -4,15 +4,24 @@ export default function ActionDialog({ title, children, onClose, busy = false, c
   const ref = useRef(null);
   const id = useId();
   useEffect(() => {
-    const dialog = ref.current;
-    dialog.showModal();
-    return () => dialog.close();
+    if (!ref.current.open) ref.current.showModal();
   }, []);
-  return <dialog ref={ref} className={'panel action-dialog ' + className} aria-labelledby={id}
-    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+  function dismiss() {
+    if (!busy) ref.current.close();
+  }
+
+  return <dialog ref={ref} className={'panel action-dialog ' + className} aria-labelledby={id} onClose={onClose}
+    onClick={event => {
+      if (busy || event.target !== event.currentTarget) return;
+      const { top, bottom, left, right } = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dismiss();
+    }}
+    onCancel={event => { event.preventDefault(); dismiss(); }}>
     <div className="action-dialog-header">
       <h2 id={id}>{title}</h2>
-      <button type="button" className="outline" aria-label="Đóng hộp thoại" disabled={busy} onClick={onClose}>×</button>
+      <form method="dialog" onSubmit={event => { if (busy) event.preventDefault(); }}>
+        <button type="submit" className="outline" aria-label="Đóng hộp thoại" disabled={busy}>×</button>
+      </form>
     </div>
     {children}
   </dialog>;

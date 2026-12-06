@@ -17,7 +17,7 @@ import DemoEmailPage from './pages/DemoEmailPage.jsx';
 import CouponsPage from './pages/CouponsPage.jsx';
 import PasswordPage from './pages/PasswordPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
-import CatalogAdmin from './pages/CatalogAdmin.jsx';
+import ManagementCatalogPage from './pages/ManagementCatalogPage.jsx';
 import CoursesPage from './pages/CoursesPage.jsx';
 import StudentOrdersPage from './pages/StudentOrdersPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -25,20 +25,21 @@ import ExamManagementPage from './pages/ExamManagementPage.jsx';
 import RoomSchedulingPage from './pages/RoomSchedulingPage.jsx';
 import TrainingPage from './pages/TrainingPage.jsx';
 import TrainingRegistrationsPage from './pages/TrainingRegistrationsPage.jsx';
-import TuitionPage, { PaymentForm } from './pages/TuitionPage.jsx';
+import TuitionPage from './pages/TuitionPage.jsx';
+import OnlineReconciliationPage from './pages/OnlineReconciliationPage.jsx';
 import WeekPage from './pages/WeekPage.jsx';
 import WorkSchedulePage from './pages/WorkSchedulePage.jsx';
 import { api } from './services/api.js';
 
 const menus = {
-  STUDENT: ['Học viên', [['overview', 'Tổng quan'], ['orders', 'Khóa học'], ['courses', 'Đăng ký khóa học'], ['week', 'Lịch học & Lớp của tôi'],
+  STUDENT: ['Học viên', [['overview', 'Tổng quan'], ['orders', 'Khóa học của tôi'], ['courses', 'Đăng ký khóa học'], ['week', 'Lịch học & Lớp của tôi'],
     
-    ['history', 'Lịch sử thanh toán'], ['paid', 'Đã thanh toán'], ['pending', 'Chờ thanh toán'],
+    ['history', 'Lịch sử thanh toán'], ['paid', 'Đã thanh toán'],
     ['notifications', 'Thông báo'], ['tuition', 'Học phí'], ['requests', 'Hủy / Bảo lưu'], ['study', 'Lớp của tôi'], ['results', 'Kết quả và chứng chỉ']]],
   TEACHER: ['Giảng viên', [['week', 'Thời khóa biểu'], ['teach', 'Lớp giảng dạy'], ['results', 'Điểm tổng kết']]],
   TRAINING_STAFF: ['Đào tạo', [['my-work', 'Lịch làm việc của tôi'], ['week', 'Lịch giảng dạy'], ['catalog', 'Danh mục đào tạo'], ['rooms', 'Xếp phòng'], ['exams', 'Lịch thi'], ['registrations', 'Đăng ký và xếp lớp'], ['requests', 'Duyệt yêu cầu học viên'], ['results', 'Chốt kết quả cuối khóa'], ['create-student', 'Tạo tài khoản học viên']]],
   ACCOUNTANT: ['Kế toán', [['payment', 'Ghi nhận học phí'], ['requests', 'Hoàn tiền yêu cầu hủy'], ['revenue', 'Báo cáo doanh thu và tài chính'], ['invoice-lookup', 'Tra cứu hóa đơn'], ['online', 'Giao dịch và đối soát online'], ['profile', 'Hồ sơ']]],
-  ADMIN: ['Quản trị viên', [['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['email-demo', 'Email khôi phục demo'], ['admin-catalog', 'Quản lý khóa học'], ['coupons', 'Mã giảm giá']]],
+  ADMIN: ['Quản trị viên', [['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['email-demo', 'Email khôi phục demo'], ['admin-catalog', 'Tra cứu khóa học và lớp'], ['revenue', 'Báo cáo tài chính'], ['coupons', 'Mã giảm giá']]],
 };
 const scopes = { STUDENT: 'student', TEACHER: 'teacher', TRAINING_STAFF: 'training' };
 const groups = {
@@ -51,12 +52,12 @@ const routePrefixes = { STUDENT: 'tai-khoan', TEACHER: 'giang-vien', TRAINING_ST
 const studentPaths = { overview: 'tong-quan', orders: 'khoa-hoc', courses: 'dang-ky-khoa-hoc',
   week: 'lich-hoc', study: 'lop-hoc', chat: 'chat', mock: 'thi-thu-offline', practice: 'ket-qua-luyen-tap',
   international: 'bang-diem-quoc-te', rewards: 'doi-qua', results: 'ket-qua-va-chung-chi',
-  history: 'lich-su-thanh-toan', paid: 'lich-su-thanh-toan/da-thanh-toan', pending: 'lich-su-thanh-toan/cho-thanh-toan',
+  history: 'lich-su-thanh-toan', paid: 'lich-su-thanh-toan/da-thanh-toan',
   notifications: 'thong-bao', tuition: 'hoc-phi', requests: 'yeu-cau', password: 'doi-mat-khau' };
 const studentIcons = { overview: '⌂', orders: '▤', courses: '+', week: '▦', study: '▣', chat: '◌',
   mock: '✎', practice: '✓', international: '◎', results: '◆', rewards: '☆',
   history: '◷', notifications: '♧', tuition: '₫', requests: '↻', password: '⚿' };
-const orderPages = ['orders', 'history', 'paid', 'pending'];
+const orderPages = ['orders', 'history', 'paid'];
 const plannedPages = ['chat', 'mock', 'practice', 'international', 'rewards'];
 const slug = (role, key) => role === 'STUDENT' ? studentPaths[key] : key;
 const routeFor = (role, key) => '/' + routePrefixes[role] + '/' + slug(role, key);
@@ -125,7 +126,7 @@ export default function App() {
   }
 
   if (resetToken) return <>
-    <header><div className="header-inner"><strong>English Center</strong></div></header>
+    <header><div className="header-inner"><div className="brand"><img className="brand-logo" src="/red-english-logo.png?v=2" alt="Red English" width="1254" height="1254" /></div></div></header>
     <main><PasswordRecoveryPage token={resetToken} onBack={() => {
       setResetToken('');
       setLoading(true);
@@ -148,8 +149,10 @@ export default function App() {
   const roles = user?.roles.filter(role => menus[role]) ?? [];
   const [, prefix, ...segments] = location.pathname.split('/');
   const role = roles.find(value => routePrefixes[value] === prefix) ?? roles[0];
-  const links = role ? [...menus[role][1], ['password', role === 'STUDENT' ? 'Tài khoản & Đổi mật khẩu' : 'Đổi mật khẩu']] : [];
-  const page = links.find(([key]) => slug(role, key) === segments.filter(Boolean).join('/'))?.[0] ?? links[0]?.[0];
+  const links = role ? [...menus[role][1], ['password', role === 'STUDENT' ? 'Hồ sơ & Đổi mật khẩu' : 'Đổi mật khẩu']] : [];
+  const path = segments.filter(Boolean).join('/');
+  const currentPath = role === 'STUDENT' && path === 'lich-su-thanh-toan/cho-thanh-toan' ? studentPaths.history : path;
+  const page = role && currentPath === 'search' ? 'search' : links.find(([key]) => slug(role, key) === currentPath)?.[0] ?? links[0]?.[0];
   const sections = groups[role] ?? [['Chức năng', links.map(([key]) => key).filter(key => key !== 'password')]];
   const orderPage = orderPages.includes(page);
 
@@ -163,16 +166,26 @@ export default function App() {
     go(routeFor(role, target), { state: { context: id == null ? null : { key, id }, backToOrder: keepOrder } });
   }
 
+  function showSearchResults(query) {
+    content.current?.scrollTo(0, 0);
+    go('/' + routePrefixes[role] + '/search?' + new URLSearchParams({ q: query }));
+  }
+
+  function openSearchOrder(item) {
+    navigate('orders');
+    setSelectedOrder(item);
+  }
+
   return <div className={user ? 'portal-shell' : undefined}>
     <header><div className="header-inner">
-      <div className="brand"><span className="brand-mark" aria-hidden="true">EC</span><strong>English Center</strong></div>
+      <div className="brand"><img className="brand-logo" src="/red-english-logo.png?v=2" alt="Red English" width="1254" height="1254" /></div>
       <div className="session">
-        {['STUDENT', 'TEACHER', 'TRAINING_STAFF', 'ACCOUNTANT'].includes(role) && <GlobalSearch key={user.username + role} role={role} user={user}
-          onNavigate={navigate} onOrder={item => { navigate('orders'); setSelectedOrder(item); }} />}
+        {role && <GlobalSearch key={user.username + role} role={role} user={user}
+          onNavigate={navigate} onOrder={openSearchOrder} onSearch={showSearchResults} />}
         <button className="header-theme" onClick={() => setDark(!dark)}>{dark ? 'Chế độ sáng' : 'Chế độ tối'}</button>
         {user && <>
           {role === 'STUDENT' && <NotificationBell key={user.username} onViewAll={() => navigate("notifications")} />}
-          <HeaderIdentity key={user.username + role} user={user} role={role} label={menus[role]?.[0]} />
+          <HeaderIdentity key={user.username + role} user={user} label={menus[role]?.[0]} />
           <button className="header-logout" onClick={logout} disabled={loggingOut}>Đăng xuất</button>
         </>}
       </div>
@@ -191,9 +204,9 @@ export default function App() {
         <nav aria-label="Chức năng">{[...sections, ['Tài khoản', role === 'ACCOUNTANT' ? ['profile', 'password'] : ['password']]].map(([heading, keys]) =>
           <div className="nav-group" key={heading}>{heading && <span>{heading}</span>}{keys.map(key =>
             key === 'history' && role === 'STUDENT'
-            ? <details className="payment-nav" key={key} open={['history', 'paid', 'pending'].includes(page)}>
+            ? <details className="payment-nav" key={key} open={['history', 'paid'].includes(page)}>
                 <summary><span className="student-nav-icon" aria-hidden="true">◷</span>Lịch sử thanh toán</summary>
-                {[['history', 'Tất cả giao dịch'], ['paid', 'Đã thanh toán'], ['pending', 'Chờ thanh toán']].map(([sub, label]) =>
+                {[['history', 'Tất cả giao dịch'], ['paid', 'Đã thanh toán']].map(([sub, label]) =>
                   <button type="button" key={sub} aria-current={page === sub ? 'page' : undefined} onClick={() => navigate(sub)}>{label}</button>)}
               </details>
             : <button key={key} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>
@@ -206,8 +219,11 @@ export default function App() {
         {loading && <p role="status">Đang kiểm tra phiên đăng nhập…</p>}
         {!loading && !user && <LoginPage onLogin={session => { setError(''); setUser(session); }} />}
         {page === 'week' && (role === 'STUDENT'
-          ? <StudentSchedule key={context?.key === 'study' ? context.id : 'week'} openedClass={context?.key === 'study' ? context.id : null} onError={onError} />
+          ? <StudentSchedule key={context?.key === 'study' ? context.id : 'week'} openedClass={context?.key === 'study' ? context.id : null} onRegister={() => navigate('courses')} onError={onError} />
           : <WeekPage key={role} scope={scopes[role]} onError={onError} />)}
+        {page === 'search' && <GlobalSearch role={role} user={user}
+          query={new URLSearchParams(location.search).get('q') ?? ''}
+          onNavigate={navigate} onOrder={openSearchOrder} />}
         {page === 'work' && <WorkSchedulePage admin onError={onError} />}
         {page === 'my-work' && <WorkSchedulePage onError={onError} />}
         {page === 'overview' && <StudentDashboard key={user.username} user={user} onNavigate={navigate} />}
@@ -215,7 +231,7 @@ export default function App() {
         {plannedPages.includes(page) && <section className="panel">
           <h1>{links.find(([key]) => key === page)?.[1]}</h1><p>Chức năng này chưa được tích hợp.</p>
         </section>}
-        {backToOrder && !orderPage && <nav className="breadcrumbs" aria-label="Đường dẫn">
+        {backToOrder && !orderPage && !(role === 'STUDENT' && page === 'week') && <nav className="breadcrumbs" aria-label="Đường dẫn">
           <button className="secondary" onClick={() => navigate('orders', null, true)}>Quay lại chi tiết đăng ký</button>
           <span aria-current="page">{links.find(([key]) => key === page)?.[1]}</span>
         </nav>}
@@ -230,16 +246,16 @@ export default function App() {
           <TuitionPage invoiceId={context.id} onInvoice={setInvoiceId} onError={onError} />
         </ActionDialog>}
         {page === 'tuition' && <TuitionPage invoiceId={invoiceId || (context?.key === 'tuition' ? context.id : '')} onInvoice={setInvoiceId} onError={onError} />}
-        {page === 'study' && <AcademicsPage key="student" openedClass={context?.key === 'study' ? context.id : null} onError={onError} />}
+        {page === 'study' && <AcademicsPage key="student" openedClass={context?.key === 'study' ? context.id : null} onRegister={() => navigate('courses')} onError={onError} />}
         {page === 'teach' && <AcademicsPage key="teacher" openedClass={context?.key === 'teach' ? context.id : null} teacher onError={onError} />}
         {page === 'payment' && <CollectionsPage key={context?.id?.courseId ?? 'collections'} course={context?.key === 'payment' ? context.id : null} onError={onError} />}
-        {page === 'online' && <PaymentForm onError={onError} />}
+        {page === 'online' && <OnlineReconciliationPage onError={onError} />}
         {page === 'invoice-lookup' && <AccountingInvoicesPage key={context?.id ?? "invoice"} initialCode={context?.key === "invoice-lookup" ? context.id : null} onError={onError} />}
         {page === 'profile' && <section className="panel"><h1>Hồ sơ kế toán</h1>
           <dl><dt>Họ và tên</dt><dd>{user.fullName ?? '—'}</dd><dt>Tài khoản</dt><dd>{user.username}</dd></dl>
           <button className="secondary" onClick={() => navigate('password')}>Đổi mật khẩu</button>
         </section>}
-        {page === 'admin-catalog' && <CatalogAdmin onError={onError} />}
+        {page === 'admin-catalog' && <ManagementCatalogPage key={context?.id ?? 'catalog'} initialCourse={context?.key === 'admin-catalog' ? context.id : null} onError={onError} />}
         {page === 'coupons' && <CouponsPage onError={onError} />}
         {page === 'email-demo' && <DemoEmailPage onError={onError} />}
         {page === 'revenue' && <React.Suspense fallback={<p role="status">Đang tải báo cáo…</p>}><RevenuePage onError={onError} /></React.Suspense>}
@@ -250,7 +266,7 @@ export default function App() {
           scope={role === 'STUDENT' ? 'student' : role === 'ACCOUNTANT' ? 'accountant' : 'training'} onError={onError}
           student={role === 'ACCOUNTANT' && context?.key === 'requests' ? context.id : null}
           onClearStudent={() => navigate('requests')} />}
-        {page === 'accounts' && <AccountsPage onError={onError} />}
+        {page === 'accounts' && <AccountsPage key={context?.id ?? 'accounts'} initialId={context?.key === 'accounts' ? context.id : null} onError={onError} />}
         {page === 'password' && role === 'STUDENT' && <section className="panel">
           <StudentProfile user={user} />
           <button className="secondary" onClick={() => navigate('requests')}>Yêu cầu hủy / bảo lưu</button>
@@ -263,7 +279,7 @@ export default function App() {
         {page === 'create-student' && <AdminPage key="student" onError={onError} />}
         {page === 'exams' && <ExamManagementPage onError={onError} />}
         {page === 'rooms' && <RoomSchedulingPage onError={onError} />}
-        {page === 'catalog' && <TrainingPage onError={onError} />}
+        {page === 'catalog' && <TrainingPage training onError={onError} />}
         {user && !role && <p>Tài khoản chưa được cấp vai trò.</p>}
       </main>
     </div>
@@ -271,7 +287,7 @@ export default function App() {
 }
 
 
-function StudentSchedule({ openedClass, onError }) {
+function StudentSchedule({ openedClass, onRegister, onError }) {
   const [mode, setMode] = useState(openedClass ? 'classes' : 'week');
   return <section className="student-schedule">
     <div className="action-row" aria-label="Lịch học và lớp của tôi">
@@ -279,6 +295,6 @@ function StudentSchedule({ openedClass, onError }) {
       <button className="secondary" aria-pressed={mode === 'classes'} onClick={() => setMode('classes')}>Lớp của tôi</button>
     </div>
     {mode === 'week' ? <WeekPage scope="student" onError={onError} /> :
-      <AcademicsPage openedClass={openedClass} onError={onError} />}
+      <AcademicsPage onRegister={onRegister} onError={onError} />}
   </section>;
 }

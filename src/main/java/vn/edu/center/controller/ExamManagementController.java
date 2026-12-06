@@ -9,6 +9,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -22,7 +25,7 @@ public class ExamManagementController {
             JOIN tai_khoan a ON a.user_id = n.user_id
             JOIN tai_khoan_vai_tro r ON r.account_id = a.id
             WHERE n.status = 'ACTIVE' AND n.deleted = FALSE
-              AND a.status = 'ACTIVE' AND r.role_id = 'TEACHER'
+              AND a.status = 'ACTIVE' AND r.role_id IN ('TEACHER','TRAINING_STAFF')
             """;
 
     private final JdbcTemplate sql;
@@ -44,8 +47,9 @@ public class ExamManagementController {
     }
 
     @GetMapping("/invigilators")
-    public List<Map<String, Object>> invigilators() {
-        return sql.queryForList("SELECT n.id, n.employee_code, u.full_name " + INVIGILATORS
+    public List<Map<String, Object>> invigilators(@RequestParam(defaultValue = "false") boolean teachersOnly) {
+        return sql.queryForList("SELECT DISTINCT n.id, n.employee_code, u.full_name " + INVIGILATORS
+                + (teachersOnly ? " AND r.role_id='TEACHER'" : "")
                 + " ORDER BY u.full_name, n.id");
     }
 
@@ -57,9 +61,9 @@ public class ExamManagementController {
                 .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
         var classroom=sql.queryForMap("SELECT finalized_at FROM lop_hoc WHERE id=? FOR UPDATE",classId);
         if (classroom.get("finalized_at")!=null) throw new IllegalStateException("Lớp đã chốt kết quả.");
-        if (sql.queryForList("SELECT id FROM lich_thi WHERE id = ? FOR UPDATE", String.class, examId).isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy kỳ thi.");
-        }
+        var ended = sql.queryForObject("SELECT ends_at<CURRENT_TIMESTAMP FROM lich_thi WHERE id=? FOR UPDATE",
+                Boolean.class, examId);
+        if (Boolean.TRUE.equals(ended)) throw new IllegalStateException("Lịch thi đã diễn ra chỉ được xem.");
         if (sql.queryForObject("""
                 SELECT COUNT(*) FROM lich_thi x JOIN lich_thi y ON x.id<>y.id AND x.room=y.room
                     AND x.starts_at=y.starts_at AND x.ends_at=y.ends_at AND x.title=y.title
@@ -71,12 +75,14 @@ public class ExamManagementController {
             if (sql.queryForList(
                 "SELECT n.id " + INVIGILATORS + " AND n.id = ?",
                 String.class, employeeId).isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giám thị phải là giảng viên đang hoạt động.");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giám thị phải là giảng viên hoặc nhân viên Đào tạo đang hoạt động.");
             }
         }
         if ((details.startsAt()==null)!=(details.endsAt()==null)) throw new IllegalArgumentException("Hãy nhập cả giờ bắt đầu và kết thúc.");
         if (details.startsAt()!=null) {
-            if (!details.endsAt().isAfter(details.startsAt())) throw new IllegalArgumentException("Giờ kết thúc phải sau giờ bắt đầu.");
+            if (!details.endsAt().isAfter(details.startsAt()) || details.endsAt().isBefore(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))) {
+                throw new IllegalArgumentException("Giờ kết thúc phải sau giờ bắt đầu và chưa qua.");
+            }
             if (sql.queryForObject("""
                     SELECT COUNT(*) FROM lich_thi
                     WHERE id<>? AND starts_at<? AND ends_at>? AND
@@ -118,8 +124,15 @@ public class ExamManagementController {
     }
 
     private Map<String,Object> saveJoint(JointExam body, JointUpdate edit) {
-        if (!body.endsAt().isAfter(body.startsAt()) || !body.startsAt().isAfter(java.time.LocalDateTime.now())) {
-            throw new IllegalArgumentException("Chọn thời gian thi trong tương lai và giờ kết thúc sau giờ bắt đầu.");
+        var now = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (!body.endsAt().isAfter(body.startsAt())) {
+            throw new InvalidExamInput("Giờ kết thúc phải sau giờ bắt đầu.");
+        }
+        if (edit == null && !body.startsAt().isAfter(now)) {
+            throw new InvalidExamInput("Giờ bắt đầu đã đến hoặc đã qua. Hãy chọn giờ bắt đầu trong tương lai (giờ Việt Nam).");
+        }
+        if (!body.endsAt().isAfter(now)) {
+            throw new InvalidExamInput("Giờ kết thúc phải sau thời điểm hiện tại (giờ Việt Nam).");
         }
         var classes=body.classIds().stream().sorted().toList();
         for (String id:classes) {
@@ -155,7 +168,7 @@ public class ExamManagementController {
                 """,body.roomId(),body.endsAt(),body.startsAt());
         for (String employee:body.invigilatorIds().stream().sorted().toList()) {
             if (sql.queryForList("SELECT n.id " + INVIGILATORS + " AND n.id=? FOR UPDATE",String.class,employee).isEmpty()) {
-                throw new IllegalArgumentException("Giám thị phải là giảng viên đang hoạt động.");
+                throw new InvalidExamInput("Giám thị phải là giảng viên hoặc nhân viên Đào tạo đang hoạt động.");
             }
             rejectExamOverlap("""
                     SELECT COUNT(*) FROM giam_thi_ky_thi g JOIN lich_thi x ON x.id=g.exam_id
@@ -186,6 +199,7 @@ public class ExamManagementController {
         var rows=sql.queryForList("""
                 SELECT id,class_id FROM lich_thi
                 WHERE exam_format='ONSITE' AND title=? AND room=? AND starts_at=? AND ends_at=?
+                  AND ends_at>=CURRENT_TIMESTAMP
                 ORDER BY id FOR UPDATE
                 """,edit.expectedTitle(),edit.expectedRoom(),edit.expectedStart(),edit.expectedEnd());
         var current=new java.util.LinkedHashMap<String,String>();
@@ -206,6 +220,35 @@ public class ExamManagementController {
         parameters.addAll(excluded);
         rejectOverlap(query+" AND x.id NOT IN ("+String.join(",",java.util.Collections.nCopies(excluded.size(),"?"))+")",
                 parameters.toArray());
+    }
+
+    private static final class InvalidExamInput extends RuntimeException {
+        InvalidExamInput(String message) { super(message); }
+    }
+
+    @ExceptionHandler(InvalidExamInput.class)
+    public ResponseEntity<ProblemDetail> invalidExamInput(InvalidExamInput failure) {
+        return examBadRequest(failure.getMessage());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> invalidExamFields(MethodArgumentNotValidException failure) {
+        var field = failure.getBindingResult().getFieldError();
+        String name = field == null ? "" : field.getField();
+        return examBadRequest(switch (name.substring(name.lastIndexOf('.') + 1)) {
+            case "title" -> "Nhập tên kỳ thi, tối đa 150 ký tự.";
+            case "courseId" -> "Hãy chọn khóa học.";
+            case "classIds" -> "Hãy chọn từ 2 đến 30 lớp để thi ghép.";
+            case "roomId" -> "Hãy chọn phòng thi.";
+            case "startsAt" -> "Hãy nhập ngày giờ bắt đầu hợp lệ.";
+            case "endsAt" -> "Hãy nhập ngày giờ kết thúc hợp lệ.";
+            case "invigilatorIds" -> "Hãy chọn từ 1 đến 30 giám thị cho kỳ thi ghép.";
+            default -> "Dữ liệu lịch thi chưa hợp lệ. Hãy kiểm tra các mục đã chọn.";
+        });
+    }
+
+    private ResponseEntity<ProblemDetail> examBadRequest(String detail) {
+        return ResponseEntity.badRequest().body(ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,detail));
     }
 
     public record JointUpdate(@NotNull @Valid JointExam exam,@NotNull @Size(min=2,max=30) Set<String> examIds,

@@ -84,8 +84,11 @@ public class CashShiftService {
                 UNION ALL
                 SELECT id,created_at,method,amount,'REFUNDED'
                 FROM hoan_tien_demo WHERE invoice_id=?
+                UNION ALL
+                SELECT COALESCE(adjustment_refund_reference,reference),resolved_at,'BANK_TRANSFER',adjustment_refund,'REFUNDED'
+                FROM bien_nhan_thanh_toan WHERE resolved_invoice_id=? AND adjustment_refund>0
                 ORDER BY eventAt DESC,reference DESC LIMIT 20
-                """,id,id);
+                """,id,id,id);
         return Map.of("invoice",invoice,"history",history);
     }
 
@@ -93,6 +96,80 @@ public class CashShiftService {
         return Boolean.TRUE.equals(sql.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM ca_thu_tien WHERE employee_id=? AND status='OPEN')
                 """,Boolean.class,employee));
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> searchInvoices(String query, int page) {
+        String term = query.strip();
+        if (term.isEmpty()) return Map.of("items", List.of(), "total", 0, "page", 1);
+        if (term.length()>100) throw new IllegalArgumentException("Từ khóa quá dài.");
+        String number = term.replaceFirst("(?i)^(?:#|HD)[ -]*(?=[0-9])", "");
+        String from = """
+                FROM hoa_don h JOIN hoc_vien v ON v.id=h.student_id JOIN nguoi_dung u ON u.id=v.user_id
+                WHERE h.id=? OR LOCATE(UPPER(?),CONCAT('HD',h.invoice_number))>0
+                  OR REPLACE(LOWER(CONVERT(u.full_name USING utf8mb4)),'đ','d') COLLATE utf8mb4_0900_ai_ci
+                       LIKE CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci ESCAPE '!'
+                  OR LOCATE(?,u.phone)>0
+                  OR EXISTS(SELECT 1 FROM don_thanh_toan o WHERE o.invoice_id=h.id
+                            AND LOCATE(?,CAST(o.order_code AS CHAR))>0)
+                """;
+        String namePattern = containsName(term);
+        long total = sql.queryForObject("SELECT COUNT(*) " + from, Long.class, term,number,namePattern,term,number);
+        int current = (int)Math.max(1,Math.min(page,(total+19)/20));
+        var rows = sql.queryForList("""
+                SELECT h.id,h.invoice_number AS invoiceNumber,v.id AS studentId,u.full_name AS studentName,v.student_code AS studentCode,
+                    u.phone,h.status,h.total_due AS totalDue,h.total_paid AS totalPaid
+                """ + from + """
+                ORDER BY (h.id=? OR CONCAT('HD',h.invoice_number)=UPPER(?) OR CAST(h.invoice_number AS CHAR)=?) DESC,
+                         h.invoice_number DESC
+                LIMIT 20 OFFSET ?
+                """,term,number,namePattern,term,number,term,term,number,(current-1L)*20);
+        return Map.of("items",rows,"total",total,"page",current);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> searchInvoiceClasses(String query) {
+        String term = query.strip();
+        if (term.isEmpty()) return List.of();
+        if (term.length()>100) throw new IllegalArgumentException("Từ khóa quá dài.");
+        return sql.queryForList("""
+                SELECT c.id,c.class_code AS classCode,m.name AS moduleName,k.name AS courseName,c.status
+                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                WHERE REPLACE(LOWER(CONVERT(CONCAT_WS(' ',c.class_code,m.name,k.name) USING utf8mb4)),
+                              'đ','d') COLLATE utf8mb4_0900_ai_ci
+                       LIKE CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci ESCAPE '!'
+                ORDER BY (c.class_code=?) DESC,c.class_code,c.id
+                LIMIT 25
+                """,containsName(term),term);
+    }
+
+    private static String containsName(String term) {
+        return "%" + term.toLowerCase(java.util.Locale.ROOT).replace('đ','d')
+                .replace("!","!!").replace("%","!%").replace("_","!_") + "%";
+    }
+
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> classInvoices(String classId) {
+        var classroom = sql.queryForList("""
+                SELECT c.class_code AS classCode,m.name AS moduleName,k.name AS courseName
+                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                WHERE c.id=?
+                """,classId).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var rows = sql.queryForList("""
+                SELECT v.id AS studentId,v.student_code AS studentCode,u.full_name AS studentName,
+                       h.id AS invoiceId,h.invoice_number AS invoiceNumber,h.total_paid AS totalPaid,h.status,
+                       payment.method,payment.paid_at AS paidAt
+                FROM dang_ky_hoc_phan e JOIN hoc_vien v ON v.id=e.student_id JOIN nguoi_dung u ON u.id=v.user_id
+                LEFT JOIN hoa_don h ON h.student_id=v.id AND EXISTS(
+                    SELECT 1 FROM chi_tiet_hoa_don d WHERE d.invoice_id=h.id AND d.enrollment_id=e.id)
+                LEFT JOIN giao_dich payment ON payment.id=(
+                    SELECT g.id FROM giao_dich g WHERE g.invoice_id=h.id AND g.status='SUCCESS'
+                    ORDER BY g.paid_at DESC,g.id DESC LIMIT 1
+                )
+                WHERE e.class_id=? AND e.status IN ('CONFIRMED','COMPLETED')
+                ORDER BY u.full_name,v.student_code,h.invoice_number DESC
+                """,classId);
+        return Map.of("classroom",classroom,"items",rows);
     }
 
     @Transactional(readOnly=true)
@@ -107,7 +184,7 @@ public class CashShiftService {
                 LEFT JOIN chi_tiet_hoa_don i ON i.id=(SELECT MIN(i2.id) FROM chi_tiet_hoa_don i2 WHERE i2.invoice_id=h.id)
                 LEFT JOIN dang_ky_hoc_phan e ON e.id=i.enrollment_id
                 LEFT JOIN lop_hoc c ON c.id=COALESCE(e.class_id,(SELECT o.class_id FROM don_thanh_toan o WHERE o.invoice_id=h.id ORDER BY o.order_code DESC LIMIT 1)) LEFT JOIN hoc_phan m ON m.id=c.module_id
-                LEFT JOIN khoa_hoc k ON k.id=m.course_id
+                LEFT JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,m.course_id)
                 LEFT JOIN giao_dich p ON p.id=(
                     SELECT g.id FROM giao_dich g WHERE g.invoice_id=h.id AND g.status='SUCCESS'
                     ORDER BY g.paid_at DESC,g.id DESC LIMIT 1)
@@ -139,13 +216,15 @@ public class CashShiftService {
     private List<Map<String,Object>> pendingCounterOrders() {
         return sql.queryForList("""
                 SELECT o.order_code AS orderCode,o.invoice_id AS invoiceId,h.invoice_number AS invoiceNumber,
-                       u.full_name AS studentName,k.name AS courseName,k.id AS courseId,o.amount,o.created_at AS createdAt,
+                       u.full_name AS studentName,k.name AS courseName,k.id AS courseId,
+                       h.total_due-h.total_paid AS amount,o.created_at AS createdAt,
                        n.employee_code AS staffCode,nu.full_name AS staffName
                 FROM don_thanh_toan o JOIN hoa_don h ON h.id=o.invoice_id
                 JOIN hoc_vien v ON v.id=o.student_id JOIN nguoi_dung u ON u.id=v.user_id
-                JOIN lop_hoc c ON c.id=o.class_id JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                LEFT JOIN lop_hoc c ON c.id=o.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
+                JOIN khoa_hoc k ON k.id=COALESCE(o.course_id,m.course_id)
                 LEFT JOIN nhan_vien n ON n.id=o.created_by_staff_id LEFT JOIN nguoi_dung nu ON nu.id=n.user_id
-                WHERE o.provider='COUNTER' AND o.status='PENDING' AND h.status='UNPAID'
+                WHERE o.provider='COUNTER' AND o.status='PENDING' AND k.status='ACTIVE' AND h.status IN ('UNPAID','PARTIAL') AND h.total_due>h.total_paid
                 ORDER BY o.created_at DESC,o.order_code DESC
                 """);
     }
@@ -177,7 +256,8 @@ public class CashShiftService {
                        k.name AS courseName,o.amount,o.status,o.created_at AS createdAt,
                        SUM(IF(g.id IS NULL,0,g.amount)) AS cashCollected
                 FROM don_thanh_toan o JOIN hoc_vien v ON v.id=o.student_id JOIN nguoi_dung u ON u.id=v.user_id
-                JOIN lop_hoc c ON c.id=o.class_id JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                LEFT JOIN lop_hoc c ON c.id=o.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
+                JOIN khoa_hoc k ON k.id=COALESCE(o.course_id,m.course_id)
                 LEFT JOIN giao_dich g ON g.invoice_id=o.invoice_id AND g.shift_id=? AND g.method='CASH' AND g.status='SUCCESS'
                 WHERE o.provider='COUNTER' AND o.created_by_staff_id IS NOT NULL
                   AND ((o.created_at >= CURRENT_DATE AND o.created_at < CURRENT_DATE+INTERVAL 1 DAY) OR g.id IS NOT NULL)
@@ -238,7 +318,7 @@ public class CashShiftService {
                     FROM giao_dich g JOIN hoa_don h ON h.id=g.invoice_id WHERE g.status='SUCCESS'
                       AND NOT EXISTS(SELECT 1 FROM bien_nhan_thanh_toan r JOIN don_thanh_toan o ON o.order_code=r.order_code
                           WHERE r.reference=g.reference_code AND COALESCE(r.resolved_invoice_id,o.invoice_id)=g.invoice_id
-                            AND (r.reason IS NULL OR r.resolution='TRANSFER'))
+                            AND (r.reason IS NULL OR r.resolution IN ('TRANSFER','ADJUST')))
                     UNION ALL
                     SELECT CONCAT('O-',r.reference),r.received_at,r.reference,o.order_code,
                         COALESCE(r.resolved_invoice_id,o.invoice_id),o.student_id,'BANK_TRANSFER',r.amount,0,
@@ -250,10 +330,10 @@ public class CashShiftService {
                         f.invoice_id,h.student_id,f.method,0,f.amount,'REFUNDED',NULL
                     FROM hoan_tien_demo f JOIN hoa_don h ON h.id=f.invoice_id
                     UNION ALL
-                    SELECT CONCAT('R-',r.reference),r.resolved_at,r.reference,o.order_code,o.invoice_id,
-                        o.student_id,'BANK_TRANSFER',0,r.amount,'REFUNDED',NULL
+                    SELECT CONCAT('R-',r.reference),r.resolved_at,COALESCE(r.adjustment_refund_reference,r.reference),o.order_code,o.invoice_id,
+                        o.student_id,'BANK_TRANSFER',0,IF(r.resolution='ADJUST',r.adjustment_refund,r.amount),'REFUNDED',r.resolved_by
                     FROM bien_nhan_thanh_toan r JOIN don_thanh_toan o ON o.order_code=r.order_code
-                    WHERE r.resolution IN ('REFUND_DEMO','REFUND_CONFIRMED')
+                    WHERE r.resolution IN ('REFUND_DEMO','REFUND_CONFIRMED') OR r.adjustment_refund>0
                     UNION ALL
                     SELECT CONCAT('U-',s.reference),s.received_at,COALESCE(s.bank_reference,s.reference),NULL,
                         NULL,NULL,'BANK_TRANSFER',s.amount,0,'REVIEW',NULL
@@ -302,7 +382,7 @@ public class CashShiftService {
                     FROM giao_dich g WHERE g.status='SUCCESS'
                       AND NOT EXISTS(SELECT 1 FROM bien_nhan_thanh_toan r JOIN don_thanh_toan o ON o.order_code=r.order_code
                           WHERE r.reference=g.reference_code AND COALESCE(r.resolved_invoice_id,o.invoice_id)=g.invoice_id
-                            AND (r.reason IS NULL OR r.resolution='TRANSFER'))
+                            AND (r.reason IS NULL OR r.resolution IN ('TRANSFER','ADJUST')))
                     UNION ALL
                     SELECT r.received_at,r.amount,0,0,0,
                            IF(r.reason IS NOT NULL AND r.resolution IS NULL,r.amount,0)
@@ -312,8 +392,8 @@ public class CashShiftService {
                     UNION ALL
                     SELECT received_at,amount,0,0,0,amount FROM sepay_su_kien WHERE status='UNMATCHED'
                     UNION ALL
-                    SELECT r.resolved_at,0,r.amount,0,0,0 FROM bien_nhan_thanh_toan r
-                    WHERE r.resolution IN ('REFUND_DEMO','REFUND_CONFIRMED')
+                    SELECT r.resolved_at,0,IF(r.resolution='ADJUST',r.adjustment_refund,r.amount),0,0,0 FROM bien_nhan_thanh_toan r
+                    WHERE r.resolution IN ('REFUND_DEMO','REFUND_CONFIRMED') OR r.adjustment_refund>0
                 ) movements
                 WHERE event_at>=? AND event_at<? GROUP BY DATE(event_at) ORDER BY day
                 """,from.atStartOfDay(),to.plusDays(1).atStartOfDay());

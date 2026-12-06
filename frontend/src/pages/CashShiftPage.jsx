@@ -1,3 +1,4 @@
+import NumericInput from '../components/NumericInput.jsx';
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
 import { money } from './TuitionPage.jsx';
@@ -62,7 +63,7 @@ export default function CashShiftPage({ onError }) {
       const openingCash = new FormData(form).get('openingCash');
       run(async () => { await api.openCashShift({ id: openId, openingCash }); setOpenId(crypto.randomUUID()); }, 'Đã mở ca thu tiền.');
     }}><fieldset disabled={busy}>
-      <label>Tiền mặt đầu ca (₫)<input name="openingCash" type="number" min="0" max="9999999999999.99" step="0.01" required /></label>
+      <label>Tiền mặt đầu ca (₫)<NumericInput name="openingCash" min="0" max="9999999999999.99" step="0.01" required /></label>
       <button>Mở ca thu tiền</button>
     </fieldset></form>}
     <section className="detail-section">
@@ -121,7 +122,7 @@ export default function CashShiftPage({ onError }) {
           setPrintShift(closed);
         }, 'Đã chốt ca và lưu số liệu đối soát.');
       }}><fieldset disabled={busy}>
-        <label>Số tiền mặt kiểm đếm thực tế trong két (₫)<input name="actualCash" type="number" min="0" max="9999999999999.99" step="0.01"
+        <label>Số tiền mặt kiểm đếm thực tế trong két (₫)<NumericInput name="actualCash" min="0" max="9999999999999.99" step="0.01"
           value={actualCash} onChange={event => setActualCash(event.target.value)} required /></label>
         {difference !== null && <p role="status" className={shortage ? 'status-error' : difference > 0 ? 'status-warning' : 'status-success'}>
           {shortage ? 'Thiếu ' : difference > 0 ? 'Thừa ' : 'Khớp quỹ · '}{money(Math.abs(difference))}

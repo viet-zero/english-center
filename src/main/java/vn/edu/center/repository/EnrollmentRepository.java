@@ -9,6 +9,29 @@ import vn.edu.center.entity.Enrollment;
 public interface EnrollmentRepository extends JpaRepository<Enrollment, String> {
     Optional<Enrollment> findByStudentIdAndClassId(String studentId, String classId);
 
+    @Query("select e.classId as classId, count(e) as total from Enrollment e where e.classId in :ids "
+         + "and e.status in ('CONFIRMED', 'COMPLETED') group by e.classId")
+    java.util.List<ClassEnrollmentCount> countByClasses(@Param("ids") java.util.List<String> ids);
+
+    interface ClassEnrollmentCount {
+        String getClassId();
+        long getTotal();
+    }
+
+    @Query(value = """
+            SELECT h.student_code AS studentCode, u.full_name AS fullName, e.status
+            FROM dang_ky_hoc_phan e JOIN hoc_vien h ON h.id=e.student_id JOIN nguoi_dung u ON u.id=h.user_id
+            WHERE e.class_id=:id AND e.status IN ('CONFIRMED','COMPLETED')
+            ORDER BY u.full_name, h.student_code
+            """, nativeQuery = true)
+    java.util.List<ClassMember> classRoster(@Param("id") String id);
+
+    interface ClassMember {
+        String getStudentCode();
+        String getFullName();
+        String getStatus();
+    }
+
     @Query("select count(e) from Enrollment e where e.classId = :classId "
          + "and e.status in ('CONFIRMED', 'COMPLETED')")
     long countOccupiedSeats(@Param("classId") String classId);

@@ -55,6 +55,8 @@ class SecurityConfigTest {
                 .build();
         stubAccount("student", "0900000001", "ACTIVE", "STUDENT");
         stubAccount("cashier", "0900000002", "ACTIVE", "ACCOUNTANT", "TEACHER");
+        stubAccount("manager", "0900000004", "ACTIVE", "ADMIN");
+        stubAccount("training", "0900000005", "ACTIVE", "TRAINING_STAFF");
         stubAccount("locked", "0900000003", "LOCKED", "STUDENT");
     }
 
@@ -94,6 +96,27 @@ class SecurityConfigTest {
         login("0900000001", "incorrect", 401);
         login("0900000099", "demo-password", 401);
         mvc.perform(get("/api/invoices/INV01")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void managementCanConsultClassesAndRevenueButOnlyTrainingCanWriteCatalog() throws Exception {
+        var manager = login("0900000004", "demo-password", 204);
+        var training = login("0900000005", "demo-password", 204);
+        var managerCsrf = token(manager);
+        var trainingCsrf = token(training);
+        mvc.perform(get("/api/admin/catalog/courses/COURSE/classes").session(manager)).andExpect(status().isOk());
+        mvc.perform(get("/api/accounting/revenue").session(manager)).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/catalog/courses/COURSE/classes").session(training)).andExpect(status().isForbidden());
+        for (String route : List.of("/api/training/courses", "/api/training/courses/COURSE/scheduled-classes")) {
+            mvc.perform(post(route).session(manager).header(managerCsrf.header(),managerCsrf.value()))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(route).session(training).header(trainingCsrf.header(),trainingCsrf.value()))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/training/classes/CLASS")
+                .session(manager).header(managerCsrf.header(),managerCsrf.value())).andExpect(status().isForbidden());
+        mvc.perform(post("/api/invoices/INV01/payments").session(manager).header(managerCsrf.header(),managerCsrf.value()))
+                .andExpect(status().isForbidden());
     }
 
     private void stubAccount(String username, String phone, String status, String... roles) {
@@ -148,6 +171,16 @@ class SecurityConfigTest {
         }
 
         @Bean
+        vn.edu.center.service.CashShiftService shifts() {
+            return mock(vn.edu.center.service.CashShiftService.class, withSettings().mockMaker("mock-maker-subclass"));
+        }
+
+        @Bean
+        vn.edu.center.service.CurrentUserService users() {
+            return mock(vn.edu.center.service.CurrentUserService.class, withSettings().mockMaker("mock-maker-subclass"));
+        }
+
+        @Bean
         InvoiceEndpoints invoiceEndpoints() {
             return new InvoiceEndpoints();
         }
@@ -155,6 +188,12 @@ class SecurityConfigTest {
 
     @RestController
     static class InvoiceEndpoints {
+        @GetMapping({"/api/admin/catalog/courses/{id}/classes","/api/accounting/revenue"})
+        String readManagementReport() { return "report"; }
+
+        @PostMapping({"/api/training/courses","/api/training/courses/{id}/scheduled-classes"})
+        String writeCatalog() { return "created"; }
+
         @GetMapping("/api/invoices/{id}")
         String invoice() {
             return "invoice";

@@ -18,7 +18,10 @@ function worksheet(rows) {
 }
 
 export function saveRevenueWorkbook(filename, summary, details) {
-  const sheets = [summary, details];
+  saveWorkbook(filename, [{ name: 'Theo ngày', rows: summary }, { name: 'Giao dịch', rows: details }]);
+}
+
+export function saveWorkbook(filename, sheets) {
   const files = {
     '[Content_Types].xml': '<Types xmlns="' + packages + 'content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
@@ -26,11 +29,12 @@ export function saveRevenueWorkbook(filename, summary, details) {
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
       sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>',
     '_rels/.rels': '<Relationships xmlns="' + packages + 'relationships"><Relationship Id="rId1" Type="' + documents + '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-    'xl/workbook.xml': '<workbook xmlns="' + sheetSchema + '" xmlns:r="' + documents + '"><sheets><sheet name="Theo ngày" sheetId="1" r:id="rId1"/><sheet name="Giao dịch" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    'xl/workbook.xml': '<workbook xmlns="' + sheetSchema + '" xmlns:r="' + documents + '"><sheets>' +
+      sheets.map(({ name }, i) => '<sheet name="' + escape(name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') +
+      '</sheets></workbook>',
     'xl/_rels/workbook.xml.rels': '<Relationships xmlns="' + packages + 'relationships">' + sheets.map((_, i) =>
       '<Relationship Id="rId' + (i + 1) + '" Type="' + documents + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') + '</Relationships>',
-    'xl/worksheets/sheet1.xml': worksheet(summary),
-    'xl/worksheets/sheet2.xml': worksheet(details),
+    ...Object.fromEntries(sheets.map(({ rows }, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', worksheet(rows)])),
   };
   const bytes = zipSync(Object.fromEntries(Object.entries(files).map(([name, xml]) => [name, strToU8(header + xml)])));
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));

@@ -20,7 +20,9 @@ export async function request(path, options) {
       409: 'Dữ liệu đã thay đổi hoặc không đáp ứng điều kiện xử lý.',
     };
     const problem = await response.json().catch(() => null);
-    const message = response.status === 409 && problem?.detail
+    const examInputError = response.status === 400 && path.startsWith('/training/exams') &&
+      problem?.detail !== 'Invalid request data';
+    const message = ([409, 503].includes(response.status) || examInputError) && problem?.detail
       ? problem.detail
       : messages[response.status] ?? 'Máy chủ chưa xử lý được yêu cầu.';
     throw new ApiError(response.status, message);
@@ -28,21 +30,27 @@ export async function request(path, options) {
   return response.status === 204 ? undefined : response.json();
 }
 
-async function post(path, body, contentType, method = 'POST') {
-  const csrf = await request('/auth/csrf');
+let lastCsrf;
+
+async function post(path, body, contentType, method = 'POST', signal) {
+  const csrf = await request('/auth/csrf', { signal });
+  lastCsrf = csrf;
   const headers = { [csrf.headerName]: csrf.token };
   if (contentType) headers['Content-Type'] = contentType;
-  return request(path, { method, headers, body });
+  return request(path, { method, headers, body, signal });
 }
 
 const id = encodeURIComponent;
-export const json = (path, data, method) => post(path, JSON.stringify(data), 'application/json', method);
+export const json = (path, data, method, signal) => post(path, JSON.stringify(data), 'application/json', method, signal);
 
 export const api = {
   courseClasses: courseId => request('/catalog/courses/' + id(courseId) + '/classes'),
+  classRoster: classId => request('/training/classes/' + id(classId) + '/roster'),
+  managementClasses: (courseId, signal) => request('/admin/catalog/courses/' + id(courseId) + '/classes', { signal }),
+  managementSchedule: (classId, signal) => request('/admin/catalog/classes/' + id(classId) + '/schedule', { signal }),
   managedCourseClasses: courseId => request('/training/courses/' + id(courseId) + '/classes'),
-  createCourseClass: (courseId, body) => json('/training/courses/' + id(courseId) + '/classes', body),
-  workSchedule: (scope, day) => request((scope === 'admin' ? '/admin' : '/training') + '/work-schedule?day=' + id(day)),
+  createScheduledCourseClass: (courseId, data) => json('/training/courses/' + id(courseId) + '/scheduled-classes', data, 'POST', AbortSignal.timeout(30000)),
+  workSchedule: (scope, day, signal) => request((scope === 'admin' ? '/admin' : '/training') + '/work-schedule?day=' + id(day), { signal }),
   workEmployees: () => request('/admin/work-schedule/employees'),
   createWorkShift: body => json('/admin/work-schedule', body),
   openCounter: (classId, preferredShift) => json('/enrollments/counter', { classId, preferredShift }),
@@ -55,6 +63,7 @@ export const api = {
   staffRegistrations: (studentId, page, signal, courseId) => request('/training/registrations?' +
     new URLSearchParams({ page, ...(studentId && { studentId }), ...(courseId && { courseId }) }), { signal }),
   assignmentClasses: registration => request('/training/registrations/' + id(registration) + '/classes'),
+  placementShiftSummary: courseId => request('/training/registrations/shift-summary?courseId=' + id(courseId)),
   placementCounts: () => request('/training/registrations/counts'),
   assignClass: (registration, expectedClassId, targetClassId) => json(
     '/training/registrations/' + id(registration) + '/assign', { expectedClassId, targetClassId }),
@@ -62,13 +71,16 @@ export const api = {
   createCoupon: data => json('/admin/discounts', data),
   updateCoupon: (couponId, data) => json('/admin/discounts/' + id(couponId), data, 'PUT'),
   confirmFree: code => json('/enrollments/checkout/' + id(code) + '/confirm-free', {}),
-  forgotPassword: email => json('/auth/password/forgot', { email }),
+  forgotPassword: phone => json('/auth/password/forgot', { phone }),
   resetPassword: data => json('/auth/password/reset', data),
   passwordResetEmails: () => request('/admin/password-reset-emails'),
-  headerShift: () => request('/auth/header-shift'),
   tuitionSummary: signal => request('/enrollments/tuition-summary', { signal }),
   activeCashShift: () => request('/accounting/shifts/current-status'),
-  accountingInvoice: code => request('/accounting/invoices/lookup?code=' + encodeURIComponent(code)),
+  searchAccountingInvoices: (q, page, signal) =>
+    request('/accounting/invoices/search?' + new URLSearchParams({ q, page }), { signal }),
+  searchInvoiceClasses: (q, signal) => request('/accounting/invoices/classes?' + new URLSearchParams({ q }), { signal }),
+  classInvoices: (classId, signal) => request('/accounting/invoices/classes/' + id(classId), { signal }),
+  accountingInvoice: (code, signal) => request('/accounting/invoices/lookup?code=' + encodeURIComponent(code), { signal }),
   yearlyCollections: (year, page) => request('/accounting/tuition/yearly-summary?year=' + id(year) + '&page=' + id(page)),
   cashShifts: () => request('/accounting/shifts'),
   openCashShift: data => json('/accounting/shifts', data),
@@ -113,23 +125,28 @@ export const api = {
     { score }, 'PUT'),
   timetable: (scope, start) => request((scope === 'training' ? '/training' : '/academics/' + scope)
     + '/timetable?start=' + id(start)),
+  quickCreateStudent: data => json('/v1/students/quick-create', data),
+  registrationClasses: (courseId, signal) => request('/training/registrations/open-classes?' + new URLSearchParams({ courseId }), { signal }),
   createStudent: data => json('/users/students', data),
   createEmployee: data => json('/users/employees', data),
   schedulingClasses: () => request('/training/room-scheduling/classes'),
+  vacantRooms: (filters, signal) => request('/training/room-scheduling/vacant-rooms?' + new URLSearchParams(filters), { signal }),
+  teacherRoster: classId => request('/academics/teacher/timetable/' + id(classId) + '/roster'),
   schedulingRooms: (day, shift) => request('/training/room-scheduling/rooms?day=' + id(day) + '&shift=' + id(shift)),
+  roomSessionOptions: (filters, signal) => request('/training/room-scheduling/sessions?' + new URLSearchParams(filters), { signal }),
+  scheduleRoomSessions: data => json('/training/room-scheduling/sessions', data),
   scheduleRoom: data => json('/training/room-scheduling', data),
   trainingExams: () => request('/training/exams'),
   examOptions: () => request('/training/exams/options'),
   updateJointExam: body => json('/training/exams/joint', body, 'PUT'),
   createJointExam: body => json('/training/exams/joint', body),
-  invigilators: () => request('/training/exams/invigilators'),
+  invigilators: (teachersOnly = false) => request('/training/exams/invigilators' + (teachersOnly ? '?teachersOnly=true' : '')),
   updateExam: (examId, data) => json('/training/exams/' + id(examId), data, 'PUT'),
   updateCourse: (courseId, data) => json('/training/courses/' + id(courseId), data, 'PUT'),
   updateModule: (moduleId, data) => json('/training/modules/' + id(moduleId), data, 'PUT'),
   updateClass: (classId, data) => json('/training/classes/' + id(classId), data, 'PUT'),
   createCourse: data => json('/training/courses', data),
   createModule: (courseId, data) => json('/training/courses/' + id(courseId) + '/modules', data),
-  createClass: (moduleId, data) => json('/training/modules/' + id(moduleId) + '/classes', data),
   trainingCourses: () => request('/training/courses'),
   trainingModules: courseId => request('/training/courses/' + id(courseId) + '/modules'),
   trainingClasses: moduleId => request('/training/modules/' + id(moduleId) + '/classes'),
@@ -156,10 +173,19 @@ export const api = {
     Object.entries(filters).filter(([, value]) => value !== ''),
   ), { signal }),
   cancelCheckout: code => json('/enrollments/checkout/' + id(code) + '/cancel', {}),
+  reportTransfer: code => json('/enrollments/checkout/' + id(code) + '/report-transfer', {}),
+  abandonCheckout: code => {
+    if (!lastCsrf) return Promise.resolve();
+    return request('/enrollments/checkout/' + id(code) + '/cancel', {
+      method: 'POST', keepalive: true, headers: { [lastCsrf.headerName]: lastCsrf.token },
+    });
+  },
   reviewClasses: reference => request('/payments/reviews/' + id(reference) + '/classes'),
   resolveReview: (reference, data) => json('/payments/reviews/' + id(reference) + '/resolve', data),
   unmatchedPayments: () => request('/payments/sepay/unmatched'),
   paymentReviews: () => request('/payments/reviews'),
   invoice: invoiceId => request('/invoices/' + id(invoiceId)),
+  counterPaymentStatus: (code, signal) => request('/accounting/counter-payments/' + id(code), { signal }),
+  counterPaymentQr: code => json('/accounting/counter-payments/' + id(code) + '/qr', {}),
   pay: (invoiceId, payment) => json('/invoices/' + id(invoiceId) + '/payments', payment),
 };

@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
 function parseDateTime(raw, time) {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?$/.exec(raw.trim());
@@ -10,12 +10,19 @@ function parseDateTime(raw, time) {
   return year + '-' + month + '-' + day + (time ? 'T' + hour + ':' + minute : '');
 }
 
-export default function DateTimeField({ label, name, initial = '', time = true, onChange }) {
+export default function DateTimeField({ label, name, initial = '', time = true, min, minMessage, onChange }) {
   const id = useId();
   const native = useRef(null);
   const [value, setValue] = useState(initial.replace(' ', 'T').slice(0, time ? 16 : 10));
   const format = iso => iso ? iso.slice(0, 10).split('-').reverse().join('/') + (time ? ' ' + iso.slice(11, 16) : '') : '';
   const [draft, setDraft] = useState(() => format(value));
+  const textInput = useRef(null);
+  const tooEarly = Boolean(value && min && value < min);
+  const error = tooEarly ? minMessage : draft && !value ? 'Ngày hoặc giờ chưa đúng định dạng.' : '';
+  useEffect(() => { textInput.current?.setCustomValidity(error); }, [error]);
+  function openCalendar() {
+    try { native.current.showPicker(); } catch { native.current.focus(); }
+  }
   function commit(iso) {
     setValue(iso);
     onChange?.(iso);
@@ -24,25 +31,24 @@ export default function DateTimeField({ label, name, initial = '', time = true, 
   return <div className="date-time-field">
     <label htmlFor={id}>{label}</label>
     <div className="action-row">
-      <input id={id} value={draft} required placeholder={time ? 'dd/mm/yyyy hh:mm' : 'dd/mm/yyyy'}
+      <input ref={textInput} id={id} onDoubleClick={openCalendar} aria-invalid={tooEarly || undefined} aria-describedby={tooEarly ? id + "-error" : undefined} value={draft} required placeholder={time ? 'dd/mm/yyyy hh:mm' : 'dd/mm/yyyy'}
         onChange={event => {
           const text = event.currentTarget.value;
           const iso = parseDateTime(text, time);
-          event.currentTarget.setCustomValidity(text && !iso ? 'Ngày hoặc giờ chưa đúng định dạng.' : '');
           setDraft(text); commit(iso);
         }} />
       <div className="date-time-calendar">
         <span aria-hidden="true">▦</span>
-        <input ref={native} type={time ? 'datetime-local' : 'date'} aria-label={'Mở lịch cho ' + label} value={value}
-          onClick={() => { try { native.current.showPicker?.(); } catch { /* Native control is still available. */ } }}
+        <input ref={native} min={min} type={time ? 'datetime-local' : 'date'} aria-label={'Mở lịch cho ' + label} value={value}
+          onClick={openCalendar}
           onChange={event => {
             const iso = event.target.value;
-            document.getElementById(id)?.setCustomValidity('');
             setDraft(format(iso)); commit(iso);
           }} />
       </div>
     </div>
-    {name && <input type="hidden" name={name} value={value} />}
+    {name && <input type="hidden" name={name} value={tooEarly ? '' : value} />}
+    {tooEarly && <small id={id + "-error"} role="alert">{minMessage}</small>}
     {weekday && <small>{weekday}</small>}
   </div>;
 }

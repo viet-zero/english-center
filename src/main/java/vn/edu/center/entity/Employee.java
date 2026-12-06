@@ -19,6 +19,8 @@ public class Employee {
     private String position;
 
     private String specialization;
+    @jakarta.persistence.Column(length = 255)
+    private String qualifications;
 
     private String biography;
 
@@ -101,5 +103,8 @@ public class Employee {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+    public void setQualifications(String qualifications) {
+        this.qualifications = qualifications;
     }
 }

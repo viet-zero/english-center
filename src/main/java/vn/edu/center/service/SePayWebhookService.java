@@ -19,11 +19,13 @@ public class SePayWebhookService {
     private final JdbcTemplate sql;
     private final EnrollmentService enrollments;
     private final SePayClient sepay;
+    private final PaymentService payments;
 
-    public SePayWebhookService(JdbcTemplate sql,EnrollmentService enrollments,SePayClient sepay) {
+    public SePayWebhookService(JdbcTemplate sql,EnrollmentService enrollments,SePayClient sepay,PaymentService payments) {
         this.sql=sql;
         this.enrollments=enrollments;
         this.sepay=sepay;
+        this.payments=payments;
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -34,7 +36,7 @@ public class SePayWebhookService {
         String code=paymentCode(event.code(),event.content());
         Long orderCode=code==null ? null : Long.valueOf(code.substring(2));
         var orders=orderCode==null ? List.<Map<String,Object>>of() :
-                sql.queryForList("SELECT * FROM don_thanh_toan WHERE order_code=? AND provider='SEPAY'",orderCode);
+                sql.queryForList("SELECT * FROM don_thanh_toan WHERE order_code=? AND (provider='SEPAY' OR (provider='COUNTER' AND link_id IS NOT NULL))",orderCode);
         String expected=orders.isEmpty() ? sepay.accountNumber() : (String)orders.getFirst().get("receiving_account");
         if (expected==null || expected.isBlank() || !expected.equals(event.accountNumber())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Sai tài khoản nhận.");
@@ -61,8 +63,13 @@ public class SePayWebhookService {
             return;
         }
         var order=orders.getFirst();
-        enrollments.settle(orderCode,(String)order.get("link_id"),reference,amount);
-        sql.update("UPDATE sepay_su_kien SET status='PROCESSED' WHERE reference=?",reference);
+        boolean applied = true;
+        if ("COUNTER".equals(order.get("provider"))) {
+            applied = payments.recordCounterTransfer(orderCode,(String)order.get("invoice_id"),event.accountNumber(),amount,reference);
+        } else {
+            enrollments.settle(orderCode,(String)order.get("link_id"),reference,amount);
+        }
+        sql.update("UPDATE sepay_su_kien SET status=? WHERE reference=?",applied ? "PROCESSED" : "UNMATCHED",reference);
     }
 
     public List<Map<String,Object>> unmatched() {
@@ -92,7 +99,7 @@ public class SePayWebhookService {
         } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
 
-    public record Event(@NotNull @Positive Long id,
+    public record Event(@NotNull @PositiveOrZero Long id,
             @NotBlank @Size(max=50) String accountNumber,
             @NotBlank @jakarta.validation.constraints.Pattern(regexp="in|out") String transferType,
             @NotNull @DecimalMin("1") @DecimalMax("9999999999999") BigDecimal transferAmount,

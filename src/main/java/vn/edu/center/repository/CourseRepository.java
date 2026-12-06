@@ -11,7 +11,10 @@ import org.springframework.data.repository.query.Param;
 import vn.edu.center.entity.Course;
 
 public interface CourseRepository extends JpaRepository<Course, String> {
-    List<Course> findAllByStatusOrderByName(String status);
+    @Query(value = "SELECT COUNT(*) FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id WHERE m.course_id=:id AND c.status IN ('OPEN','IN_PROGRESS')", nativeQuery = true)
+    long activeClassCount(@Param("id") String id);
+
+    List<Course> findAllByStatusAndCatalogListedTrueOrderByName(String status);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Course c where c.id=:id")

@@ -1,11 +1,26 @@
+import studyShifts from '../../../src/main/resources/study-shifts.json';
+import ActionDialog from '../components/ActionDialog.jsx';
 import React, { useEffect, useState } from 'react';
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import { api } from '../services/api.js';
 
 const localDay = () => new Date().toLocaleDateString('sv-SE');
 const pageSize = 20;
+const weekdays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+const weekdayLabels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
 
-export default function WorkSchedulePage({ admin, onError }) {
+function datesOfWeek(day) {
+  if (!day) return [];
+  const monday = new Date(day + 'T12:00:00');
+  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+  return weekdayLabels.map((_, index) => {
+    const date = new Date(monday);
+    date.setDate(date.getDate() + index);
+    return date.toLocaleDateString('sv-SE');
+  });
+}
+
+function AdminWorkSchedule({ admin, onError }) {
   const [day, setDay] = useState(localDay);
   const [schedule, setSchedule] = useState(null);
   const [people, setPeople] = useState(null);
@@ -16,6 +31,21 @@ export default function WorkSchedulePage({ admin, onError }) {
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [page, setPage] = useState(1);
+  const [assigning, setAssigning] = useState(false);
+  const [days, setDays] = useState([]);
+  const [presets, setPresets] = useState(['MORNING']);
+  const [custom, setCustom] = useState(false);
+  const [hours, setHours] = useState(studyShifts.MORNING);
+  const week = datesOfWeek(day);
+  function openAssignment(date) {
+    changeDay(date);
+    setEmployeeId('');
+    setDays([weekdays[datesOfWeek(date).indexOf(date)]]);
+    setPresets(['MORNING']);
+    setCustom(false);
+    setHours(studyShifts.MORNING);
+    setAssigning(true);
+  }
   const scope = admin ? 'admin' : 'training';
   const current = schedule?.day === day && schedule.scope === scope ? schedule : null;
 
@@ -63,18 +93,21 @@ export default function WorkSchedulePage({ admin, onError }) {
     const form = event.currentTarget;
     const fields = Object.fromEntries(new FormData(form));
     setNotice('');
-    if (fields.ends <= fields.starts) {
+    if (custom && hours.end <= hours.start) {
       setSaveError('Giờ kết thúc phải sau giờ bắt đầu.');
       return;
     }
     setBusy(true);
     setSaveError('');
     try {
-      await api.createWorkShift({ ...fields, day });
-      form.reset();
+      await api.createWorkShift({
+        ...fields, day, weekdays: days, assignedShifts: presets,
+        ...(custom && { starts: hours.start, ends: hours.end }),
+      });
+      setAssigning(false);
       setEmployeeId('');
       reload();
-      setNotice('Đã thêm ca làm việc.');
+      setNotice('Đã lưu lịch lặp hằng tuần cho ' + days.length + ' thứ.');
     } catch (error) {
       if (error.status === 401) onError(error);
       else setSaveError('Không lưu được ca làm việc. ' + error.message);
@@ -96,8 +129,12 @@ export default function WorkSchedulePage({ admin, onError }) {
       }}>Hôm nay</button>
     </div>
     {notice && <p role="status">{notice}</p>}
-    {admin && <details className="detail-section">
-      <summary>Thêm ca làm việc</summary>
+    {day && <div className="action-row" aria-label="Lịch trong tuần">{week.map((date, i) =>
+      <button type="button" key={date} className={day === date ? '' : 'secondary'} aria-pressed={day === date}
+        onClick={() => changeDay(date)} onDoubleClick={admin ? () => openAssignment(date) : undefined}>
+        {weekdayLabels[i]} · {date.slice(8)}/{date.slice(5, 7)}</button>)}</div>}
+    {admin && <button type="button" disabled={!day} onClick={() => openAssignment(day)}>Phân ca làm việc</button>}
+    {admin && assigning && <ActionDialog title="Phân ca làm việc" busy={busy} onClose={() => setAssigning(false)}>
       <form onSubmit={save}>
         {employeesError && <div role="alert" className="notice">
           <p>{employeesError}</p>
@@ -108,15 +145,34 @@ export default function WorkSchedulePage({ admin, onError }) {
           options={(people ?? []).map(item => ({
             value: item.id, label: [item.fullName, item.employeeCode].filter(Boolean).join(' · '),
           }))} />
-        <div className="fields">
-          <label>Bắt đầu<input name="starts" type="time" required disabled={busy} /></label>
-          <label>Kết thúc<input name="ends" type="time" required disabled={busy} /></label>
-        </div>
+        <p>Áp dụng từ {day.split('-').reverse().join('/')}.</p>
+        <fieldset disabled={busy}><legend>Thứ làm việc hằng tuần</legend>
+          <div className="action-row">{weekdays.map((weekday, index) => <label className="check choice-pill" key={weekday}>
+            <input type="checkbox" checked={days.includes(weekday)} onChange={event => setDays(event.target.checked
+              ? [...days, weekday] : days.filter(value => value !== weekday))} />{weekdayLabels[index]}
+          </label>)}</div>
+        </fieldset>
+        <fieldset disabled={busy}><legend>Giờ làm việc</legend>
+          <div className="action-row">{Object.entries(studyShifts).map(([key, shift]) =>
+            <label className="check choice-pill" key={key}>
+              <input type="checkbox" checked={presets.includes(key)} onChange={event => setPresets(event.target.checked
+                ? [...presets, key] : presets.filter(value => value !== key))} />
+              {shift.label} ({shift.start} – {shift.end})
+            </label>)}
+            <label className="check choice-pill">
+              <input type="checkbox" checked={custom} onChange={event => setCustom(event.target.checked)} />
+              Tùy chỉnh giờ
+            </label>
+          </div>
+          {custom && <div className="fields">{[['start', 'Bắt đầu'], ['end', 'Kết thúc']].map(([key, label]) =>
+            <label key={key}>{label} (HH:mm)<input required placeholder="HH:mm" pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+              value={hours[key]} onChange={e => setHours({ ...hours, [key]: e.target.value })} /></label>)}</div>}
+        </fieldset>
         <label>Ghi chú<input name="note" maxLength={150} disabled={busy} /></label>
         {saveError && <p role="alert" className="notice">{saveError}</p>}
-        <button disabled={busy || !day || !people || !employeeId}>Lưu ca làm việc</button>
+        <button disabled={busy || !day || !people || !employeeId || !days.length || (!presets.length && !custom)}>Lưu ca làm việc</button>
       </form>
-    </details>}
+    </ActionDialog>}
     {!day && <p>Chọn ngày để xem lịch làm việc.</p>}
     {day && !current && <p role="status">Đang tải lịch làm việc…</p>}
     {current?.error && <div className="notice" role="alert">
@@ -144,4 +200,70 @@ export default function WorkSchedulePage({ admin, onError }) {
       </div>}
     </>}
   </section>;
+}
+
+function PersonalWorkSchedule({ onError }) {
+  const [day, setDay] = useState(localDay);
+  const [result, setResult] = useState(null);
+  const [details, setDetails] = useState(null);
+  const dates = datesOfWeek(day);
+  const weekStart = datesOfWeek(day)[0];
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all(datesOfWeek(weekStart).map(date => api.workSchedule('training',date,controller.signal)))
+      .then(rows => { if (!controller.signal.aborted) setResult({ weekStart, rows }); })
+      .catch(error => {
+        if (!controller.signal.aborted) {
+          setResult({ weekStart, error: error.message });
+          if (error.status === 401) onError(error);
+        }
+      });
+    return () => controller.abort();
+  }, [weekStart, onError]);
+
+  function move(amount) {
+    const next = new Date(weekStart + 'T12:00:00');
+    next.setDate(next.getDate() + amount);
+    setDay(next.toLocaleDateString('sv-SE'));
+  }
+
+  const active = result?.weekStart === weekStart ? result : null;
+  return <section className="panel">
+    <h1>Lịch làm việc của tôi</h1>
+    <div className="action-row">
+      <button type="button" className="outline" onClick={() => move(-7)}>Tuần trước</button>
+      <label>Chọn tuần<input type="date" value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} /></label>
+      <button type="button" className="outline" onClick={() => move(7)}>Tuần sau</button>
+      <button type="button" className="outline" onClick={() => setDay(localDay())}>Tuần này</button>
+    </div>
+    {!active && <p role="status">Đang tải lịch làm việc…</p>}
+    {active?.error && <p className="notice" role="alert">{active.error}</p>}
+    {active?.rows && <div className="table-scroll detail-section" tabIndex={0} aria-label="Lịch làm việc theo tuần">
+      <table className="room-grid"><thead><tr><th scope="col">Ca làm việc</th>
+        {dates.map((date, index) => <th key={date} scope="col">{weekdayLabels[index]}
+          <small>{date.split('-').reverse().join('/')}</small></th>)}
+      </tr></thead><tbody>
+        {Object.entries(studyShifts).map(([key, shift], index, all) => <tr key={key}>
+          <th scope="row">{shift.label}<small>{shift.start}–{shift.end}</small></th>
+          {dates.map((date, dayIndex) => {
+            const entries = active.rows[dayIndex].filter(item =>
+              item.starts >= shift.from && (index === all.length - 1 || item.starts < all[index + 1][1].from));
+            return <td key={date}>{entries.length ? entries.map(item => <button type="button" className="room-slot"
+              data-state="booked" key={item.id} onClick={() => setDetails({ ...item, date, label: shift.label })}>
+              {item.starts}–{item.ends}
+            </button>) : '—'}</td>;
+          })}
+        </tr>)}
+      </tbody></table>
+    </div>}
+    {details && <ActionDialog title="Chi tiết ca làm việc" onClose={() => setDetails(null)}>
+      <p>{details.label} · {details.date.split('-').reverse().join('/')}</p>
+      <p>{details.starts}–{details.ends}</p>
+      {details.note && <p>{details.note}</p>}
+    </ActionDialog>}
+  </section>;
+}
+
+export default function WorkSchedulePage({ admin, onError }) {
+  return admin ? <AdminWorkSchedule admin onError={onError} /> : <PersonalWorkSchedule onError={onError} />;
 }

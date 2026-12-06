@@ -1,3 +1,4 @@
+import CourseCover from '../components/CourseCover.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import React, { useEffect, useState } from 'react';
 import LearningContent from './LearningContent.jsx';
@@ -8,14 +9,47 @@ import PaginatedTable from '../components/PaginatedTable.jsx';
 
 const formatTime = value => String(value).replace('T', ' ').slice(0, 16);
 
-export default function AcademicsPage({ teacher, openedClass, onError }) {
+const weekdays = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+const classTitle = item => item?.course || item?.class_code || 'Chi tiết lớp';
+
+function StudentClassCard({ item, busy, onOpen }) {
+  const times = new Map();
+  for (const entry of item.schedule?.split('|') ?? []) {
+    const [day, hours] = entry.split(' ');
+    if (!times.has(hours)) times.set(hours, []);
+    times.get(hours).push(weekdays[Number(day)]);
+  }
+  const room = item.rooms || 'Chưa xếp phòng';
+  const online = /^https?:\/\/\S+$/i.test(room);
+  const total = Number(item.total_lessons ?? 0);
+  const completed = Number(item.completed_lessons ?? 0);
+  const percentage = total ? Math.round(completed * 100 / total) : 0;
+
+  return <article className="my-class-card">
+    <CourseCover src={item.courseImageUrl} />
+    <div>
+      <h3>{classTitle(item)}</h3>
+      {item.teacher && <p>Giảng viên <strong>{item.teacher}</strong></p>}
+      <p>Phòng học {online ? <a href={room} target="_blank" rel="noopener noreferrer">Phòng trực tuyến</a> : <strong>{room}</strong>}</p>
+      <div aria-label="Lịch học">
+        {times.size ? [...times].map(([hours, days]) => <p key={hours}>{days.join(' · ')} | {hours}</p>) : <p>Chưa có lịch học</p>}
+      </div>
+      <label className="my-class-progress">
+        <span>Tiến độ {percentage}% · {completed}/{total} buổi</span>
+        <progress max={100} value={percentage} />
+      </label>
+    </div>
+    <button className="outline" type="button" disabled={busy} onClick={onOpen}>Vào lớp học</button>
+  </article>;
+}
+export default function AcademicsPage({ teacher, openedClass, onRegister, onError }) {
   const scope = teacher ? 'teacher' : 'student';
-  const [classes, setClasses] = useState([]);
+  const [classes, setClasses] = useState(null);
   const [classId, setClassId] = useState('');
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const progress = classes.find(item => item.id === classId)?.progress_percent;
+  const [loadingClasses, setLoadingClasses] = useState(true);
 
   async function load(action) {
     setBusy(true);
@@ -33,12 +67,13 @@ export default function AcademicsPage({ teacher, openedClass, onError }) {
   useEffect(() => {
     let active = true;
     api.academicClasses(scope).then(result => { if (active) setClasses(result); })
-      .catch(error => { if (active) onError(error); });
+      .catch(error => { if (active) onError(error); })
+      .finally(() => { if (active) setLoadingClasses(false); });
     return () => { active = false; };
   }, [scope, onError]);
 
   useEffect(() => {
-    if (!openedClass) return;
+    if (!teacher || !openedClass) return;
     let active = true;
     setClassId(openedClass);
     setView(null);
@@ -47,10 +82,9 @@ export default function AcademicsPage({ teacher, openedClass, onError }) {
       .catch(error => { if (active) onError(error); })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [openedClass, scope, onError]);
+  }, [teacher, openedClass, scope, onError]);
 
-  function choose(event) {
-    const next = event.target.value;
+  function choose(next) {
     setClassId(next);
     setView(null);
     if (next) load(async () => setView(await api.academicClass(scope, next)));
@@ -72,20 +106,31 @@ export default function AcademicsPage({ teacher, openedClass, onError }) {
 
   return <section className="panel">
     <h2>{teacher ? 'Quản lý lớp giảng dạy' : 'Lớp của tôi'}</h2>
-    <div className="class-grid">
-      {classes.map(item => <article key={item.id}><h3><code>{item.class_code}</code></h3>
+    {teacher ? <><div className="class-grid">
+      {(classes ?? []).map(item => <article key={item.id}><h3><code>{item.class_code}</code></h3>
         {teacher && <><p>{item.course}</p><p>{item.rooms ?? 'Chưa xếp phòng'} · {item.student_count} học viên</p>
           <p>{item.start_date} – {item.end_date}</p></>}
         {item.progress_percent != null && <p>Tiến độ {item.progress_percent}%</p>}
-        <button className="outline" disabled={busy} onClick={() => choose({ target: { value: item.id } })}>
+        <button className="outline" disabled={busy} onClick={() => choose(item.id)}>
           {teacher ? 'Xem lớp và học viên' : 'Xem lớp'}
         </button></article>)}
-      {!classes.length && <p>Chưa có lớp học.</p>}
+      {classes?.length === 0 && <p>Chưa có lớp học.</p>}
     </div>
-    <button type="button" disabled={busy} onClick={() => load(async () => setClasses(await api.academicClasses(scope)))}>Tải lại danh sách lớp</button>
+    <button type="button" disabled={busy} onClick={() => load(async () => {
+      setClasses(await api.academicClasses(scope));
+      setClassId('');
+      setView(null);
+    })}>Xem danh sách lớp</button>
+    </> : <div className="my-class-list">
+      {loadingClasses && <p role="status">Đang tải lớp học…</p>}
+      {(classes ?? []).map(item => <StudentClassCard key={item.id} item={item} busy={busy} onOpen={() => choose(item.id)} />)}
+      {!loadingClasses && classes?.length === 0 && <div className="my-class-empty">
+        <p>Bạn chưa đăng ký lớp học nào</p>
+        <button type="button" onClick={onRegister}>Đăng ký khóa học</button>
+      </div>}
+    </div>}
     {message && <p role="status">{message}</p>}
-    {!teacher && progress != null && <p>Tiến độ theo thời gian {Number(progress).toLocaleString('vi-VN')}%</p>}
-    {view && <ActionDialog title={classes.find(item => item.id === classId)?.class_code ?? "Chi tiết lớp"} busy={busy} onClose={() => setView(null)}>
+    {view && <ActionDialog title={teacher ? classes?.find(item => item.id === classId)?.class_code ?? 'Chi tiết lớp' : classTitle(classes?.find(item => item.id === classId))} busy={busy} onClose={() => setView(null)}>
       <LearningContent key={classId} classId={classId} teacher={teacher} onError={onError} />
       <h3>Lịch thi và điểm thi</h3>
       <PaginatedTable key={classId + '-exams'} label="Lịch thi và điểm thi" rows={view.exams}

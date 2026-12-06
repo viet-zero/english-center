@@ -93,13 +93,13 @@ test('training updates course, module and class with CSRF', async t => {
   await api.updateClass('class', updates[2][1]);
 });
 test('forgot and reset password send data in CSRF-protected POST bodies', async t => {
-  const email = 'qa@example.test';
+  const phone = '0900000001';
   const data = { token: 'sample-token', newPassword: 'UpdatedDemo2026!', confirmPassword: 'UpdatedDemo2026!' };
   mockApi(t, [
     csrf('forgot'),
     { path: '/auth/password/forgot', method: 'POST', body: { message: 'Generic acknowledgement' }, check: options => {
       assert.equal(options.headers['X-CSRF-TOKEN'], 'forgot');
-      assert.deepEqual(JSON.parse(options.body), { email });
+      assert.deepEqual(JSON.parse(options.body), { phone });
     } },
     csrf('reset'),
     { path: '/auth/password/reset', method: 'POST', status: 204, check: options => {
@@ -107,7 +107,7 @@ test('forgot and reset password send data in CSRF-protected POST bodies', async 
       assert.deepEqual(JSON.parse(options.body), data);
     } },
   ]);
-  await api.forgotPassword(email);
+  await api.forgotPassword(phone);
   await api.resetPassword(data);
 });
 test('checkout coupon is sent as a code and the server supplies discounted pricing', async t => {

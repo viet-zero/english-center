@@ -37,7 +37,7 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
     const waiting = item.status === (scope === 'accountant' ? 'APPROVED' : 'PENDING');
     return (!student || item.studentId === student.id) && (!kinds.length || kinds.includes(item.kind))
       && ((processed === 'waiting') === waiting)
-      && fold([item.fullName, item.classCode, item.invoiceCode, item.studentPhone].join(' ')).includes(fold(query.trim()));
+      && fold([item.fullName, item.courseName, item.classCode, item.invoiceCode, item.studentPhone].join(' ')).includes(fold(query.trim()));
   });
 
   async function refresh() {
@@ -101,7 +101,7 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
     </ol>
     <article>
       <h2>{receipt.fullName}</h2>
-      <p>Lớp <code>{receipt.classCode}</code> · Hóa đơn <code>{receipt.invoiceCode}</code></p>
+      <p>Lớp <code>{receipt.classCode || receipt.courseName}</code> · Hóa đơn <code>{receipt.invoiceCode}</code></p>
       <p>Số tiền đã duyệt <strong className="money">{money(receipt.remainingValue)}</strong></p>
     </article>
     <p>{demo ? 'Mở ca thu tiền trước khi xác nhận phiếu chi demo.' : 'Tính năng xác nhận phiếu chi đang dành cho môi trường demo.'}</p>
@@ -123,7 +123,7 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
 
   return <section className="panel">
     <h1>{scope === 'accountant' ? 'Hoàn tiền yêu cầu hủy' : 'Yêu cầu hủy, bảo lưu và đổi lớp'}</h1>
-    <p>Chỉ tiếp nhận khi đã thanh toán đủ và số buổi đã kết thúc không quá 50% lịch học.
+    <p>Chỉ tiếp nhận khi đã thanh toán đủ và số buổi đã kết thúc không quá 50% lịch học. Khóa đang chờ xếp lớp có thể gửi yêu cầu hủy và hoàn toàn bộ học phí.
       Khoản hoàn hoặc giá trị bảo lưu tính theo số tiền thực đóng × số buổi còn lại / tổng số buổi, làm tròn xuống đồng.</p>
     <button className="outline" disabled={busy} onClick={() => run(refresh, 'Đã tải lại danh sách.')}>Tải lại yêu cầu</button>
     {message && <StatusToast onClose={() => setMessage('')}>{message}</StatusToast>}
@@ -136,7 +136,7 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
         setReview(null);
       }, 'Đã xử lý yêu cầu.');
     }}><fieldset disabled={busy}>
-      <p>{requestKinds[review.kind]} · {review.classCode} · {review.reason}</p>
+      <p>{requestKinds[review.kind]} · {review.classCode || review.courseName} · {review.reason}</p>
       <label>Quyết định<select name="approved" value={String(approved)} onChange={event => setApproved(event.target.value === "true")}><option value="true">Duyệt yêu cầu</option><option value="false">Từ chối</option></select></label>
       {review.kind === 'TRANSFER' && approved && <label>Lớp nhận<select name="targetClassId" required>
         <option value="">Chọn lớp nhận</option>
@@ -165,14 +165,14 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
     </div>
     {student && <div className="filter-chips"><button className="secondary" onClick={onClearStudent}>{student.fullName} ×</button></div>}
     {scope === 'student' && <form onSubmit={submit}><fieldset disabled={busy}>
-      <label>Lớp gửi yêu cầu<select name="enrollmentId" required>
-        <option value="">Chọn lớp đã thanh toán</option>
+      <label>Khóa học hoặc lớp gửi yêu cầu<select name="enrollmentId" required>
+        <option value="">Chọn khóa học hoặc lớp đã thanh toán</option>
         {enrollments.map(item => <option key={item.id} value={item.id}
-          disabled={(kind === 'TRANSFER' ? !item.canTransfer : !item.totalLessons || item.elapsedLessons * 2 > item.totalLessons) || items.some(row => row.enrollmentId === item.id && row.status === 'PENDING')}>
-          {item.classCode} · {item.moduleName} · Đã qua {item.elapsedLessons}/{item.totalLessons} buổi
+          disabled={(item.awaitingClass ? kind !== 'CANCEL' : kind === 'TRANSFER' ? !item.canTransfer : !item.totalLessons || item.elapsedLessons * 2 > item.totalLessons) || items.some(row => row.enrollmentId === item.id && row.status === 'PENDING')}>
+          {item.moduleName} · {item.awaitingClass ? 'Đã đóng tiền, chờ xếp lớp' : (item.classCode + ' · Đã qua ' + item.elapsedLessons + '/' + item.totalLessons + ' buổi')}
         </option>)}
       </select></label>
-      <label>Loại yêu cầu<select name="kind" value={kind} onChange={event => { event.currentTarget.form.elements.enrollmentId.value = ""; setKind(event.target.value); }}><option value="CANCEL">Hủy lớp và hoàn tiền</option><option value="HOLD">Bảo lưu học phí</option><option value="TRANSFER">Đổi lớp</option></select></label>
+      <label>Loại yêu cầu<select name="kind" value={kind} onChange={event => { event.currentTarget.form.elements.enrollmentId.value = ""; setKind(event.target.value); }}><option value="CANCEL">Hủy đăng ký và hoàn tiền</option><option value="HOLD">Bảo lưu học phí</option><option value="TRANSFER">Đổi lớp</option></select></label>
       <label>Lý do yêu cầu<textarea name="reason" required maxLength={1000} /></label>
       <button>Gửi yêu cầu</button>
     </fieldset></form>}
@@ -181,12 +181,12 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
       columns={['Học viên', 'Lớp và hóa đơn', 'Loại', 'Lý do', 'Giá trị hoàn/bảo lưu', 'Trạng thái', ...(scope === 'student' ? [] : ['Thao tác'])]}
       renderRow={item => <tr key={item.id}>
         <td>{item.fullName}</td>
-        <td><code>{item.classCode}{item.targetClassCode && " → " + item.targetClassCode}</code><small>{item.invoiceCode}</small></td>
+        <td><code>{item.classCode || item.courseName}{item.targetClassCode && " → " + item.targetClassCode}</code><small>{item.invoiceCode}</small></td>
         <td>{requestKinds[item.kind]}</td>
         <td style={{ overflowWrap: 'anywhere' }}>{item.reason}</td>
         <td>{item.remainingValue == null ? '—' : <>
           <span className="money">{money(item.remainingValue)}</span>
-          <small>{item.elapsedLessons}/{item.totalLessons} buổi · Thực đóng {money(item.paidAmount)}</small>
+          <small>{item.totalLessons > 0 && (item.elapsedLessons + '/' + item.totalLessons + ' buổi · ')}Thực đóng {money(item.paidAmount)}</small>
         </>}</td>
         <td>{statuses[item.status]}
           {item.reviewNote && <small style={{ overflowWrap: 'anywhere' }}>{item.reviewedBy} · {item.reviewNote}</small>}

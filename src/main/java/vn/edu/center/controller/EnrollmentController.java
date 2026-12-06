@@ -1,10 +1,18 @@
 package vn.edu.center.controller;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.security.Principal;
 import java.util.List;
 import java.util.Map;
+import javax.imageio.ImageIO;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.WriterException;
+import com.google.zxing.qrcode.QRCodeWriter;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import vn.edu.center.dto.EnrollmentRequest;
@@ -71,6 +79,11 @@ public class EnrollmentController {
         return enrollments.cancelCheckout(currentUser.studentId(principal), code);
     }
 
+    @PostMapping("/api/enrollments/checkout/{code}/report-transfer")
+    public EnrollmentService.Checkout reportTransfer(Principal principal, @PathVariable long code) {
+        return enrollments.reportTransfer(currentUser.studentId(principal), code);
+    }
+
     @GetMapping("/api/enrollments/orders")
     public EnrollmentService.OrderPage browseOrders(Principal principal,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "") String q,
@@ -97,12 +110,33 @@ public class EnrollmentController {
 
     @GetMapping("/api/enrollments/payment-mode")
     public Map<String, Boolean> paymentMode() {
-        return Map.of("demo", sepay.isDemo());
+        return Map.of("demo", sepay.isDemo(), "selfConfirm", enrollments.allowsSelfConfirmation());
     }
 
     @PostMapping("/api/enrollments/counter")
     public EnrollmentService.Checkout counter(Principal principal,@Valid @RequestBody EnrollmentRequest request) {
         return enrollments.openCounter(currentUser.studentId(principal),request.classId(),request.preferredShift());
+    }
+
+    @GetMapping(value = "/api/enrollments/checkout/{code}/demo-qr", produces = MediaType.IMAGE_PNG_VALUE)
+    public byte[] demoQr(Principal principal, @PathVariable long code) throws IOException, WriterException {
+        if (!sepay.isDemo()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var order = enrollments.checkout(currentUser.studentId(principal), code);
+        if (!"SEPAY".equals(order.provider()) || order.qrUrl() != null || order.amount() <= 0
+                || !"PENDING".equals(order.status()) || order.expired()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+
+        String message = "English Center\nTHANH TOAN THU - KHONG CHUYEN TIEN\nDon "
+                + order.orderCode() + "\nSo tien: " + order.amount() + " VND";
+        var matrix = new QRCodeWriter().encode(message, BarcodeFormat.QR_CODE, 240, 240);
+        var image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_BYTE_BINARY);
+        for (int y = 0; y < matrix.getHeight(); y++) {
+            for (int x = 0; x < matrix.getWidth(); x++) image.setRGB(x, y, matrix.get(x, y) ? 0 : 0xffffff);
+        }
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(image, "PNG", output);
+        return output.toByteArray();
     }
 
     @PostMapping("/api/enrollments/checkout/{code}/demo-payment")
@@ -140,13 +174,15 @@ public class EnrollmentController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         enrollments.resolveReview(reference, currentUser.employeeId(principal),
-                request.action(), request.targetClassId(), request.note());
+                request.action(), request.targetClassId(), request.note(), request.confirmedReceived(), request.refundReference());
     }
 
     public record Resolution(
             @jakarta.validation.constraints.NotBlank String action,
             String targetClassId,
-            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 255) String note) {}
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 255) String note,
+            @jakarta.validation.constraints.Positive java.math.BigDecimal confirmedReceived,
+            @jakarta.validation.constraints.Size(max = 100) String refundReference) {}
 
     @GetMapping("/api/payments/sepay/unmatched")
     public List<Map<String,Object>> unmatched() { return webhooks.unmatched(); }
@@ -156,7 +192,8 @@ public class EnrollmentController {
     public Map<String,Boolean> webhook(@RequestHeader(value="Authorization",required=false) String authorization,
             @Valid @RequestBody SePayWebhookService.Event event) {
         if (!sepay.authorize(authorization)) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        webhooks.accept(event);
+        // SePay uses id 0 for an authenticated dashboard test, not a bank transaction.
+        if (event.id() != 0) webhooks.accept(event);
         return Map.of("success",true);
     }
 }

@@ -14,7 +14,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 @Service
 public class PasswordResetService {
-    public static final String MESSAGE="Nếu email đã đăng ký và tài khoản được phép khôi phục, bạn sẽ nhận được thông tin để đặt lại mật khẩu.";
+    public static final String MESSAGE="Nếu tài khoản đủ điều kiện khôi phục, mật khẩu tạm sẽ được gửi đến email đã đăng ký.";
     private final JdbcTemplate sql;
     private final AccountManagementService accounts;
     private final boolean demo;
@@ -70,8 +70,12 @@ public class PasswordResetService {
                 return "FAILED";
             }
         }
-        return transactions.execute(status -> issueInvitation(account, email.strip(), subject, true)) != null
-                ? "DEMO" : "FAILED";
+        try {
+            return transactions.execute(status -> issueInvitation(account, email.strip(), subject, true)) != null
+                    ? "DEMO" : "FAILED";
+        } catch (org.springframework.dao.DataAccessException failure) {
+            return "FAILED";
+        }
     }
 
     private String issueInvitation(String id, String email, String subject, boolean outbox) {
@@ -83,30 +87,33 @@ public class PasswordResetService {
         return issue(id, email, subject, outbox);
     }
 
-    public void forgot(String email) {
+    public void forgot(String phone) {
         boolean live = mail.configured() && allowedDeliveryUrl;
         if (!demo && !live) return;
-        var url = transactions.execute(status -> recover(email, live));
-        if (live && url != null) {
-            var temporaryPassword = org.springframework.web.util.UriComponentsBuilder.fromUriString(url)
+        var recovery = transactions.execute(status -> recover(phone, live));
+        if (live && recovery != null) {
+            var temporaryPassword = org.springframework.web.util.UriComponentsBuilder.fromUriString(recovery.url())
                     .build().getQueryParams().getFirst("reset_token");
-            mail.send(email.strip(), "Mật khẩu tạm English Center",
+            mail.send(recovery.recipient(), "Mật khẩu tạm English Center",
                     "Mật khẩu tạm dùng một lần. Yêu cầu mã mới sẽ vô hiệu mã trước đó:\n" + temporaryPassword
                     + "\nMở " + baseUrl + " rồi chọn Quên mật khẩu → Tôi có mật khẩu tạm để đặt mật khẩu mới.");
         }
     }
 
-    private String recover(String email, boolean live) {
+    private Recovery recover(String phone, boolean live) {
         var ids=sql.queryForList("""
-                SELECT a.id FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id WHERE u.email=?
-                """,String.class,email.strip());
+                SELECT a.id FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id WHERE u.phone=?
+                """,String.class,phone);
         if (ids.size()!=1) return null;
         String id=ids.getFirst();
         var account=sql.queryForMap("SELECT user_id,status,lock_reason FROM tai_khoan WHERE id=? FOR UPDATE",id);
-        var recipients=sql.queryForList("SELECT email FROM nguoi_dung WHERE id=? AND email=?",String.class,account.get("user_id"),email.strip());
+        var recipients=sql.queryForList("SELECT email FROM nguoi_dung WHERE id=? AND phone=? AND email IS NOT NULL AND TRIM(email) <> '' FOR UPDATE",String.class,account.get("user_id"),phone);
         if (recipients.isEmpty() || ("LOCKED".equals(account.get("status")) && !"FAILED_ATTEMPTS".equals(account.get("lock_reason")))) return null;
-        return issue(id, recipients.getFirst(), "Đặt lại mật khẩu English Center", !live);
+        String recipient = recipients.getFirst();
+        return new Recovery(recipient, issue(id, recipient, "Đặt lại mật khẩu English Center", !live));
     }
+
+    private record Recovery(String recipient, String url) {}
 
     private String issue(String id, String recipient, String subject, boolean outbox) {
         byte[] bytes=new byte[32];

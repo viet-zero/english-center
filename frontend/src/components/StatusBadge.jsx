@@ -2,7 +2,11 @@ import React from 'react';
 
 const labels = {
   PENDING: ['Chờ thanh toán', 'warning'],
-  PAID_PENDING_ASSIGNMENT: ['Đã thanh toán – Chờ xếp lớp', 'info'],
+  UNVERIFIED_TRANSFER: ['Chưa xác minh giao dịch', 'warning'],
+  TRANSFER_REPORTED: ['Đã thanh toán – Chờ xếp lớp', 'info'],
+  COUNTER_COLLECTION: ['Chờ thu tại quầy', 'warning'],
+  CHECKOUT_OPEN: ['Đang thanh toán', 'warning'],
+  PAID_PENDING_ASSIGNMENT: ['Thanh toán hoàn tất – Chờ xếp lớp', 'info'],
   ENROLLED: ['Đã xếp lớp', 'success'],
   ASSIGNED: ['Đã xếp lớp', 'success'],
   STUDYING: ['Đang học', 'success'],

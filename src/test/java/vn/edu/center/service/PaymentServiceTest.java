@@ -23,7 +23,10 @@ class PaymentServiceTest {
         invoices = mock(InvoiceRepository.class, withSettings().mockMaker("mock-maker-subclass"));
         payments = mock(PaymentRepository.class, withSettings().mockMaker("mock-maker-subclass"));
         service = new PaymentService(invoices, payments, mock(NotificationService.class, withSettings().mockMaker("mock-maker-subclass")),
-                mock(CashShiftService.class, withSettings().mockMaker("mock-maker-subclass")));
+                mock(CashShiftService.class, withSettings().mockMaker("mock-maker-subclass")),
+                mock(StaffEnrollmentService.class, withSettings().mockMaker("mock-maker-subclass")),
+                mock(SePayClient.class, withSettings().mockMaker("mock-maker-subclass")),
+                mock(org.springframework.jdbc.core.JdbcTemplate.class, withSettings().mockMaker("mock-maker-subclass")));
         invoice = new Invoice();
         invoice.setId("invoice");
         invoice.setTotalDue(new BigDecimal("100.00"));
@@ -57,9 +60,11 @@ class PaymentServiceTest {
     }
 
     @Test
-    void usesSuccessfulReceiptsInsteadOfStaleInvoiceTotal() {
+    void recordsCashWithoutOpenShiftForAuthenticatedCollector() {
         when(payments.sumSuccessfulPayments("invoice")).thenReturn(new BigDecimal("80"));
-        service.recordPayment("invoice", "staff", new BigDecimal("20"), "CASH", "ref");
+        Payment receipt = service.recordPayment("invoice", "staff", new BigDecimal("20"), "CASH", "ref");
+        assertEquals("staff", receipt.getCollectedBy());
+        assertNull(receipt.getShiftId());
         assertEquals(new BigDecimal("100.00"), invoice.getTotalPaid());
         assertEquals("PAID", invoice.getStatus());
         var order = inOrder(invoices, payments);

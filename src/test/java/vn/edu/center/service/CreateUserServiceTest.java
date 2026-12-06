@@ -61,7 +61,7 @@ class CreateUserServiceTest {
 
     @Test
     void createsOneEmployeeAccountWithBothRequestedRoles() {
-        service.createEmployee("admin", new CreateUserService.EmployeeRequest(account, "NV01", null, null),
+        service.createEmployee("admin", new CreateUserService.EmployeeRequest(account, "NV01", null, null, "TESOL"),
                 Set.of(CreateUserService.EmployeeRole.TEACHER, CreateUserService.EmployeeRole.ACCOUNTANT));
         verify(database).persist(any(User.class));
         verify(database).persist(any(Account.class));
@@ -89,7 +89,7 @@ class CreateUserServiceTest {
         when(database.find(Role.class, "ACCOUNTANT")).thenReturn(null);
         assertThrows(IllegalStateException.class,
                 () -> service.createEmployee("admin",
-                        new CreateUserService.EmployeeRequest(account, "NV01", null, null),
+                        new CreateUserService.EmployeeRequest(account, "NV01", null, null, "TESOL"),
                         Set.of(CreateUserService.EmployeeRole.ACCOUNTANT)));
         verify(database, never()).persist(any());
         verifyNoInteractions(assignment);

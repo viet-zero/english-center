@@ -24,13 +24,15 @@ public class StudentRequestService {
                    r.reviewed_at AS reviewedAt, r.paid_amount AS paidAmount,
                    r.remaining_value AS remainingValue, r.total_lessons AS totalLessons,
                    r.elapsed_lessons AS elapsedLessons, e.student_id AS studentId, COALESCE(source.class_code,c.class_code) AS classCode,
-                   target.class_code AS targetClassCode,
+                   target.class_code AS targetClassCode, course.name AS courseName,
                    u.full_name AS fullName, u.phone AS studentPhone, CONCAT('HD', i.invoice_number) AS invoiceCode,
                    f.note AS refundNote, f.created_at AS refundedAt
             FROM yeu_cau_hoc_vien r JOIN dang_ky_hoc_phan e ON e.id = r.enrollment_id
-            JOIN lop_hoc c ON c.id = e.class_id JOIN hoc_vien s ON s.id = e.student_id
+            LEFT JOIN lop_hoc c ON c.id = e.class_id JOIN hoc_vien s ON s.id = e.student_id
             JOIN nguoi_dung u ON u.id = s.user_id
             JOIN chi_tiet_hoa_don d ON d.enrollment_id = e.id JOIN hoa_don i ON i.id = d.invoice_id
+            LEFT JOIN hoc_phan module ON module.id=c.module_id
+            LEFT JOIN khoa_hoc course ON course.id=COALESCE(e.course_id,module.course_id)
             LEFT JOIN lop_hoc source ON source.id=r.source_class_id
             LEFT JOIN lop_hoc target ON target.id=r.target_class_id
             LEFT JOIN hoan_tien_demo f ON f.request_id = r.id
@@ -58,25 +60,82 @@ public class StudentRequestService {
                 """);
     }
 
+    void queueCourseRefunds(String courseId) {
+        String reason = "Khóa học ngừng hoạt động - Hoàn tiền 100%";
+        var registrations = sql.queryForList("""
+                SELECT e.id,e.student_id,h.id AS invoiceId,
+                       LEAST(h.total_paid,COALESCE((SELECT SUM(g.amount) FROM giao_dich g
+                          WHERE g.invoice_id=h.id AND g.status='SUCCESS'),0)) AS received,
+                       COALESCE((SELECT SUM(f.amount) FROM hoan_tien_demo f WHERE f.invoice_id=h.id),0) AS refunded
+                FROM dang_ky_hoc_phan e
+                LEFT JOIN lop_hoc c ON c.id=e.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
+                JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id JOIN hoa_don h ON h.id=d.invoice_id
+                WHERE COALESCE(e.course_id,m.course_id)=? AND h.status='PAID' AND h.total_paid>0
+                  AND (e.status='PAID_PENDING_ASSIGNMENT'
+                    OR (c.status='CANCELLED' AND e.status IN ('CONFIRMED','CANCELLED','ON_HOLD')))
+                ORDER BY e.id
+                """,courseId);
+        for (var registration : registrations) {
+            String id = (String) registration.get("id");
+            BigDecimal received = (BigDecimal) registration.get("received");
+            BigDecimal balance = received.subtract((BigDecimal) registration.get("refunded"));
+            if (balance.signum() <= 0) continue;
+            var existing = sql.queryForList("""
+                    SELECT id FROM yeu_cau_hoc_vien WHERE enrollment_id=? AND kind='CANCEL'
+                      AND status IN ('APPROVED','PENDING')
+                    ORDER BY (status='APPROVED') DESC,created_at,id LIMIT 1 FOR UPDATE
+                    """,String.class,id);
+            String requestId = existing.isEmpty() ? UUID.randomUUID().toString() : existing.getFirst();
+            if (existing.isEmpty()) {
+                sql.update("""
+                        INSERT INTO yeu_cau_hoc_vien
+                            (id,enrollment_id,kind,reason,status,reviewed_at,paid_amount,remaining_value)
+                        VALUES (?,?,'CANCEL',?,'APPROVED',CURRENT_TIMESTAMP,?,?)
+                        """,requestId,id,reason,received,balance);
+            } else {
+                sql.update("""
+                        UPDATE yeu_cau_hoc_vien SET reason=?,status='APPROVED',reviewed_at=CURRENT_TIMESTAMP,
+                          paid_amount=?,remaining_value=? WHERE id=?
+                        """,reason,received,balance,requestId);
+            }
+            sql.update("""
+                    UPDATE yeu_cau_hoc_vien SET status='REJECTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP
+                    WHERE enrollment_id=? AND status='PENDING'
+                    """,reason,id);
+            sql.update("UPDATE dang_ky_hoc_phan SET status='CANCELLED' WHERE id=?",id);
+            sql.update("""
+                    UPDATE don_thanh_toan SET status='CANCELLED'
+                    WHERE invoice_id=? AND status IN ('PAID_PENDING_ASSIGNMENT','ENROLLED')
+                    """,registration.get("invoiceId"));
+            notifications.notifyStudent((String) registration.get("student_id"), reason + ". Kế toán sẽ xử lý khoản hoàn.");
+        }
+    }
+
     public List<Map<String, Object>> enrollments(String student) {
         return sql.queryForList("""
-                SELECT e.id, c.class_code AS classCode, m.name AS moduleName,
-                       (c.start_date>CURRENT_DATE AND c.finalized_at IS NULL) AS canTransfer,
+                SELECT e.id, CASE WHEN e.status='CONFIRMED' THEN c.class_code END AS classCode,
+                       k.name AS moduleName, e.status='PAID_PENDING_ASSIGNMENT' AS awaitingClass,
+                       (e.status='CONFIRMED' AND c.start_date>CURRENT_DATE AND c.finalized_at IS NULL) AS canTransfer,
                        i.total_paid AS paidAmount,
-                       (SELECT COUNT(*) FROM lich_hoc l WHERE l.class_id = c.id AND l.status <> 'CANCELLED') AS totalLessons,
-                       (SELECT COUNT(*) FROM lich_hoc l WHERE l.class_id = c.id AND l.status <> 'CANCELLED'
-                         AND TIMESTAMP(l.lesson_date,l.end_time) <= CURRENT_TIMESTAMP) AS elapsedLessons
-                FROM dang_ky_hoc_phan e JOIN lop_hoc c ON c.id = e.class_id
-                JOIN hoc_phan m ON m.id = c.module_id
-                JOIN chi_tiet_hoa_don d ON d.enrollment_id = e.id JOIN hoa_don i ON i.id = d.invoice_id
-                WHERE e.student_id = ? AND e.status = 'CONFIRMED' AND i.status = 'PAID'
-                ORDER BY c.class_code
+                       (SELECT COUNT(*) FROM lich_hoc l WHERE l.class_id=c.id AND e.status='CONFIRMED'
+                          AND l.status<>'CANCELLED') AS totalLessons,
+                       (SELECT COUNT(*) FROM lich_hoc l WHERE l.class_id=c.id AND e.status='CONFIRMED'
+                          AND l.status<>'CANCELLED' AND TIMESTAMP(l.lesson_date,l.end_time)<=CURRENT_TIMESTAMP) AS elapsedLessons
+                FROM dang_ky_hoc_phan e LEFT JOIN lop_hoc c ON c.id=e.class_id
+                LEFT JOIN hoc_phan m ON m.id=c.module_id
+                JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,m.course_id)
+                JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id JOIN hoa_don i ON i.id=d.invoice_id
+                WHERE e.student_id=? AND e.status IN ('CONFIRMED','PAID_PENDING_ASSIGNMENT') AND i.status='PAID'
+                ORDER BY k.name, c.class_code
                 """, student);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public String submit(String student, String enrollmentId, String kind, String reason) {
         var context = lockEnrollment(enrollmentId, student);
+        if (context.awaitingClass() && !"CANCEL".equals(kind)) {
+            throw new IllegalStateException("Khóa đang chờ xếp lớp chỉ hỗ trợ yêu cầu hủy.");
+        }
         boolean transfer = "TRANSFER".equals(kind);
         if (transfer) {
             if (staff.classes(enrollmentId).isEmpty()) throw new IllegalStateException("Chưa có lớp nhận phù hợp.");
@@ -115,10 +174,18 @@ public class StudentRequestService {
         Progress progress = null;
         if (approved) {
             progress = eligibility(context);
-            value = context.paid().multiply(BigDecimal.valueOf(progress.total() - progress.elapsed()))
+            value = context.awaitingClass() ? context.paid() : context.paid().multiply(BigDecimal.valueOf(progress.total() - progress.elapsed()))
                     .divide(BigDecimal.valueOf(progress.total()), 0, RoundingMode.DOWN);
             sql.update("UPDATE dang_ky_hoc_phan SET status = ? WHERE id = ?",
                     "CANCEL".equals(request.get("kind")) ? "CANCELLED" : "ON_HOLD", context.enrollmentId());
+            if ("CANCEL".equals(request.get("kind"))) {
+                sql.update("""
+                        UPDATE don_thanh_toan o SET status='CANCELLED'
+                        WHERE o.invoice_id=? AND o.status IN ('PAID_PENDING_ASSIGNMENT','ENROLLED')
+                          AND NOT EXISTS (SELECT 1 FROM chi_tiet_hoa_don d JOIN dang_ky_hoc_phan e ON e.id=d.enrollment_id
+                            WHERE d.invoice_id=o.invoice_id AND e.status<>'CANCELLED')
+                        """, context.invoiceId());
+            }
         }
         sql.update("""
                 UPDATE yeu_cau_hoc_vien SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP,
@@ -190,12 +257,22 @@ public class StudentRequestService {
         var initial = sql.queryForList("SELECT student_id,class_id FROM dang_ky_hoc_phan WHERE id=?", id)
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         String studentId = (String) initial.get("student_id");
-        String classId = (String) initial.get("class_id");
+
         if (owner != null && !owner.equals(studentId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         sql.queryForList("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE", studentId);
-        String classCode = sql.queryForObject("SELECT class_code FROM lop_hoc WHERE id=? FOR UPDATE", String.class, classId);
         var enrollment = sql.queryForMap("SELECT * FROM dang_ky_hoc_phan WHERE id=? FOR UPDATE", id);
-        if (!"CONFIRMED".equals(enrollment.get("status"))) throw new IllegalStateException("Đăng ký không còn đang học.");
+        boolean awaitingClass = "PAID_PENDING_ASSIGNMENT".equals(enrollment.get("status"));
+        if (!awaitingClass && !"CONFIRMED".equals(enrollment.get("status"))) {
+            throw new IllegalStateException("Đăng ký không còn hiệu lực.");
+        }
+        String classId = awaitingClass ? null : (String) enrollment.get("class_id");
+        String classCode = awaitingClass
+                ? sql.queryForObject("""
+                        SELECT k.name FROM dang_ky_hoc_phan e LEFT JOIN lop_hoc c ON c.id=e.class_id
+                        LEFT JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,m.course_id)
+                        WHERE e.id=?
+                        """, String.class, id)
+                : sql.queryForObject("SELECT class_code FROM lop_hoc WHERE id=? FOR UPDATE", String.class, classId);
         String invoiceId = sql.queryForObject("SELECT invoice_id FROM chi_tiet_hoa_don WHERE enrollment_id=?",
                 String.class, id);
         var invoice = sql.queryForMap("SELECT * FROM hoa_don WHERE id=? FOR UPDATE", invoiceId);
@@ -205,10 +282,11 @@ public class StudentRequestService {
                 """, BigDecimal.class, invoiceId);
         BigDecimal paid = (BigDecimal) invoice.get("total_paid");
         if (received.compareTo(paid) < 0) throw new IllegalStateException("Cần đối soát số tiền thực thu trước khi gửi yêu cầu.");
-        return new Context(id, studentId, classId, classCode, paid);
+        return new Context(id, studentId, classId, classCode, paid, invoiceId, awaitingClass);
     }
 
     private Progress eligibility(Context context) {
+        if (context.awaitingClass()) return new Progress(0, 0);
         var counts = sql.queryForMap("""
                 SELECT COUNT(*) AS total,
                   COALESCE(SUM(TIMESTAMP(lesson_date,end_time) <= CURRENT_TIMESTAMP),0) AS elapsed
@@ -221,6 +299,6 @@ public class StudentRequestService {
         return new Progress(total, elapsed);
     }
 
-    private record Context(String enrollmentId, String studentId, String classId, String classCode, BigDecimal paid) {}
+    private record Context(String enrollmentId, String studentId, String classId, String classCode, BigDecimal paid, String invoiceId, boolean awaitingClass) {}
     private record Progress(long total, long elapsed) {}
 }

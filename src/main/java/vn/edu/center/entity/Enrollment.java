@@ -17,6 +17,8 @@ public class Enrollment {
 
     private String classId;
 
+    private String courseId;
+
     private LocalDateTime registeredAt;
 
     private BigDecimal appliedTuition;
@@ -50,6 +52,8 @@ public class Enrollment {
     public void setClassId(String classId) {
         this.classId = classId;
     }
+
+    public void setCourseId(String courseId) { this.courseId = courseId; }
 
     public LocalDateTime getRegisteredAt() {
         return registeredAt;

@@ -9,7 +9,8 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.edu.center.service.CreateUserService;
@@ -19,7 +20,6 @@ import vn.edu.center.service.CreateUserService.EmployeeRole;
 import vn.edu.center.service.CreateUserService.StudentRequest;
 
 @RestController
-@RequestMapping("/api/users")
 public class UserController {
     private final CreateUserService users;
     private final vn.edu.center.service.PasswordResetService resets;
@@ -29,7 +29,7 @@ public class UserController {
         this.resets = resets;
     }
 
-    @PostMapping("/students")
+    @PostMapping("/api/users/students")
     @ResponseStatus(HttpStatus.CREATED)
     public AccountCreated createStudent(Principal principal, @Valid @RequestBody StudentRequest request) {
         if (!request.emailActivation()) {
@@ -40,6 +40,25 @@ public class UserController {
         var created = users.createStudent(principal.getName(), new StudentRequest(account, request.studentCode()));
         return result(created, resets.invite(created.accountId(), input.email()));
     }
+
+    @PostMapping("/api/v1/students/quick-create")
+    public ResponseEntity<?> quickCreate(Principal principal, @Valid @RequestBody QuickStudent input) {
+        var account = new CreateUserService.AccountRequest(input.fullName(),input.phone(),input.email(),null,input.phone(),null);
+        try {
+            var created = createStudent(principal,new StudentRequest(account,null,true));
+            return ResponseEntity.status(HttpStatus.CREATED).body(created);
+        } catch (org.springframework.dao.DataIntegrityViolationException | org.hibernate.exception.ConstraintViolationException conflict) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                    "Số điện thoại hoặc email đã được sử dụng. Hãy tìm lại tài khoản hoặc nhập thông tin khác."));
+        } catch (org.springframework.web.server.ResponseStatusException unavailable) {
+            if (!unavailable.getStatusCode().equals(HttpStatus.SERVICE_UNAVAILABLE)) throw unavailable;
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(unavailable.getBody());
+        }
+    }
+
+    public record QuickStudent(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=150) String fullName,
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Pattern(regexp="[0-9]{9,15}") String phone,
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email @jakarta.validation.constraints.Size(max=254) String email) {}
 
     private CreateUserService.AccountRequest inviteAccount(CreateUserService.AccountRequest input) {
         if (input.email() == null || input.email().isBlank()) {
@@ -56,7 +75,7 @@ public class UserController {
 
     public record AccountCreated(String userId, String accountId, String profileId, String delivery) {}
 
-    @PostMapping("/employees")
+    @PostMapping("/api/users/employees")
     @ResponseStatus(HttpStatus.CREATED)
     public AccountCreated createEmployee(Principal principal, @Valid @RequestBody CreateEmployeeBody body) {
         var employee = body.employee();
@@ -65,7 +84,7 @@ public class UserController {
         }
         var input = employee.account();
         var invite = new EmployeeRequest(inviteAccount(input), employee.employeeCode(),
-                employee.position(), employee.specialization());
+                employee.position(), employee.specialization(), employee.qualifications());
         var created = users.createEmployee(principal.getName(), invite, body.roles());
         return result(created, resets.invite(created.accountId(), input.email()));
     }

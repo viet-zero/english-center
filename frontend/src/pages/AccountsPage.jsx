@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import ActionDialog from '../components/ActionDialog.jsx';
 import { api } from '../services/api.js';
 
 const roleNames = { STUDENT: 'Học viên', TEACHER: 'Giảng viên', TRAINING_STAFF: 'Đào tạo', ACCOUNTANT: 'Kế toán', ADMIN: 'Quản trị viên' };
@@ -7,7 +8,7 @@ const normalize = value => String(value ?? '').toLowerCase().normalize('NFD')
   .replace(/\p{Diacritic}/gu, '').replaceAll('đ', 'd');
 const rolesOf = account => account.roles?.split(',').filter(Boolean) ?? [];
 
-export default function AccountsPage({ onError }) {
+export default function AccountsPage({ initialId, onError }) {
   const [accounts, setAccounts] = useState([]);
   const [query, setQuery] = useState('');
   const [role, setRole] = useState('all');
@@ -17,12 +18,14 @@ export default function AccountsPage({ onError }) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [saved, setSaved] = useState(false);
   const [formError, setFormError] = useState('');
-  const editForm = useRef(null);
 
   useEffect(() => {
     let active = true;
     api.accounts().then(items => {
-      if (active) setAccounts(items);
+      if (active) {
+        setAccounts(items);
+        if (initialId) setSelected(items.find(item => item.id === initialId) ?? null);
+      }
     }).catch(error => {
       if (active) {
         setLoadFailed(true);
@@ -32,14 +35,7 @@ export default function AccountsPage({ onError }) {
       if (active) setBusy(false);
     });
     return () => { active = false; };
-  }, [onError]);
-
-  useEffect(() => {
-    if (!selected) return;
-    const editor = editForm.current;
-    editor.showModal();
-    return () => editor.close();
-  }, [selected]);
+  }, [initialId, onError]);
 
   const roleGroups = Object.entries(roleNames);
   if (accounts.some(account => !rolesOf(account).length)) roleGroups.push(['unassigned', 'Chưa cấp vai trò']);
@@ -124,9 +120,8 @@ export default function AccountsPage({ onError }) {
 
   return <section className="panel">
     <h1>Quản lý tài khoản</h1>
-    {selected && <dialog ref={editForm} className="panel account-editor" aria-labelledby="edit-account-title" onCancel={() => setSelected(null)}>
+    {selected && <ActionDialog title={'Sửa tài khoản ' + selected.username} busy={busy} onClose={() => setSelected(null)}>
 <form key={selected.id + '-' + selected.version} className="detail-section" onSubmit={save}>
-      <h2 id="edit-account-title">Sửa tài khoản {selected.username}</h2>
       {formError && <p className="notice" role="alert">{formError}</p>}
       <fieldset disabled={busy}>
         <div className="fields">
@@ -153,7 +148,7 @@ export default function AccountsPage({ onError }) {
         </div>
       </fieldset>
     </form>
-    </dialog>}
+    </ActionDialog>}
     {saved && <p role="status">Đã lưu tài khoản. Các phiên đăng nhập cũ đã hết hiệu lực.</p>}
     <div className="action-row filter-chips" role="group" aria-label="Loại tài khoản">
       {[['all', 'Tất cả'], ...roleGroups].map(([id, name]) =>

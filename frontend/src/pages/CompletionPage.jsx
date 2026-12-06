@@ -82,25 +82,12 @@ export default function CompletionPage({ scope, onError }) {
     {message && <p role="status">{message}</p>}
     {view && <ActionDialog title="Kết quả lớp" busy={busy} onClose={() => setView(null)}>
       <p>Điểm bài thi của trung tâm dùng thang 0–10, kể cả khóa luyện thi chứng chỉ quốc tế.</p>
-      <p>Điểm tổng kết lấy trung bình có trọng số của các kỳ thi, gồm thi thử và thi cuối khóa.</p>
-      <p>Ngưỡng đạt {view.classroom.completion_pass_score}/10</p>
-      <p>{finalized ? 'Đã chốt. Điểm, điểm danh và hệ số được khóa.' :
+      <p>Điểm tổng kết = (điểm thi thử + điểm thi cuối khóa) ÷ 2. Nếu có nhiều bài cùng loại, dùng điểm trung bình của loại đó.</p>
+      <p>{finalized ? "Ngưỡng đạt đã lưu " + view.classroom.completion_pass_score : "Ngưỡng đạt 5"}/10</p>
+      <p>{finalized ? 'Đã chốt điểm.' :
         view.ended ? 'Lịch học và kỳ thi đã kết thúc.' : 'Lớp chưa kết thúc đầy đủ lịch học và kỳ thi.'}</p>
-      {scope === 'training' && !finalized && <form onSubmit={event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        run(async () => {
-          const weights = Object.fromEntries(view.exams.map(exam => [exam.id, data.get('weight-' + exam.id)]));
-          await api.completionPolicy(classId, {
-            passScore: data.get('passScore'), minimumAttendance: 0, weights,
-          });
-          setView(await api.completionClass(scope, classId));
-        }, 'Đã lưu quy định tổng kết.');
-      }}><fieldset disabled={busy}>
-        <label>Điểm đạt tối thiểu<input name="passScore" type="number" min="0" max="10" step="0.01" required defaultValue={view.classroom.completion_pass_score} /></label>
-        {view.exams.map(exam => <label key={exam.id}>Hệ số {exam.title}<input name={'weight-' + exam.id} type="number" min="0.01" max="9999.99" step="0.01" required defaultValue={exam.weight} /></label>)}
-        <button>Lưu quy định tổng kết</button>
-      </fieldset></form>}
+      {!finalized && !['MOCK', 'FINAL'].every(kind => view.exams.some(exam => exam.kind === kind)) &&
+        <p role="alert">Cần có kỳ thi mang tên bắt đầu bằng “Thi thử” và “Thi cuối khóa” để chốt điểm.</p>}
       <PaginatedTable key={classId} label="Kết quả học viên" rows={view.students} rowKey={item => item.enrollmentId}
         empty="Lớp chưa có học viên." columns={[
           { label: 'Học viên', render: item => item.fullName },

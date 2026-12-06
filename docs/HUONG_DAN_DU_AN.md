@@ -180,7 +180,7 @@ Các entity chính: `User`, `Account`, `Role`, `Student`, `Employee`, `Course`, 
 
 Khi thêm trường dữ liệu: (1) tạo migration mới; (2) cập nhật entity; (3) cập nhật repository hoặc query `JdbcTemplate`; (4) cập nhật DTO/controller/service; (5) cập nhật giao diện nếu cần nhập/hiển thị; (6) chạy migration trên database demo và bật backend với `ddl-auto=validate` để bắt lỗi lệch schema.
 
-Không dùng `spring.jpa.hibernate.ddl-auto=update` để quản lý database thật. `application.properties` mặc định hiện là `update`, nhưng `start-demo.ps1` đặt `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`. Ưu tiên migration rõ ràng.
+Không dùng `spring.jpa.hibernate.ddl-auto=update` để quản lý database thật. `application.properties` mặc định là `validate`, nhưng `start-demo.ps1` đặt `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`. Ưu tiên migration rõ ràng.
 
 ## 7. SQL và database
 
@@ -300,7 +300,7 @@ Từ thư mục gốc, với JDK 21 trở lên:
 .\mvnw.cmd "-Dtest=SecurityConfigTest,CertificatePdfTest,CouponServiceTest,CreateUserServiceTest,PaymentServiceTest,SePayClientTest" test
 ```
 
-Các test này kiểm tra Security/CSRF, PDF/QR, coupon, tạo user, thanh toán và SePay client. `EnglishCenterApplicationTests` khởi động Spring với MySQL theo `application.properties`; chỉ chạy khi đã cấu hình DB demo đã migrate, vì Hibernate có thể thay đổi schema nếu vẫn dùng `ddl-auto=update`.
+Các test này kiểm tra Security/CSRF, PDF/QR, coupon, tạo user, thanh toán và SePay client. `EnglishCenterApplicationTests` khởi động Spring với MySQL theo `application.properties`; chỉ chạy khi đã cấu hình DB demo đã migrate.
 
 Các `database/demo-*.mjs` gọi server/DB và có thể tạo dữ liệu. Đọc đúng mục trong `database/DEMO.md` trước khi chạy.
 

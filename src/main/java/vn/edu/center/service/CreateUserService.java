@@ -63,6 +63,10 @@ public class CreateUserService {
             requireExistingRole(role.name());
         }
 
+        String qualifications = roles.contains(EmployeeRole.TEACHER) ? blankToNull(request.qualifications()) : null;
+        if (roles.contains(EmployeeRole.TEACHER) && qualifications == null) {
+            throw new IllegalArgumentException("Nhập bằng cấp hoặc chứng chỉ của giảng viên.");
+        }
         Account account = createUserAndAccount(request.account());
         Employee employee = new Employee();
         employee.setId(UUID.randomUUID().toString());
@@ -72,6 +76,7 @@ public class CreateUserService {
         employee.setEmployeeCode(nextCode(prefix));
         employee.setPosition(request.position());
         employee.setSpecialization(request.specialization());
+        employee.setQualifications(qualifications);
         employee.setHireDate(LocalDate.now());
         employee.setStatus("ACTIVE");
         database.persist(employee);
@@ -184,7 +189,8 @@ public class CreateUserService {
             @NotNull @Valid AccountRequest account,
             @Size(max = 30) String employeeCode,
             @Size(max = 100) String position,
-            @Size(max = 255) String specialization) {}
+            @Size(max = 255) String specialization,
+            @Size(max = 255) String qualifications) {}
 
     public record CreatedUser(String userId, String accountId, String profileId) {}
 }

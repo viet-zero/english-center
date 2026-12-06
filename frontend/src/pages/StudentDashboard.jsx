@@ -116,9 +116,8 @@ export default function StudentDashboard({ user, onNavigate }) {
       </section>
       <div className="dashboard-stats">
         {[
-          ['▤', 'Khóa học đã mua', stats?.courses, 'orders'],
-          ['✓', 'Đã thanh toán', stats && money(stats.paid), 'paid'],
-          ['◷', 'Chờ thanh toán', stats && money(stats.pending), 'pending'],
+          ['▤', 'Khóa học đã đăng ký', stats?.courses, 'orders'],
+          ['✓', 'Tổng học phí đã đóng', stats && money(stats.paid), 'paid'],
         ].map(([icon, label, value, target]) => <button className="dashboard-stat" key={target} onClick={() => onNavigate(target)}>
           <span className="dashboard-stat-icon" aria-hidden="true">{icon}</span>
           <strong>{value ?? '—'}</strong><span>{label}</span>

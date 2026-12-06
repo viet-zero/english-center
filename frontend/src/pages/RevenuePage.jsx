@@ -86,27 +86,38 @@ function RevenueStats({ summary }) {
 }
 
 export default function RevenuePage({ onError }) {
-  const [range, setRange] = useState(() => dateRange('today'));
-  const [preset, setPreset] = useState('today');
+  const [range, setRange] = useState(() => dateRange('month'));
+  const [appliedRange, setAppliedRange] = useState(range);
+  const [preset, setPreset] = useState('month');
   const [report, setReport] = useState(null);
   const [query, setQuery] = useState('');
   const [table, setTable] = useState({ items: [], page: 1, total: 0 });
   const [page, setPage] = useState(1);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [tableBusy, setTableBusy] = useState(false);
   const [detail, setDetail] = useState(null);
   const [invoice, setInvoice] = useState(null);
   const [invoiceError, setInvoiceError] = useState(false);
 
-  async function load(next) {
-    if (next.from > next.to) { onError(new Error('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')); return; }
+  function load(next) {
+    if (next.from > next.to) {
+      onError(new Error('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.'));
+      return;
+    }
+    setAppliedRange({ ...next });
+  }
+
+  useEffect(() => {
+    let active = true;
     setBusy(true);
     onError(null);
-    try { setReport(await api.revenue(next.from, next.to)); setPage(1); }
-    catch (error) { onError(error); }
-    finally { setBusy(false); }
-  }
+    api.revenue(appliedRange.from, appliedRange.to)
+      .then(value => { if (active) { setReport(value); setPage(1); } })
+      .catch(error => { if (active) onError(error); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [appliedRange, onError]);
 
   useEffect(() => {
     if (!report) return;
@@ -178,15 +189,14 @@ export default function RevenuePage({ onError }) {
       </div>
     </form>
     {busy && <p role="status">Đang tải báo cáo…</p>}
-    {!report && !busy && <p>Chọn kỳ rồi bấm Xem báo cáo.</p>}
     {report && <>
-      <p>Kỳ báo cáo <strong>{dateText(report.from)} – {dateText(report.to)}</strong></p>
-      <div className="revenue-workspace"><div className="revenue-overview">
+      <p className="revenue-period">Kỳ báo cáo <strong>{dateText(report.from)} – {dateText(report.to)}</strong></p>
       <RevenueStats summary={report.summary} />
       {Number(report.summary.pendingReview) > 0 && <p>Đang đối soát trong kỳ: <strong>{money(report.summary.pendingReview)}</strong>.</p>}
+      <div className="revenue-workspace">
       <section className="revenue-chart">
         <h2>Biến động dòng tiền theo ngày</h2>
-        {report.days.length ? <ResponsiveContainer width="100%" height={190}>
+        {report.days.length ? <div className="revenue-chart-plot"><ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={report.days} accessibilityLayer>
             <CartesianGrid stroke="var(--line)" vertical={false} />
             <XAxis dataKey="day" tickFormatter={value => dateText(String(value)).slice(0, 5)} />
@@ -197,9 +207,9 @@ export default function RevenuePage({ onError }) {
             <Bar dataKey="refunded" name="Tiền hoàn" fill="#f97316" />
             <Line type="monotone" dataKey="netReceived" name="Thu ròng" stroke="#dc2626" strokeWidth={2.5} />
           </ComposedChart>
-        </ResponsiveContainer> : <p>Không có giao dịch trong kỳ đã chọn.</p>}
+        </ResponsiveContainer></div> : <p>Không có giao dịch trong kỳ đã chọn.</p>}
       </section>
-      </div><div className="revenue-transactions">
+      <section className="revenue-transactions">
       <h2>Giao dịch chi tiết</h2>
       {tableBusy ? <p role="status">Đang tải giao dịch…</p> : <>
         <p>{table.total} giao dịch{query.trim() ? ' phù hợp' : ''}</p>
@@ -221,7 +231,7 @@ export default function RevenuePage({ onError }) {
           <button className="secondary" disabled={table.page * 20 >= table.total} onClick={() => setPage(table.page + 1)}>Trang sau</button>
         </div>}
       </>}
-      </div></div>
+      </section></div>
     </>}
     {detail && <ActionDialog title="Chi tiết giao dịch" onClose={() => setDetail(null)}>
       <dl className="totals">{transactionHeaders.map((label, i) => <div key={label}><dt>{label}</dt>
