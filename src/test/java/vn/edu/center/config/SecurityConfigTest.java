@@ -37,7 +37,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringJUnitWebConfig(classes = {SecurityConfig.class, AccountDetailsService.class,
-        AuthController.class, SecurityConfigTest.WebConfig.class})
+        AuthController.class, vn.edu.center.controller.FrontendController.class, SecurityConfigTest.WebConfig.class})
+@org.springframework.test.context.ActiveProfiles("production")
 @TestExecutionListeners(listeners={ServletTestExecutionListener.class,DependencyInjectionTestExecutionListener.class},mergeMode=MergeMode.REPLACE_DEFAULTS)
 class SecurityConfigTest {
     @Autowired private WebApplicationContext context;
@@ -58,6 +59,15 @@ class SecurityConfigTest {
         stubAccount("manager", "0900000004", "ACTIVE", "ADMIN");
         stubAccount("training", "0900000005", "ACTIVE", "TRAINING_STAFF");
         stubAccount("locked", "0900000003", "LOCKED", "STUDENT");
+    }
+
+    @Test
+    void spaRoutesForwardWithoutExposingProtectedApis() throws Exception {
+        mvc.perform(get("/dao-tao/registrations")).andExpect(status().isOk())
+                .andExpect(forwardedUrl("/index.html"));
+        mvc.perform(get("/tai-khoan/lich-su-thanh-toan/da-thanh-toan")).andExpect(status().isOk())
+                .andExpect(forwardedUrl("/index.html"));
+        mvc.perform(get("/api/training/registrations")).andExpect(status().isUnauthorized());
     }
 
     @Test

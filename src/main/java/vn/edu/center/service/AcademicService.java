@@ -287,9 +287,10 @@ public class AcademicService {
     }
 
     private void requireTeacher(String teacher, String classId, boolean lock) {
-        String query = "SELECT finalized_at FROM lop_hoc WHERE id = ? AND teacher_id = ?";
+        String query = "SELECT finalized_at,status FROM lop_hoc WHERE id = ? AND teacher_id = ?";
         var matches=sql.queryForList(lock ? query+" FOR UPDATE" : query,classId,teacher);
         if (matches.isEmpty()) throw forbidden();
+        if (lock && "CANCELLED".equals(matches.getFirst().get("status"))) throw new IllegalStateException("Class has been cancelled.");
         if (lock && matches.getFirst().get("finalized_at")!=null) {
             throw new IllegalStateException("Lớp đã chốt, không thể sửa điểm hoặc điểm danh.");
         }

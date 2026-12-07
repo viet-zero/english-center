@@ -70,7 +70,16 @@ export const api = {
     new URLSearchParams({ page, ...(studentId && { studentId }), ...(courseId && { courseId }), ...(includeAssigned && { includeAssigned }) }), { signal }),
   assignmentClasses: registration => request('/training/registrations/' + id(registration) + '/classes'),
   placementShiftSummary: courseId => request('/training/registrations/shift-summary?courseId=' + id(courseId)),
+  placementOverview: signal => request('/training/registrations/placement-overview', { signal }),
+  updatePlacementPreference: (registration, body) => json('/training/registrations/' + id(registration) + '/placement-preference', body, 'PUT'),
+  placementExclusions: (courseId, classId, signal) => request('/training/registrations/placement-exclusions?' +
+    new URLSearchParams({ courseId, classId }), { signal }),
+  placementRoster: (classId, signal) => request('/training/registrations/placement-roster?' + new URLSearchParams({ classId }), { signal }),
+  placementQueue: (courseId, classId, signal) => request('/training/registrations/placement-queue?' +
+    new URLSearchParams({ courseId, ...(classId && { classId }) }), { signal }),
   placementCounts: () => request('/training/registrations/counts'),
+  assignClassBatch: (targetClassId, items) => json('/training/registrations/assign-batch', { targetClassId, items }),
+  unassignClass: (registration, expectedClassId) => json('/training/registrations/' + id(registration) + '/unassign', { expectedClassId }),
   assignClass: (registration, expectedClassId, targetClassId) => json(
     '/training/registrations/' + id(registration) + '/assign', { expectedClassId, targetClassId }),
   coupons: () => request('/admin/discounts'),
@@ -127,7 +136,7 @@ export const api = {
   timetable: (scope, start) => request((scope === 'training' ? '/training' : '/academics/' + scope)
     + '/timetable?start=' + id(start)),
   quickCreateStudent: data => json('/v1/students/quick-create', data),
-  registrationClasses: (courseId, signal) => request('/training/registrations/open-classes?' + new URLSearchParams({ courseId }), { signal }),
+  registrationClasses: (courseId, signal, includeFull = false) => request('/training/registrations/open-classes?' + new URLSearchParams({ courseId, includeFull }), { signal }),
   createStudent: data => json('/users/students', data),
   createEmployee: data => json('/users/employees', data),
   roomCatalog: signal => request('/training/room-scheduling/room-catalog', { signal }),

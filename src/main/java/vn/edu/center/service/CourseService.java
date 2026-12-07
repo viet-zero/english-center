@@ -224,6 +224,14 @@ public class CourseService {
         String courseId = findModule(initial.getModuleId()).getCourseId();
         requireActive(courses.findLockedById(courseId).orElseThrow(() -> notFound("Course")));
         Classroom classroom = classes.findLockedById(classId).orElseThrow(() -> notFound("Class"));
+        if (request.status()==ClassStatus.CANCELLED) {
+            if ("CANCELLED".equals(classroom.getStatus())) return classroom;
+            if (classroom.getFinalizedAt()!=null) throw new IllegalStateException("Lớp đã chốt kết quả.");
+            scheduling.releaseCancelledClass(classId);
+            classroom.setStatus("CANCELLED");
+            return classes.saveAndFlush(classroom);
+        }
+        if ("CANCELLED".equals(classroom.getStatus())) throw new IllegalStateException("Lớp đã hủy.");
         if (classroom.getFinalizedAt()!=null) throw new IllegalStateException("Lớp đã chốt kết quả.");
         if ("CLOSED".equals(classroom.getStatus()) && request.status()!=ClassStatus.CLOSED && !scheduling.hasLessons(classId)) {
             throw new IllegalStateException("Phải xếp lịch học trước khi mở lại lớp.");
@@ -235,6 +243,7 @@ public class CourseService {
     }
 
     private Classroom saveClass(Classroom classroom, ClassDetails request) {
+        if (request.status()==ClassStatus.CANCELLED) throw new IllegalArgumentException("Không thể tạo lớp với trạng thái đã hủy.");
         classroom.setMaxStudents(request.maxStudents());
         classroom.setStatus(request.status().name());
         return classes.saveAndFlush(classroom);
@@ -261,7 +270,7 @@ public class CourseService {
     }
 
     public enum CatalogStatus { ACTIVE, INACTIVE }
-    public enum ClassStatus { OPEN, IN_PROGRESS, CLOSED }
+    public enum ClassStatus { OPEN, IN_PROGRESS, CLOSED, CANCELLED }
 
     public record CourseDetails(@NotBlank @Size(max = 150) String name,
             @Size(max = 5000) String description, @NotNull CatalogStatus status,

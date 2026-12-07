@@ -51,6 +51,8 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
   const [courseId, setCourseId] = useState(initialCourse ?? '');
   const [creating, setCreating] = useState(null);
   const [editor, setEditor] = useState(null);
+  const [cancelClass, setCancelClass] = useState(null);
+  const [cancelError, setCancelError] = useState('');
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
   const course = courses.find(item => item.id === courseId);
@@ -159,7 +161,7 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
         <button className="outline" type="button" onClick={() => setEditor(null)}>Đóng chỉnh sửa</button>
       </div>
     </fieldset></form></ActionDialog>}
-    {editClass && !readOnly && <ActionDialog key={editClass.id} title={'Sửa lớp ' + editClass.classCode} busy={busy} onClose={() => setEditor(null)}>
+    {editClass && !readOnly && !cancelClass && <ActionDialog key={editClass.id} title={'Sửa lớp ' + editClass.classCode} busy={busy} onClose={() => setEditor(null)}>
     <form onSubmit={submit(async fields => {
       await api.updateClass(editClass.id, { maxStudents: Number(fields.maxStudents), status: fields.status });
       setClasses(await api.managedCourseClasses(courseId));
@@ -173,10 +175,30 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
       </select></label>
       <div className="action-row">
         <button>Lưu lớp</button>
+        <button type="button" className="outline" onClick={() => { setCancelError(''); setCancelClass(editClass); }}>Hủy lớp</button>
         <button className="outline" type="button" onClick={() => setEditor(null)}>Đóng chỉnh sửa</button>
       </div>
     </fieldset></form></ActionDialog>}
 
+    {cancelClass && <ActionDialog title={'Hủy lớp ' + cancelClass.classCode} busy={busy} onClose={() => setCancelClass(null)}>
+      <p>Hủy lớp sẽ giải phóng lịch sắp tới của giảng viên và phòng. Lớp đã hủy không thể mở lại.</p>
+      {cancelError && <p className="notice" role="alert">{cancelError}</p>}
+      <div className="action-row">
+        <button type="button" disabled={busy} onClick={async () => {
+          setBusy(true);
+          setCancelError('');
+          try {
+            const saved = await api.updateClass(cancelClass.id, { maxStudents: cancelClass.maxStudents, status: 'CANCELLED' });
+            setClasses(previous => previous.map(item => item.id === saved.id ? saved : item));
+            setCancelClass(null);
+            setEditor(null);
+            setMessage('Đã hủy lớp và giải phóng lịch.');
+          } catch (error) { setCancelError(error.message); }
+          finally { setBusy(false); }
+        }}>Xác nhận hủy lớp</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => setCancelClass(null)}>Quay lại</button>
+      </div>
+    </ActionDialog>}
     <button type="button" onClick={() => setCreating('course')}>Thêm khóa học</button>
     {creating === 'course' && <ActionDialog title="Thêm khóa học" busy={busy} onClose={() => setCreating(null)}>
       <form onSubmit={submit(async fields => {

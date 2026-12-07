@@ -13,10 +13,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class StaffEnrollmentService {
     private static final String REGISTRATION = """
-            SELECT e.id,e.student_id AS studentId,e.class_id AS classId,e.status,u.full_name AS fullName,
+            SELECT e.id,e.student_id AS studentId,e.class_id AS classId,e.status,u.full_name AS fullName,s.student_code AS studentCode,
                    c.class_code AS classCode,co.id AS courseId,c.start_date AS startDate,
                    c.finalized_at AS finalizedAt,m.name AS moduleName,co.name AS courseName,e.preferred_shift AS preferredShift,
-                   e.preferred_sessions AS preferredSessions,e.preferred_days AS preferredDays,co.status AS courseStatus, h.status AS invoiceStatus, h.id AS invoiceId, h.total_paid AS paidAmount,
+                   e.preferred_sessions AS preferredSessions,e.preferred_days AS preferredDays,e.preference_note AS preferenceNote,
+                   e.registered_at AS registeredAt,s.entrance_score AS entranceScore,co.entry_score AS entryScore,co.status AS courseStatus, h.status AS invoiceStatus, h.id AS invoiceId, h.total_paid AS paidAmount,
                    (c.start_date>CURRENT_DATE) AS beforeStart
             FROM dang_ky_hoc_phan e JOIN hoc_vien s ON s.id=e.student_id
             JOIN nguoi_dung u ON u.id=s.user_id LEFT JOIN lop_hoc c ON c.id=e.class_id
@@ -57,6 +58,46 @@ public class StaffEnrollmentService {
                 SET e.preferred_days=? WHERE d.invoice_id=? AND e.status='PENDING_PAYMENT'
                 """, value, invoiceId);
     }
+    public void saveEntranceScore(String studentId, java.math.BigDecimal score) {
+        sql.update("UPDATE hoc_vien SET entrance_score=? WHERE id=?",score,studentId);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void updatePlacementPreference(String id,String shift,java.util.Set<Integer> days) {
+        var row=registration(id);
+        sql.queryForMap("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",row.get("studentId"));
+        sql.queryForMap("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",row.get("courseId"));
+        sql.queryForMap("SELECT id FROM dang_ky_hoc_phan WHERE id=? FOR UPDATE",id);
+        var current=registration(id);
+        if (!waiting(current) || !"PAID".equals(current.get("invoiceStatus"))) {
+            throw new IllegalStateException("Đăng ký không còn chờ xếp lớp.");
+        }
+        var sorted=days.stream().sorted().map(String::valueOf).toList();
+        sql.update("UPDATE dang_ky_hoc_phan SET preferred_shift=?,preferred_days=?,preferred_sessions=? WHERE id=?",
+                shift,String.join(",",sorted),sorted.isEmpty() ? null : sorted.size(),id);
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> placementOverview() {
+        var waiting=sql.queryForList("""
+                SELECT k.id AS courseId,e.preferred_shift AS shift,COUNT(DISTINCT e.id) AS total
+                FROM dang_ky_hoc_phan e
+                LEFT JOIN lop_hoc c ON c.id=e.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
+                JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,m.course_id)
+                JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id JOIN hoa_don h ON h.id=d.invoice_id
+                WHERE k.status='ACTIVE' AND e.status='PAID_PENDING_ASSIGNMENT' AND h.status='PAID'
+                GROUP BY k.id,e.preferred_shift
+                """);
+        return Map.of("waiting",waiting,"classes",openClasses(null,true));
+    }
+
+    public void savePreferenceNote(String invoiceId, String note) {
+        sql.update("""
+                UPDATE dang_ky_hoc_phan e JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id
+                SET e.preference_note=? WHERE d.invoice_id=? AND e.status='PENDING_PAYMENT'
+                """,note.strip(),invoiceId);
+    }
+
     public List<Map<String, Object>> students(String term) {
         String q = term.strip();
         if (q.length()>100) return List.of();
@@ -102,6 +143,10 @@ public class StaffEnrollmentService {
                 WHERE e.status='PAID_PENDING_ASSIGNMENT' GROUP BY COALESCE(e.course_id,m.course_id)
                 """);
     }
+
+    private static final String ACTIVE_STUDENT = """
+            s.status='ACTIVE' AND EXISTS(SELECT 1 FROM tai_khoan a WHERE a.user_id=s.user_id AND a.status='ACTIVE')
+            """;
 
     private static final String LESSON_SHIFT = "CASE WHEN l.start_time<'"
             + RoomSchedulingService.Shift.AFTERNOON.from + "' THEN 'MORNING' WHEN l.start_time<'"
@@ -161,9 +206,106 @@ public class StaffEnrollmentService {
                 """ + tail,courseId,includeAssigned,studentId,studentId,offset);
     }
 
-    public List<Map<String,Object>> openClasses(String courseId) {
+    private static final String MATCH_PREFERRED_DAYS = """
+            NOT EXISTS (SELECT 1 FROM lich_hoc lesson WHERE lesson.class_id=? AND lesson.status<>'CANCELLED'
+                AND e.preferred_days IS NOT NULL AND e.preferred_days<>''
+                AND FIND_IN_SET(WEEKDAY(lesson.lesson_date)+2,e.preferred_days)=0)
+            """;
+
+    public List<Map<String,Object>> placementQueue(String courseId, String classId) {
+        String waiting = """
+                WHERE co.id=? AND co.status='ACTIVE' AND h.status='PAID'
+                  AND e.status='PAID_PENDING_ASSIGNMENT'
+                """;
+        String order = " ORDER BY e.registered_at,e.id";
+        if (classId == null) return sql.queryForList(REGISTRATION + waiting + order,courseId);
+        boolean available = openClasses(courseId,false).stream().anyMatch(row -> classId.equals(row.get("id"))
+                && row.get("weekdays") != null);
+        if (!available) return List.of();
+        return sql.queryForList(REGISTRATION + waiting + " AND " + ACTIVE_STUDENT + """
+                  AND (co.entry_score IS NULL OR s.entrance_score>=co.entry_score)
+                  AND (e.preferred_shift IS NULL OR EXISTS(SELECT 1 FROM lich_hoc l
+                    WHERE l.class_id=? AND l.status<>'CANCELLED' AND (%s)=e.preferred_shift))
+                  AND %s
+                  AND NOT EXISTS(SELECT 1 FROM dang_ky_hoc_phan existing
+                    WHERE existing.student_id=e.student_id AND existing.class_id=? AND existing.id<>e.id)
+                  AND NOT EXISTS(SELECT 1 FROM diem_danh WHERE enrollment_id=e.id)
+                  AND NOT EXISTS(SELECT 1 FROM diem_thi WHERE enrollment_id=e.id)
+                  AND NOT EXISTS(SELECT 1 FROM yeu_cau_hoc_vien WHERE enrollment_id=e.id AND status='PENDING')
+                  AND NOT EXISTS(SELECT 1 FROM lich_hoc target JOIN lich_hoc old
+                    ON old.lesson_date=target.lesson_date AND old.start_time<target.end_time AND old.end_time>target.start_time
+                    JOIN dang_ky_hoc_phan other ON other.class_id=old.class_id
+                    WHERE target.class_id=? AND other.student_id=e.student_id AND other.id<>e.id
+                      AND target.status<>'CANCELLED' AND old.status<>'CANCELLED'
+                      AND other.status IN ('CONFIRMED','COMPLETED'))
+                """.formatted(LESSON_SHIFT,MATCH_PREFERRED_DAYS) + order,
+                courseId,classId,classId,classId,classId);
+    }
+
+    public List<Map<String,Object>> placementExclusions(String courseId,String classId) {
+        var classroom = openClasses(courseId,true).stream().filter(row -> classId.equals(row.get("id"))).findFirst();
+        if (classroom.isEmpty()) return List.of();
+        var target = classroom.get();
+        Object open = target.get("canAccept");
+        boolean accepting = Boolean.TRUE.equals(open) || open instanceof Number n && n.intValue()!=0;
+        if (!accepting || ((Number)target.get("occupied")).intValue() >= ((Number)target.get("capacity")).intValue()) {
+            var rows = placementQueue(courseId,null);
+            rows.forEach(row -> row.put("reason",accepting ? "Lớp đã đầy." : java.util.Objects.toString(target.get("intakeReason"), "Lớp không nhận thêm học viên.")));
+            return rows;
+        }
+        var rows = sql.queryForList(REGISTRATION.replace("SELECT e.id","SELECT mismatch.reason,e.id") + """
+                JOIN LATERAL (SELECT CASE
+                  WHEN NOT (%s) THEN 'Tài khoản hoặc hồ sơ học viên không hoạt động.'
+                  WHEN co.entry_score IS NOT NULL AND (s.entrance_score IS NULL OR s.entrance_score<co.entry_score)
+                    THEN 'Chưa đạt điểm đầu vào của khóa.'
+                  WHEN NOT EXISTS(SELECT 1 FROM lich_hoc l WHERE l.class_id=? AND l.status<>'CANCELLED')
+                    THEN 'Lớp chưa có lịch học.'
+                  WHEN e.preferred_shift IS NOT NULL AND NOT EXISTS(SELECT 1 FROM lich_hoc l
+                    WHERE l.class_id=? AND l.status<>'CANCELLED' AND (%s)=e.preferred_shift)
+                    THEN 'Ca học của lớp không phù hợp.'
+                  WHEN NOT (%s) THEN 'Có ngày học ngoài các ngày học viên đã chọn.'
+                  WHEN EXISTS(SELECT 1 FROM dang_ky_hoc_phan existing
+                    WHERE existing.student_id=e.student_id AND existing.class_id=? AND existing.id<>e.id)
+                    THEN 'Học viên đã có hồ sơ ở lớp này.'
+                  WHEN EXISTS(SELECT 1 FROM diem_danh WHERE enrollment_id=e.id)
+                    OR EXISTS(SELECT 1 FROM diem_thi WHERE enrollment_id=e.id)
+                    THEN 'Đăng ký đã có điểm hoặc điểm danh.'
+                  WHEN EXISTS(SELECT 1 FROM yeu_cau_hoc_vien WHERE enrollment_id=e.id AND status='PENDING')
+                    THEN 'Đăng ký có yêu cầu đang chờ xử lý.'
+                  WHEN EXISTS(SELECT 1 FROM lich_hoc target JOIN lich_hoc old
+                    ON old.lesson_date=target.lesson_date AND old.start_time<target.end_time AND old.end_time>target.start_time
+                    JOIN dang_ky_hoc_phan other ON other.class_id=old.class_id
+                    WHERE target.class_id=? AND other.student_id=e.student_id AND other.id<>e.id
+                      AND target.status<>'CANCELLED' AND old.status<>'CANCELLED'
+                      AND other.status IN ('CONFIRMED','COMPLETED'))
+                    THEN 'Trùng lịch học ở lớp khác.'
+                  ELSE NULL END AS reason) mismatch ON TRUE
+                WHERE co.id=? AND co.status='ACTIVE' AND h.status='PAID'
+                  AND e.status='PAID_PENDING_ASSIGNMENT' AND mismatch.reason IS NOT NULL
+                ORDER BY e.registered_at,e.id
+                """.formatted(ACTIVE_STUDENT,LESSON_SHIFT,MATCH_PREFERRED_DAYS),classId,classId,classId,classId,classId,courseId);
+        return rows;
+    }
+
+    public List<Map<String,Object>> placementRoster(String classId) {
+        return sql.queryForList(REGISTRATION + """
+                WHERE e.class_id=? AND e.status IN ('CONFIRMED','COMPLETED') AND h.status='PAID'
+                ORDER BY u.full_name,e.id
+                """,classId);
+    }
+
+    public List<Map<String,Object>> openClasses(String courseId,boolean includeFull) {
         return sql.queryForList("""
-                SELECT c.id,c.class_code AS classCode,c.max_students AS capacity,
+                SELECT c.id,c.class_code AS classCode,c.max_students AS capacity,c.start_date AS startDate,
+                    c.status, k.id AS courseId,k.name AS courseName,k.entry_score AS entryScore,u.full_name AS teacherName,
+                    (c.status='OPEN' AND c.start_date>CURRENT_DATE) AS canAccept,
+                    CASE WHEN c.status='CLOSED' THEN 'Đã đóng đăng ký'
+                         WHEN c.status='IN_PROGRESS' THEN 'Lớp đang học'
+                         WHEN c.start_date<=CURRENT_DATE THEN 'Đã đến ngày khai giảng'
+                    END AS intakeReason,
+                    (SELECT GROUP_CONCAT(DISTINCT p.name ORDER BY p.name SEPARATOR ', ')
+                        FROM lich_hoc l JOIN phong_hoc p ON p.id=l.room_id
+                        WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS rooms,
                     (SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE class_id=c.id
                         AND status IN ('CONFIRMED','COMPLETED')) AS occupied,
                     (SELECT GROUP_CONCAT(DISTINCT WEEKDAY(l.lesson_date)+2 ORDER BY WEEKDAY(l.lesson_date)+2)
@@ -174,10 +316,13 @@ public class StaffEnrollmentService {
                         ORDER BY l.start_time,l.end_time SEPARATOR ', ')
                         FROM lich_hoc l WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS lessonTimes
                 FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
-                WHERE m.course_id=? AND k.status='ACTIVE' AND m.status='ACTIVE'
-                  AND c.status='OPEN' AND c.finalized_at IS NULL AND c.start_date>CURRENT_DATE
-                HAVING occupied<capacity ORDER BY c.start_date,c.class_code
-                """.formatted(LESSON_SHIFT),courseId);
+                JOIN nhan_vien n ON n.id=c.teacher_id JOIN nguoi_dung u ON u.id=n.user_id
+                WHERE (? IS NULL OR m.course_id=?) AND k.status='ACTIVE' AND m.status='ACTIVE'
+                  AND c.finalized_at IS NULL AND c.end_date>=CURRENT_DATE
+                  AND ((? AND c.status IN ('OPEN','IN_PROGRESS','CLOSED')) OR
+                       (c.status='OPEN' AND c.start_date>CURRENT_DATE))
+                HAVING (? OR occupied<capacity) ORDER BY c.start_date,c.class_code
+                """.formatted(LESSON_SHIFT),courseId,courseId,includeFull,includeFull);
     }
 
     boolean tryCounterPlacement(String invoiceId) {
@@ -217,11 +362,59 @@ public class StaffEnrollmentService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void assign(String id, String expected, String target) {
-        assign(id, expected, target, null);
+    public void place(String id, String expected, String target, String employee) {
+        assignAndAudit(id,expected,target,employee);
     }
 
-    void assign(String id, String expected, String target, String approvedRequest) {
+    public record Placement(@jakarta.validation.constraints.NotBlank String enrollmentId, String expectedClassId) {}
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void placeBatch(String target, List<Placement> placements, String employee) {
+        if (placements.stream().map(Placement::enrollmentId).distinct().count()!=placements.size()) {
+            throw new IllegalArgumentException("Danh sách có đăng ký trùng.");
+        }
+        var students = placements.stream().map(item -> registration(item.enrollmentId()).get("studentId").toString())
+                .distinct().sorted().toList();
+        for (String student : students) sql.queryForMap("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",student);
+        for (Placement item : placements) assignAndAudit(item.enrollmentId(),item.expectedClassId(),target,employee);
+    }
+
+    private void assignAndAudit(String id,String expected,String target,String employee) {
+        String action = assign(id,expected,target,null);
+        if (action != null) audit(id,expected,target,employee,action);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void unassign(String id,String expected,String employee) {
+        var initial = registration(id);
+        sql.queryForMap("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",initial.get("studentId"));
+        sql.queryForMap("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",initial.get("courseId"));
+        var locked = sql.queryForMap("SELECT class_id,status FROM dang_ky_hoc_phan WHERE id=? FOR UPDATE",id);
+        if (!expected.equals(locked.get("class_id")) || !"CONFIRMED".equals(locked.get("status"))) {
+            throw new IllegalStateException("Đăng ký đã thay đổi. Hãy tải lại danh sách.");
+        }
+        sql.queryForMap("SELECT id FROM lop_hoc WHERE id=? FOR UPDATE",expected);
+        var row = registration(id);
+        requireAssignable(row);
+        sql.queryForMap("SELECT id FROM hoa_don WHERE id=? FOR UPDATE",row.get("invoiceId"));
+        requireNoActivity(id,null);
+        sql.update("UPDATE dang_ky_hoc_phan SET class_id=NULL,status='PAID_PENDING_ASSIGNMENT' WHERE id=?",id);
+        sql.update("""
+                UPDATE don_thanh_toan SET class_id=NULL,status='PAID_PENDING_ASSIGNMENT'
+                WHERE invoice_id=? AND status='ENROLLED'
+                """,row.get("invoiceId"));
+        audit(id,expected,null,employee,"UNASSIGN");
+        notifications.notifyStudent(row.get("studentId").toString(),"Đăng ký đã được đưa về danh sách chờ xếp lớp.");
+    }
+
+    private void audit(String id,String origin,String target,String employee,String action) {
+        sql.update("""
+                INSERT INTO lich_su_xep_lop(enrollment_id,from_class_id,to_class_id,employee_id,action)
+                VALUES (?,?,?,?,?)
+                """,id,origin,target,employee,action);
+    }
+
+    String assign(String id, String expected, String target, String approvedRequest) {
         if (target == null || target.isBlank()) {
             throw new IllegalArgumentException("Hãy chọn lớp nhận.");
         }
@@ -230,7 +423,7 @@ public class StaffEnrollmentService {
         sql.queryForMap("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",studentId);
         sql.queryForMap("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",initial.get("courseId"));
         var locked = sql.queryForMap("SELECT class_id,status FROM dang_ky_hoc_phan WHERE id=? FOR UPDATE",id);
-        if (target.equals(locked.get("class_id")) && "CONFIRMED".equals(locked.get("status"))) return;
+        if (target.equals(locked.get("class_id")) && "CONFIRMED".equals(locked.get("status"))) return null;
         if (!Objects.equals(expected,locked.get("class_id"))) {
             throw new IllegalStateException("Đăng ký đã đổi lớp. Hãy tải lại danh sách.");
         }
@@ -242,6 +435,12 @@ public class StaffEnrollmentService {
 
         var current = registration(id);
         requireAssignable(current);
+        if (waiting(current) && !Boolean.TRUE.equals(sql.queryForObject("""
+                SELECT %s AND (co.entry_score IS NULL OR s.entrance_score>=co.entry_score)
+                FROM hoc_vien s JOIN khoa_hoc co ON co.id=? WHERE s.id=?
+                """.formatted(ACTIVE_STUDENT),Boolean.class,current.get("courseId"),studentId))) {
+            throw new IllegalStateException("Học viên không còn hoạt động hoặc chưa đạt điểm đầu vào của khóa.");
+        }
         sql.queryForMap("SELECT id FROM hoa_don WHERE id=? FOR UPDATE",current.get("invoiceId"));
         var destinations = sql.queryForList("""
                 SELECT c.class_code,c.max_students FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
@@ -249,6 +448,11 @@ public class StaffEnrollmentService {
                 AND c.status='OPEN' AND c.finalized_at IS NULL AND c.start_date>CURRENT_DATE
                 """,target,current.get("courseId"));
         if (destinations.isEmpty()) throw new IllegalStateException("Lớp nhận phải còn mở và thuộc cùng khóa học.");
+        if (waiting(current) && sql.queryForObject("""
+                SELECT COUNT(*) FROM lich_hoc WHERE class_id=? AND status<>'CANCELLED'
+                """,Long.class,target)==0) {
+            throw new IllegalStateException("Lớp nhận chưa có lịch học.");
+        }
         var destination = destinations.getFirst();
         long occupied = sql.queryForObject("""
                 SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE class_id=? AND status IN ('CONFIRMED','COMPLETED')
@@ -263,15 +467,13 @@ public class StaffEnrollmentService {
                 """.formatted(LESSON_SHIFT),Long.class,target,current.get("preferredShift"))==0) {
             throw new IllegalStateException("Lớp nhận chưa có lịch trong ca học học viên đã chọn.");
         }
+        if (waiting(current) && !Boolean.TRUE.equals(sql.queryForObject(
+                "SELECT " + MATCH_PREFERRED_DAYS + " FROM dang_ky_hoc_phan e WHERE e.id=?",Boolean.class,target,id))) {
+            throw new IllegalStateException("Lịch của lớp có ngày học ngoài các ngày học viên đã chọn.");
+        }
         if (sql.queryForObject("SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE student_id=? AND class_id=? AND id<>?",
                 Long.class,studentId,target,id)>0) throw new IllegalStateException("Học viên đã có hồ sơ ở lớp nhận.");
-        if (sql.queryForObject("""
-                SELECT (SELECT COUNT(*) FROM diem_danh WHERE enrollment_id=?)
-                     + (SELECT COUNT(*) FROM diem_thi WHERE enrollment_id=?)
-                     + (SELECT COUNT(*) FROM yeu_cau_hoc_vien WHERE enrollment_id=? AND status='PENDING' AND (? IS NULL OR id<>?))
-                """,Long.class,id,id,id,approvedRequest,approvedRequest)>0) {
-            throw new IllegalStateException("Đăng ký đã có điểm, điểm danh hoặc yêu cầu đang chờ xử lý.");
-        }
+        requireNoActivity(id,approvedRequest);
         if (sql.queryForObject("""
                 SELECT COUNT(*) FROM lich_hoc target
                 JOIN lich_hoc old ON old.lesson_date=target.lesson_date
@@ -289,6 +491,17 @@ public class StaffEnrollmentService {
                 """,
                 target,current.get("invoiceId"));
         notifications.notifyStudent(studentId.toString(),"Bạn đã được xếp vào lớp " + destination.get("class_code") + ".");
+        return waiting(current) ? "ASSIGN" : "TRANSFER";
+    }
+
+    private void requireNoActivity(String id,String approvedRequest) {
+        if (sql.queryForObject("""
+                SELECT (SELECT COUNT(*) FROM diem_danh WHERE enrollment_id=?)
+                     + (SELECT COUNT(*) FROM diem_thi WHERE enrollment_id=?)
+                     + (SELECT COUNT(*) FROM yeu_cau_hoc_vien WHERE enrollment_id=? AND status='PENDING' AND (? IS NULL OR id<>?))
+                """,Long.class,id,id,id,approvedRequest,approvedRequest)>0) {
+            throw new IllegalStateException("Đăng ký đã có điểm, điểm danh hoặc yêu cầu đang chờ xử lý.");
+        }
     }
 
     private Map<String, Object> registration(String id) {

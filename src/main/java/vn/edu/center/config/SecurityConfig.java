@@ -25,6 +25,9 @@ public class SecurityConfig {
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico",
                         "/api/auth/csrf", "/api/certificates/verify/*").permitAll()
+                .requestMatchers(HttpMethod.GET, "/assets/**", "/courses/**", "/course-cover.jpg",
+                        "/red-english-logo.png").permitAll()
+                .requestMatchers(HttpMethod.GET, vn.edu.center.controller.FrontendController.ROUTES).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/password/forgot", "/api/auth/password/reset").permitAll()
                 .requestMatchers("/api/admin/work-schedule", "/api/admin/work-schedule/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()

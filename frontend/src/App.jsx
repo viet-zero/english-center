@@ -36,16 +36,17 @@ const menus = {
     ['history', 'Lịch sử thanh toán'], ['paid', 'Đã thanh toán'],
     ['notifications', 'Thông báo'], ['tuition', 'Học phí'], ['requests', 'Hủy / Bảo lưu'], ['study', 'Lớp của tôi'], ['results', 'Kết quả và chứng chỉ']]],
   TEACHER: ['Giảng viên', [['week', 'Thời khóa biểu'], ['teach', 'Lớp giảng dạy'], ['results', 'Điểm tổng kết']]],
-  TRAINING_STAFF: ['Đào tạo', [['my-work', 'Lịch làm việc của tôi'], ['week', 'Lịch giảng dạy'], ['catalog', 'Danh mục đào tạo'], ['rooms', 'Xếp phòng'], ['exams', 'Lịch thi'], ['registrations', 'Đăng ký và xếp lớp'], ['requests', 'Duyệt yêu cầu học viên'], ['results', 'Chốt kết quả cuối khóa'], ['create-student', 'Tạo tài khoản học viên']]],
+  TRAINING_STAFF: ['Đào tạo', [['my-work', 'Lịch làm việc của tôi'], ['week', 'Lịch giảng dạy'], ['catalog', 'Danh mục đào tạo'], ['rooms', 'Xếp phòng'], ['exams', 'Lịch thi'], ['registrations', 'Đăng ký khóa học'], ['placement', 'Xếp lớp theo ca'], ['requests', 'Duyệt yêu cầu học viên'], ['results', 'Chốt kết quả cuối khóa'], ['create-student', 'Tạo tài khoản học viên']]],
   ACCOUNTANT: ['Kế toán', [['payment', 'Ghi nhận học phí'], ['requests', 'Hoàn tiền yêu cầu hủy'], ['revenue', 'Báo cáo doanh thu và tài chính'], ['invoice-lookup', 'Tra cứu hóa đơn'], ['online', 'Giao dịch và đối soát online'], ['profile', 'Hồ sơ']]],
   ADMIN: ['Quản trị viên', [['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['admin-catalog', 'Tra cứu khóa học và lớp'], ['revenue', 'Báo cáo tài chính'], ['coupons', 'Mã giảm giá']]],
 };
 const scopes = { STUDENT: 'student', TEACHER: 'teacher', TRAINING_STAFF: 'training' };
 const groups = {
   STUDENT: [['', ['overview', 'orders', 'courses', 'week', 'results', 'history']]],
-  TRAINING_STAFF: [['Lịch và lớp', ['my-work', 'week', 'catalog', 'rooms', 'exams']], ['Học viên', ['registrations', 'requests', 'results', 'create-student']]],
+  TRAINING_STAFF: [['Lịch và lớp', ['my-work', 'week', 'catalog', 'rooms', 'exams']], ['Học viên', ['registrations', 'placement', 'requests', 'results', 'create-student']]],
   ACCOUNTANT: [['Thu và hoàn tiền', ['payment', 'requests']], ['Quản lý quỹ và báo cáo', ['revenue']], ['Tra cứu và chứng từ', ['invoice-lookup', 'online']]],
 };
+const ClassPlacementPage = React.lazy(() => import('./pages/ClassPlacementPage.jsx'));
 const routePrefixes = { STUDENT: 'tai-khoan', TEACHER: 'giang-vien', TRAINING_STAFF: 'dao-tao',
   ACCOUNTANT: 'ke-toan', ADMIN: 'quan-tri' };
 const studentPaths = { overview: 'tong-quan', orders: 'khoa-hoc', courses: 'dang-ky-khoa-hoc',
@@ -316,8 +317,12 @@ export default function App() {
         {page === 'coupons' && <CouponsPage onError={onError} />}
         {page === 'revenue' && <React.Suspense fallback={<p role="status">Đang tải báo cáo…</p>}><RevenuePage onError={onError} /></React.Suspense>}
         {page === 'results' && <CompletionPage key={role} scope={role === 'STUDENT' ? 'student' : role === 'TEACHER' ? 'teacher' : 'training'} onError={onError} />}
+        {page === 'placement' && <React.Suspense fallback={<p role="status">Đang tải trang xếp lớp…</p>}>
+          <ClassPlacementPage onError={onError} />
+        </React.Suspense>}
         {page === 'registrations' && <TrainingRegistrationsPage key={context?.id?.id ?? context?.id?.courseId ?? 'all'} initialCourse={context?.key === 'registrations' ? context.id?.courseId : null}
-          student={context?.key === 'registrations' && context.id?.id ? context.id : null} onError={onError} />}
+          student={context?.key === 'registrations' && context.id?.id ? context.id : null}
+          onPlacementPage={() => navigate('placement')} onError={onError} />}
         {page === 'requests' && <StudentRequestsPage key={role + (context?.id?.id ?? '')}
           scope={role === 'STUDENT' ? 'student' : role === 'ACCOUNTANT' ? 'accountant' : 'training'} onError={onError}
           student={role === 'ACCOUNTANT' && context?.key === 'requests' ? context.id : null}
@@ -335,7 +340,8 @@ export default function App() {
         {page === 'create-student' && <AdminPage key="student" onError={onError} />}
         {page === 'exams' && <ExamManagementPage onError={onError} />}
         {page === 'rooms' && <RoomSchedulingPage onError={onError} />}
-        {page === 'catalog' && <TrainingPage training onError={onError} />}
+        {page === 'catalog' && <TrainingPage key={context?.key === 'catalog' ? context.id : 'catalog'} training
+          initialCourse={context?.key === 'catalog' ? context.id : null} onError={onError} />}
         {user && !role && <p>Tài khoản chưa được cấp vai trò.</p>}
       </main>
     </div>

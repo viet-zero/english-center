@@ -42,6 +42,7 @@ public class ExamManagementController {
                        DATE_FORMAT(x.starts_at, '%Y-%m-%d %H:%i:%s') AS starts_at,
                        DATE_FORMAT(x.ends_at, '%Y-%m-%d %H:%i:%s') AS ends_at
                 FROM lich_thi x JOIN lop_hoc c ON c.id = x.class_id JOIN hoc_phan m ON m.id=c.module_id
+                WHERE c.status<>'CANCELLED'
                 ORDER BY x.starts_at, x.id
                 """);
     }
@@ -59,7 +60,8 @@ public class ExamManagementController {
     public void update(@PathVariable String examId, @Valid @RequestBody ExamDetails details) {
         String classId=sql.queryForList("SELECT class_id FROM lich_thi WHERE id=?",String.class,examId)
                 .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var classroom=sql.queryForMap("SELECT finalized_at FROM lop_hoc WHERE id=? FOR UPDATE",classId);
+        var classroom=sql.queryForMap("SELECT finalized_at,status FROM lop_hoc WHERE id=? FOR UPDATE",classId);
+        if ("CANCELLED".equals(classroom.get("status"))) throw new IllegalStateException("Lớp đã hủy.");
         if (classroom.get("finalized_at")!=null) throw new IllegalStateException("Lớp đã chốt kết quả.");
         var ended = sql.queryForObject("SELECT ends_at<CURRENT_TIMESTAMP FROM lich_thi WHERE id=? FOR UPDATE",
                 Boolean.class, examId);
@@ -68,6 +70,7 @@ public class ExamManagementController {
                 SELECT COUNT(*) FROM lich_thi x JOIN lich_thi y ON x.id<>y.id AND x.room=y.room
                     AND x.starts_at=y.starts_at AND x.ends_at=y.ends_at AND x.title=y.title
                 WHERE x.id=? AND x.exam_format='ONSITE' AND y.exam_format='ONSITE'
+                  AND EXISTS(SELECT 1 FROM lop_hoc c WHERE c.id=y.class_id AND c.status<>'CANCELLED')
                 """,Long.class,examId)>0) {
             throw new IllegalStateException("Kỳ thi ghép phải được quản lý như một lịch chung.");
         }
@@ -85,7 +88,8 @@ public class ExamManagementController {
             }
             if (sql.queryForObject("""
                     SELECT COUNT(*) FROM lich_thi
-                    WHERE id<>? AND starts_at<? AND ends_at>? AND
+                    WHERE id<>? AND starts_at<? AND ends_at>?
+                    AND EXISTS(SELECT 1 FROM lop_hoc c WHERE c.id=lich_thi.class_id AND c.status<>'CANCELLED') AND
                     (class_id=? OR (exam_format='ONSITE' AND ?='ONSITE' AND room=?))
                     """,Long.class,examId,details.endsAt(),details.startsAt(),classId,details.format().name(),details.room().strip())>0) {
                 throw new IllegalStateException("Trùng lịch thi của lớp hoặc phòng.");
@@ -162,7 +166,7 @@ public class ExamManagementController {
                     """,id,body.endsAt(),body.startsAt());
         }
         if (seats>capacity) throw new IllegalStateException("Phòng không đủ sức chứa cho các lớp đã chọn.");
-        rejectExamOverlap("SELECT COUNT(*) FROM lich_thi x WHERE x.room=? AND x.exam_format='ONSITE' AND x.starts_at<? AND x.ends_at>?",
+        rejectExamOverlap("SELECT COUNT(*) FROM lich_thi x WHERE x.room=? AND x.exam_format='ONSITE' AND x.starts_at<? AND x.ends_at>? AND EXISTS(SELECT 1 FROM lop_hoc c WHERE c.id=x.class_id AND c.status<>'CANCELLED')",
                 existing,room,body.endsAt(),body.startsAt());
         rejectOverlap("""
                 SELECT COUNT(*) FROM lich_hoc WHERE room_id=? AND status<>'CANCELLED'
@@ -175,6 +179,7 @@ public class ExamManagementController {
             rejectExamOverlap("""
                     SELECT COUNT(*) FROM giam_thi_ky_thi g JOIN lich_thi x ON x.id=g.exam_id
                     WHERE g.employee_id=? AND x.starts_at<? AND x.ends_at>?
+                      AND EXISTS(SELECT 1 FROM lop_hoc c WHERE c.id=x.class_id AND c.status<>'CANCELLED')
                     """,existing,employee,body.endsAt(),body.startsAt());
         }
         var ids=new java.util.ArrayList<String>();
@@ -202,6 +207,7 @@ public class ExamManagementController {
                 SELECT id,class_id FROM lich_thi
                 WHERE exam_format='ONSITE' AND title=? AND room=? AND starts_at=? AND ends_at=?
                   AND ends_at>=CURRENT_TIMESTAMP
+                  AND EXISTS(SELECT 1 FROM lop_hoc c WHERE c.id=lich_thi.class_id AND c.status<>'CANCELLED')
                 ORDER BY id FOR UPDATE
                 """,edit.expectedTitle(),edit.expectedRoom(),edit.expectedStart(),edit.expectedEnd());
         var current=new java.util.LinkedHashMap<String,String>();

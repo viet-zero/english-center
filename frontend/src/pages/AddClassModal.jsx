@@ -10,14 +10,14 @@ const weekdays = {
   MONDAY: 'Thứ 2', TUESDAY: 'Thứ 3', WEDNESDAY: 'Thứ 4', THURSDAY: 'Thứ 5',
   FRIDAY: 'Thứ 6', SATURDAY: 'Thứ 7', SUNDAY: 'Chủ nhật',
 };
-export default function AddClassModal({ course, shift, firstDay, teachers, onClose, onCreated }) {
+export default function AddClassModal({ course, shift, firstDay, teachers, preferredDays = [], onClose, onCreated }) {
   const [teacherId, setTeacherId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [startTime, setStartTime] = useState(shift?.start ?? '');
   const [endTime, setEndTime] = useState(shift?.end ?? '');
   const [capacity, setCapacity] = useState('');
-  const [days, setDays] = useState([]);
+  const [days, setDays] = useState(() => preferredDays.map(day => Object.keys(weekdays)[Number(day) - 2]).filter(Boolean));
   const [roomId, setRoomId] = useState('');
   const [rooms, setRooms] = useState(null);
   const [roomError, setRoomError] = useState('');

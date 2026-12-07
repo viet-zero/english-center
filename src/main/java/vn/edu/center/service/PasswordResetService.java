@@ -84,7 +84,7 @@ public class PasswordResetService {
                 WHERE a.id=? AND a.is_first_login=TRUE AND a.status='ACTIVE' FOR UPDATE
                 """, String.class, id);
         if (rows.isEmpty() || !email.equals(rows.getFirst())) return null;
-        return issue(id, email, subject, outbox);
+        return issue(id, email, subject, outbox, 1440);
     }
 
     public void forgot(String phone) {
@@ -110,21 +110,21 @@ public class PasswordResetService {
         var recipients=sql.queryForList("SELECT email FROM nguoi_dung WHERE id=? AND phone=? AND email IS NOT NULL AND TRIM(email) <> '' FOR UPDATE",String.class,account.get("user_id"),phone);
         if (recipients.isEmpty() || ("LOCKED".equals(account.get("status")) && !"FAILED_ATTEMPTS".equals(account.get("lock_reason")))) return null;
         String recipient = recipients.getFirst();
-        return new Recovery(recipient, issue(id, recipient, "Đặt lại mật khẩu English Center", !live));
+        return new Recovery(recipient, issue(id, recipient, "Đặt lại mật khẩu English Center", !live, 30));
     }
 
     private record Recovery(String recipient, String url) {}
 
-    private String issue(String id, String recipient, String subject, boolean outbox) {
+    private String issue(String id, String recipient, String subject, boolean outbox, int validMinutes) {
         byte[] bytes=new byte[32];
         random.nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         sql.update("""
                 INSERT INTO password_reset(account_id,token_hash,expires_at)
-                VALUES (?,?,'9999-12-31 23:59:59')
+                VALUES (?,?,TIMESTAMPADD(MINUTE,?,CURRENT_TIMESTAMP(6)))
                 ON DUPLICATE KEY UPDATE token_hash=VALUES(token_hash),created_at=CURRENT_TIMESTAMP(6),
                     expires_at=VALUES(expires_at),used_at=NULL
-                """,id,hash(token));
+                """,id,hash(token),validMinutes);
         String url=UriComponentsBuilder.fromUriString(baseUrl).queryParam("reset_token",token).build().encode().toUriString();
         if (outbox) sql.update("""
                 INSERT INTO demo_email_outbox(id,account_id,recipient,subject,reset_url,token_hash,expires_at)

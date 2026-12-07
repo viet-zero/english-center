@@ -542,18 +542,86 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .training-course-actions { margin-top: auto; display: grid; gap: .55rem; justify-items: start; }
 .training-course-actions button:only-of-type:not(:disabled)::after { content: ''; position: absolute; inset: 0; }
 .training-course-actions button:focus-visible::after { outline: 2px solid var(--action); outline-offset: -3px; }
-.panel.training-registration-dialog { width: min(48rem, calc(100% - 1rem)); overflow: hidden; }
+.panel.training-registration-dialog {
+  width: min(66rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  padding: clamp(.85rem, 2vw, 1.5rem);
+  overflow: hidden;
+}
 .training-registration-dialog[open] { display: flex; flex-direction: column; }
 .training-registration-dialog .action-dialog-header { flex: none; }
-.training-registration-form { display: flex; flex-direction: column; min-height: 0; }
-.training-registration-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .15rem .4rem .65rem .15rem; display: grid; gap: .65rem; }
-.training-registration-body > fieldset { min-width: 0; }
+.training-registration-form { display: flex; flex-direction: column; min-height: 0; gap: 0; }
+.training-registration-body {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+  column-gap: 1.25rem; row-gap: .6rem; min-height: 0; overflow: auto;
+  overscroll-behavior: contain; padding: .2rem .25rem .75rem;
+}
+.training-registration-column { min-width: 0; display: grid; gap: .85rem; align-content: start; }
+.training-registration-column + .training-registration-column { border-inline-start: 1px solid var(--line); padding-inline-start: 1.25rem; }
+.training-registration-column p { margin: 0; }
+.training-registration-column :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { margin-block: .3rem 0; }
+.training-registration-column textarea { min-height: 5.5rem; resize: vertical; }
 .training-registration-body .searchable-select-menu { position: static; }
+.training-registration-student { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; align-items: end; }
+.training-registration-student strong { display: block; overflow-wrap: anywhere; }
+.training-registration-options legend { font-weight: 650; margin-bottom: .4rem; }
+.training-registration-shifts { display: grid; gap: .45rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.training-registration-days { display: grid; gap: .35rem; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.training-registration-choice { position: relative; display: block; min-width: 0; margin: 0; cursor: pointer; }
+.training-registration-choice input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+.training-registration-choice span {
+  display: grid; place-items: center; min-height: 2.5rem; padding: .25rem;
+  border: 1px solid var(--line); border-radius: .45rem; background: var(--card); color: var(--text); text-align: center; overflow-wrap: anywhere;
+}
+.training-registration-choice input:checked + span { border-color: var(--action); color: var(--heading); background: var(--selected); font-weight: 700; }
+.training-registration-choice input:focus-visible + span { outline: 2px solid var(--action); outline-offset: 2px; }
+.training-registration-choice input:disabled + span { opacity: .6; cursor: default; }
+.training-registration-feedback { grid-column: 1 / -1; display: grid; gap: .35rem; }
+.training-registration-feedback:empty { display: none; }
+.training-registration-feedback p { margin: 0; }
 .training-registration-form .training-registration-footer { flex: none; padding-top: .65rem; border-top: 1px solid var(--line); }
 .training-registration-footer strong { margin-inline-end: auto; }
-.training-course-preview img { display: block; width: min(10rem, 100%); aspect-ratio: 16 / 9; object-fit: cover; border-radius: .4rem; }
+.training-course-preview {
+  display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .65rem;
+  align-items: start; padding: .55rem; border: 1px solid var(--line); border-radius: .55rem;
+}
+.training-course-preview img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .35rem; }
+.training-course-preview > div { display: grid; gap: .2rem; overflow-wrap: anywhere; }
+.training-course-preview p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+@media (max-width: 48rem) {
+  .training-registration-body { grid-template-columns: minmax(0, 1fr); row-gap: 1rem; }
+  .training-registration-column + .training-registration-column { border-inline-start: 0; padding-inline-start: 0; }
+}
+@media (max-width: 30rem) {
+  .training-registration-student { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .training-registration-student .searchable-select { width: 100%; }
+}
 @media (max-width: 34rem) {
   .training-student-picker { grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .training-student-picker .searchable-select { width: 100%; }
   .training-registration-footer strong { flex-basis: 100%; }
 }
+
+.placement-totals, .placement-shifts { display:grid; gap:.85rem; }
+.placement-totals { grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:1rem; }
+.placement-shifts { grid-template-columns:repeat(3,minmax(0,1fr)); margin-block:1rem; }
+.placement-shifts .placement-shift { display:grid; gap:.9rem; text-align:start; min-width:0; padding:clamp(.75rem,2vw,1.3rem); }
+.placement-shift-title { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.4rem; }
+.placement-shift-title strong { font-size:1.2rem; color:var(--heading); }
+.placement-shift-title small { color:var(--muted); }
+.placement-shift-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.55rem; }
+.placement-shift-metrics span { display:grid; min-width:0; font-size:.8rem; overflow-wrap:anywhere; }
+.placement-shift-metrics b { font-size:1.45rem; color:var(--heading); }
+.placement-shifts button[aria-pressed="true"], .placement-class-selected { background:var(--selected); border-color:var(--action); }
+.placement-empty { padding:1rem; border:1px solid var(--line); border-radius:.65rem; }
+@media (max-width:52rem) { .placement-totals { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:40rem) { .placement-shifts { grid-template-columns:minmax(0,1fr); } }
+.class-grid progress { width:100%; display:block; accent-color:var(--action); }
+
+.placement-avatar { float: inline-start; margin-inline-end:.5rem; }
+
+.placement-course { display:grid; align-content:start; gap:.5rem; text-align:start; min-width:0; }
+.placement-course img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:.35rem; }
+.placement-course[aria-pressed="true"] { background:var(--selected); border-color:var(--action); }
+.placement-class p { margin-block:.25rem; }
+.placement-class h3 { margin-block:0 .35rem; }

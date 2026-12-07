@@ -1,0 +1,377 @@
+import React, { useEffect, useState } from 'react';
+import studyShifts from '../../../src/main/resources/study-shifts.json';
+import CourseCover from '../components/CourseCover.jsx';
+import AddClassModal from './AddClassModal.jsx';
+import ActionDialog from '../components/ActionDialog.jsx';
+import { normalizeSearch } from '../components/SearchableSelect.jsx';
+import PaginatedTable from '../components/PaginatedTable.jsx';
+import { api } from '../services/api.js';
+
+const shifts = Object.entries(studyShifts).map(([id, item]) => [id, item.label]);
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const className = item => item.className || item.courseName + ' · ' + (item.rooms || 'Chưa xếp phòng');
+const days = value => value?.split(',').map(day => day === '8' ? 'Chủ nhật' : 'Thứ ' + day).join(', ');
+
+const isOpen = item => item.canAccept === true || Number(item.canAccept) === 1;
+const hasRoom = item => isOpen(item) && Number(item.occupied) < Number(item.capacity);
+const remainingSeats = item => hasRoom(item) ? Number(item.capacity) - Number(item.occupied) : 0;
+const belongsToQueue = (item, shift) => (item.preferredShift ?? '') === shift;
+const clock = id => studyShifts[id] ? studyShifts[id].start + '–' + studyShifts[id].end : '';
+
+export default function ClassPlacementPage({ onError }) {
+  const [courses, setCourses] = useState([]);
+  const [creating, setCreating] = useState(null);
+  const [overview, setOverview] = useState(null);
+  const [preference, setPreference] = useState(null);
+  const [prefShift, setPrefShift] = useState('');
+  const [prefDays, setPrefDays] = useState([]);
+  const [courseId, setCourseId] = useState('');
+  const [shift, setShift] = useState(shifts[0][0]);
+  const [classId, setClassId] = useState('');
+  const [data, setData] = useState(null);
+  const [matches, setMatches] = useState(null);
+  const [roster, setRoster] = useState(null);
+  const [tab, setTab] = useState('eligible');
+  const [showOther, setShowOther] = useState(false);
+  const [exclusions, setExclusions] = useState(null);
+
+  const [query, setQuery] = useState('');
+  const [day, setDay] = useState('');
+  const [level, setLevel] = useState('');
+  const [checked, setChecked] = useState([]);
+  const [move, setMove] = useState(null);
+  const [moveTargets, setMoveTargets] = useState(null);
+  const [targetId, setTargetId] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!showOther || !courseId || !classId) return;
+    const controller = new AbortController();
+    setExclusions(null);
+    api.placementExclusions(courseId,classId,controller.signal)
+      .then(rows => { if (!controller.signal.aborted) setExclusions(rows); })
+      .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [showOther,courseId,classId,revision]);
+
+  useEffect(() => {
+    let active = true;
+    api.trainingCourses().then(items => { if (active) setCourses(items.filter(item => item.status === 'ACTIVE')); })
+      .catch(error => { if (active) onError(error); });
+    return () => { active = false; };
+  }, [onError]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.placementOverview(controller.signal)
+      .then(result => { if (!controller.signal.aborted) setOverview(result); })
+      .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [revision]);
+
+  useEffect(() => {
+    if (!courseId) return;
+    const controller = new AbortController();
+    setData(null);
+    Promise.all([api.placementQueue(courseId, '', controller.signal), api.registrationClasses(courseId, controller.signal, true)])
+      .then(async ([waiting, classes]) => {
+        if (controller.signal.aborted) return;
+        setData({ waiting, classes });
+        const counts = {};
+        const scheduled = classes.filter(item => item.weekdays && hasRoom(item) && (!shift || item.shifts?.split(',').includes(shift)));
+        for (let index = 0; index < scheduled.length; index += 4) {
+          await Promise.all(scheduled.slice(index,index+4).map(async item => {
+            const matches = await api.placementQueue(courseId,item.id,controller.signal);
+            counts[item.id] = matches.filter(student => belongsToQueue(student, shift)).length;
+          }));
+          if (controller.signal.aborted) return;
+          setData({ waiting, classes, counts: { ...counts } });
+        }
+      })
+      .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [courseId, shift, revision]);
+
+  useEffect(() => {
+    if (!courseId || !classId) return;
+    const controller = new AbortController();
+    setMatches(null);
+    setRoster(null);
+    Promise.all([api.placementQueue(courseId, classId, controller.signal), api.placementRoster(classId,controller.signal)])
+      .then(([items,members]) => {
+        if (!controller.signal.aborted) { setMatches(items.filter(item => belongsToQueue(item, shift))); setRoster(members); }
+      })
+      .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [courseId, classId, shift, revision]);
+
+  async function act(action, confirmation) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await action();
+      setMessage(confirmation);
+      setChecked([]);
+      setMove(null);
+      setPreference(null);
+    } catch (failure) { setError(failure.message); }
+    finally { setRevision(value => value + 1); setBusy(false); }
+  }
+
+  const matchesSearch = item => normalizeSearch([item.fullName,item.studentCode].join(' ')).includes(normalizeSearch(query));
+  const matchesLevel = item => !level || (level === 'missing' ? item.entranceScore == null
+    : item.entranceScore != null && Number(item.entranceScore) >= Number(level));
+  const classes = data?.classes ?? [];
+  const selectedClass = classes.find(item => item.id === classId);
+  const visibleClasses = classes.filter(item => (!shift || item.shifts?.split(',').includes(shift))
+    && (!day || item.weekdays?.split(',').includes(day)));
+  const waiting = data?.waiting.filter(item => belongsToQueue(item, shift)) ?? [];
+  const shownMatches = matches?.filter(item => matchesSearch(item) && matchesLevel(item));
+  const selectedRows = shownMatches?.filter(item => checked.includes(item.id)) ?? [];
+  const remaining = selectedClass ? remainingSeats(selectedClass) : 0;
+  const overviewClasses = overview?.classes ?? [];
+  const selectedCourse = courses.find(item => item.id === courseId);
+  const waitingGroups = overview?.waiting ?? [];
+  const waitingCourses = courses.map(course => ({
+    ...course,
+    pending: waitingGroups.filter(row => row.courseId === course.id && (row.shift ?? '') === shift)
+      .reduce((sum, row) => sum + Number(row.total), 0),
+  })).filter(course => course.pending > 0);
+  const readyToAdd = Math.min(matches?.length ?? 0, remaining);
+  const scopedReady = overview != null;
+  const waitingCount = value => waitingGroups.filter(row => (row.shift ?? '') === value)
+    .reduce((sum, row) => sum + Number(row.total), 0);
+  const shiftClasses = value => overviewClasses.filter(item => hasRoom(item) && item.weekdays && (!value || item.shifts?.split(',').includes(value)));
+  const totals = [
+    ['Đang chờ xếp', [...shifts.map(([id]) => id), ''].reduce((sum,id) => sum + waitingCount(id),0)],
+    ['Lớp đang nhận học viên', shiftClasses('').length],
+    ['Chỗ còn trống', overviewClasses.reduce((sum,item) => sum + remainingSeats(item),0)],
+    ['Đã xếp trong các lớp đang theo dõi', overviewClasses.reduce((sum,item) => sum + Number(item.occupied),0)],
+  ];
+  const dayGroups = Object.entries(waiting.reduce((groups,item) => {
+    const key = item.preferredDays ?? '';
+    groups[key] = (groups[key] ?? 0) + 1;
+    return groups;
+  }, {}));
+  const canPlaceInShift = visibleClasses.some(item => hasRoom(item) && item.weekdays
+    && (data?.counts?.[item.id] ?? 0) > 0);
+  const checkingMatches = visibleClasses.some(item => hasRoom(item) && item.weekdays && data?.counts?.[item.id] == null);
+
+  function selectCourse(id) {
+    setCourseId(id);
+    setClassId('');
+    setMatches(null);
+    setData(null);
+    setDay('');
+    setQuery('');
+    setLevel('');
+    setChecked([]);
+    setShowOther(false);
+    setError('');
+    setMessage('');
+  }
+
+  function selectShift(value) {
+    if (value === shift) return;
+    selectCourse('');
+    setShift(value);
+  }
+
+  async function createForGroup(key) {
+    try {
+      const teachers = await api.invigilators(true);
+      setCreating({ course: selectedCourse, teachers, preferredDays: key ? key.split(',') : [] });
+    } catch (failure) { setError(failure.message); }
+  }
+
+  function addAll() {
+    const rows = matches.slice(0, readyToAdd);
+    let added = 0;
+    return act(async () => {
+      try {
+        for (let index = 0; index < rows.length; index += 50) {
+          const batch = rows.slice(index, index + 50);
+          await api.assignClassBatch(classId, batch.map(item => ({ enrollmentId: item.id, expectedClassId: item.classId })));
+          added += batch.length;
+        }
+      } catch (failure) {
+        throw new Error(added ? 'Đã thêm ' + added + ' học viên. ' + failure.message : failure.message);
+      }
+    }, 'Đã thêm ' + rows.length + ' học viên vào lớp.');
+  }
+
+  function startMove(item) {
+    setMove(item);
+    setTargetId('');
+    setMoveTargets(null);
+    api.assignmentClasses(item.id).then(setMoveTargets)
+      .catch(failure => { setMove(null); setError(failure.message); });
+  }
+  return <section className="panel">
+    <h1>Xếp lớp theo ca</h1>
+    <dl className="training-stats placement-totals">
+      {totals.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{scopedReady ? value : '…'}</dd></div>)}
+    </dl>
+    {error && <p role="alert" className="notice">{error}</p>}
+    {message && <p role="status">{message}</p>}
+    {courseId && !data && !error && <p role="status">Đang tải danh sách xếp lớp…</p>}
+    <nav className="placement-shifts" aria-label="Ca học">
+      {shifts.map(([value, label]) =>
+          <button key={value} type="button" className="secondary placement-shift" aria-pressed={shift === value}
+            disabled={busy} onClick={() => selectShift(value)}>
+            <span className="placement-shift-title"><strong>{label}</strong><small>{clock(value)}</small></span>
+            <span className="placement-shift-metrics">
+              <span><b>{scopedReady ? waitingCount(value) : '…'}</b>Đang chờ</span>
+              <span><b>{scopedReady ? shiftClasses(value).length : '…'}</b>Lớp mở</span>
+              <span><b>{scopedReady ? shiftClasses(value).reduce((sum,item) => sum + remainingSeats(item),0) : '…'}</b>Chỗ trống</span>
+            </span>
+          </button>)}
+    </nav>
+    <button type="button" className="outline" aria-pressed={!shift}
+      disabled={busy} onClick={() => selectShift('')}>
+      Chưa chọn ca · {scopedReady ? waitingCount('') : '…'} học viên
+    </button>
+    <h2 className="detail-section">Khóa học có học viên chờ · {studyShifts[shift]?.label ?? 'Chưa chọn ca'}</h2>
+    {scopedReady && !waitingCourses.length && <p>Chưa có học viên chờ ở nhóm này.</p>}
+    <div className="class-grid">
+      {waitingCourses.map(course => {
+        const accepting = shiftClasses(shift).filter(item => item.courseId === course.id);
+        return <button type="button" key={course.id} className="outline placement-course" aria-pressed={courseId === course.id}
+          disabled={busy} onClick={() => { if (courseId !== course.id) selectCourse(course.id); }}>
+          <CourseCover src={course.imageUrl} />
+          <strong>{course.name}</strong>
+          <span>{course.pending} đang chờ · {accepting.length} lớp nhận · {accepting.reduce((sum,item) => sum + remainingSeats(item),0)} chỗ trống</span>
+        </button>;
+      })}
+    </div>
+    {data && <>
+      <div className="fields detail-section">
+        <label>Ngày học<select value={day} onChange={event => { setDay(event.target.value); setClassId(''); setChecked([]); }}>
+          <option value="">Tất cả ngày</option>{[2,3,4,5,6,7,8].map(value => <option key={value} value={value}>{days(String(value))}</option>)}
+        </select></label>
+        <label>Điểm đầu vào<select value={level} onChange={event => setLevel(event.target.value)}>
+          <option value="">Tất cả trình độ</option><option value="5">Từ 5 điểm</option><option value="7">Từ 7 điểm</option>
+          <option value="missing">Chưa có điểm</option>
+        </select></label>
+        <label>Tìm học viên<input value={query} onChange={event => setQuery(event.target.value)}
+          placeholder="Tên hoặc mã học viên" /></label>
+      </div>
+      <h2>Lớp theo ca</h2>
+      {visibleClasses.length ? <div className="class-grid">
+        {visibleClasses.map(item => <article key={item.id} className={'course-tile course-tile-body placement-class' + (classId === item.id ? ' placement-class-selected' : '')}>
+          <h3>{className(item)}</h3>
+          <p>Giảng viên {item.teacherName || 'Chưa xác định'}</p>
+          {item.entryScore != null && <p>Điểm đầu vào ≥ {item.entryScore}/10</p>}
+          <p>{item.rooms || 'Chưa có phòng'} · {(item.shifts ?? '').split(',').map(id => shifts.find(([value]) => value === id)?.[1]).join(', ')}</p>
+          <p>{days(item.weekdays)} · {item.lessonTimes}</p>
+          <p>Khai giảng {String(item.startDate).slice(0,10).split('-').reverse().join('/')} · {!isOpen(item) ? (item.intakeReason || 'Không nhận thêm') : !hasRoom(item) ? 'Đã đầy' : 'Đang nhận học viên'}</p>
+          <label>Sĩ số {item.occupied}/{item.capacity} · Còn {item.capacity - item.occupied} chỗ
+            <progress max={item.capacity} value={item.occupied} /></label>
+          <p>{!hasRoom(item) || !item.weekdays ? 0 : data.counts?.[item.id] ?? '…'} học viên phù hợp</p>
+          <button type="button" className="outline" aria-pressed={classId === item.id} disabled={busy}
+            onClick={() => { setClassId(item.id); setTab('eligible'); setChecked([]); setShowOther(false); setError(''); }}>Xem chi tiết lớp</button>
+        </article>)}
+      </div> : <p>Chưa có lớp ở ca và ngày đã chọn.</p>}
+      {!canPlaceInShift && !checkingMatches && waiting.length > 0 && <section className="placement-empty detail-section">
+        <strong>Chưa có lớp phù hợp với nhóm học viên đang chờ.</strong>
+        <ul>{dayGroups.map(([key,count]) => <li key={key} className="action-row">
+          <span>{days(key) || 'Chưa chọn ngày'} · {count} học viên</span>
+          <button type="button" className="outline" onClick={() => createForGroup(key)}>Tạo lớp mới</button>
+        </li>)}</ul>
+      </section>}
+      {classId && !selectedClass && <p>Lớp đã đủ chỗ hoặc không còn mở.</p>}
+      {selectedClass ? <section className="detail-section">
+        <h2>Lớp đang xem · {className(selectedClass)}</h2>
+        <p>{selectedClass.occupied}/{selectedClass.capacity} học viên · Còn {remaining} chỗ có thể xếp</p>
+        <nav className="action-row" aria-label="Danh sách học viên">
+          <button type="button" className="outline" aria-pressed={tab === 'eligible'} onClick={() => setTab('eligible')}>Học viên phù hợp</button>
+          <button type="button" className="outline" aria-pressed={tab === 'roster'} onClick={() => setTab('roster')}>Học viên trong lớp</button>
+        </nav>
+        {tab === 'eligible' && (!matches ? <p role="status">Đang kiểm tra học viên phù hợp…</p> : <>
+          {readyToAdd > 0 && <button type="button" disabled={busy} onClick={addAll}>
+            {matches.length <= remaining ? 'Thêm tất cả học viên phù hợp' : 'Thêm ' + readyToAdd + ' học viên theo thứ tự đăng ký'}
+          </button>}
+          {selectedRows.length > 0 && <div className="action-row">
+            <button type="button" disabled={busy || selectedRows.length > Math.min(remaining, 50)}
+              onClick={() => act(() => api.assignClassBatch(classId, selectedRows.map(item => ({
+                enrollmentId: item.id, expectedClassId: item.classId
+              }))), 'Đã thêm ' + selectedRows.length + ' học viên vào lớp.')}>Thêm {selectedRows.length} học viên</button>
+            {selectedRows.length > Math.min(remaining,50) && <p>Chọn tối đa {Math.min(remaining,50)} học viên mỗi lần.</p>}
+          </div>}
+          <PaginatedTable key={classId + revision} label="Học viên phù hợp" rows={shownMatches} empty="Chưa có học viên phù hợp."
+            columns={['Chọn','Học viên','Đăng ký','Nguyện vọng','Thao tác']} renderRow={item => <tr key={item.id}>
+              <td><input type="checkbox" aria-label={'Chọn ' + item.fullName} checked={checked.includes(item.id)}
+                disabled={busy} onChange={event => setChecked(previous => event.target.checked ? [...previous,item.id] : previous.filter(id => id !== item.id))} /></td>
+              <td><span className="header-avatar placement-avatar" aria-hidden="true">{item.fullName.trim().split(/\s+/).slice(-2).map(word => word[0]).join('')}</span>
+                {item.fullName}<br /><small>{item.studentCode} · Điểm đầu vào {item.entranceScore ?? 'chưa có'}</small></td>
+              <td>{item.courseName}<br /><small>Đã thanh toán · {String(item.registeredAt ?? '').slice(0,10)}</small></td>
+              <td>{shifts.find(([id]) => id === item.preferredShift)?.[1] ?? 'Chưa chọn ca'} · {days(item.preferredDays) ?? 'Chưa chọn ngày'}
+                {item.preferenceNote && <p>{item.preferenceNote}</p>}</td>
+              <td><button type="button" className="outline" disabled={busy || remaining <= 0}
+                onClick={() => act(() => api.assignClass(item.id,item.classId,classId),'Đã thêm ' + item.fullName + ' vào lớp.')}>Thêm vào lớp</button></td>
+            </tr>} />
+          <button type="button" className="secondary" aria-expanded={showOther} onClick={() => setShowOther(value => !value)}>
+            {showOther ? 'Ẩn học viên không phù hợp' : 'Xem học viên không phù hợp'}
+          </button>
+          {showOther && (exclusions ? <PaginatedTable label="Học viên không phù hợp"
+            rows={exclusions.filter(item => belongsToQueue(item, shift) && matchesSearch(item) && matchesLevel(item))}
+            columns={['Học viên','Lý do']} empty="Không có học viên bị loại."
+            renderRow={item => <tr key={item.id}><td>{item.fullName} · {item.studentCode}</td><td>{item.reason}</td></tr>} />
+            : !error && <p role="status">Đang kiểm tra điều kiện…</p>)}
+        </>)}
+        {tab === 'roster' && (!roster ? <p role="status">Đang tải học viên trong lớp…</p> :
+          <PaginatedTable label="Học viên trong lớp" rows={roster.filter(matchesSearch)} empty="Lớp chưa có học viên."
+            columns={['Học viên','Trạng thái','Thao tác']} renderRow={item => <tr key={item.id}>
+              <td>{item.fullName} · {item.studentCode}</td><td>{item.status === 'COMPLETED' ? 'Hoàn thành' : 'Đã xếp lớp'}</td>
+              <td>{item.status === 'CONFIRMED' && <div className="action-row">
+                <button type="button" className="outline" disabled={busy} onClick={() => startMove(item)}>Chuyển lớp</button>
+                <button type="button" className="outline" disabled={busy} onClick={() => setMove({ ...item, undo: true })}>Hủy xếp lớp</button>
+              </div>}</td>
+            </tr>} />)}
+      </section> : !classId && <PaginatedTable label="Học viên chờ xếp lớp" rows={waiting.filter(item => matchesSearch(item) && matchesLevel(item))}
+        empty="Chưa có học viên chờ ở ca này." columns={['Học viên','Ngày mong muốn','Thao tác']}
+        renderRow={item => <tr key={item.id}><td>{item.fullName} · {item.studentCode}</td><td>{days(item.preferredDays) ?? '—'}</td>
+          <td><button type="button" className="outline" disabled={busy} onClick={() => {
+            setPreference(item); setPrefShift(item.preferredShift ?? '');
+            setPrefDays(item.preferredDays?.split(',').map(Number) ?? []); setError('');
+          }}>Sửa nguyện vọng</button></td>
+        </tr>} />}
+    </>}
+    {creating && <AddClassModal {...creating} shift={studyShifts[shift] ?? studyShifts[shifts[0][0]]}
+      firstDay={today()} onClose={() => setCreating(null)} onCreated={() => {
+        setCreating(null); setMessage('Đã tạo lớp mới.'); setRevision(value => value + 1);
+      }} />}
+    {preference && <ActionDialog title={'Nguyện vọng · ' + preference.fullName} busy={busy} onClose={() => setPreference(null)}>
+      <label>Ca học<select value={prefShift} onChange={event => setPrefShift(event.target.value)}>
+        <option value="">Chọn ca</option>{shifts.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+      <fieldset><legend>Ngày có thể học</legend><div className="action-row">
+        {[2,3,4,5,6,7,8].map(value => <label className="check" key={value}>
+          <input type="checkbox" checked={prefDays.includes(value)} onChange={event =>
+            setPrefDays(previous => event.target.checked ? [...previous,value] : previous.filter(day => day !== value))} />
+          {days(String(value))}
+        </label>)}
+      </div></fieldset>
+      {error && <p role="alert">{error}</p>}
+      <button type="button" disabled={!prefShift || busy} onClick={() => act(
+        () => api.updatePlacementPreference(preference.id,{ shift: prefShift, days: prefDays }), 'Đã lưu nguyện vọng học.')}>Lưu nguyện vọng</button>
+    </ActionDialog>}
+    {move && <ActionDialog title={(move.undo ? 'Hủy xếp lớp' : 'Chuyển lớp') + ' · ' + move.fullName} busy={busy} onClose={() => setMove(null)}>
+      {error && <p role="alert">{error}</p>}
+      {move.undo ? <p>Đăng ký sẽ trở về danh sách chờ xếp lớp. Học phí đã đóng vẫn được ghi nhận.</p>
+        : !moveTargets ? <p role="status">Đang tải lớp nhận…</p> : <label>Lớp nhận<select value={targetId} onChange={event => setTargetId(event.target.value)}>
+          <option value="">Chọn lớp</option>{moveTargets.filter(item => !move.preferredShift || item.shifts?.split(',').includes(move.preferredShift))
+            .map(item => <option key={item.id} value={item.id}>{item.classCode} · Còn {item.remaining} chỗ</option>)}
+        </select></label>}
+      <button type="button" disabled={busy || (!move.undo && !targetId)} onClick={() => move.undo
+        ? act(() => api.unassignClass(move.id,move.classId),'Đã đưa học viên về danh sách chờ.')
+        : act(() => api.assignClass(move.id,move.classId,targetId),'Đã chuyển lớp cho học viên.')}>Xác nhận</button>
+    </ActionDialog>}
+  </section>;
+}

@@ -38,7 +38,9 @@ public class TimetableController {
                 SELECT x.id, 'EXAM', CAST(DATE(x.starts_at) AS CHAR),
                        TIME_FORMAT(x.starts_at, '%H:%i'), TIME_FORMAT(x.ends_at, '%H:%i'),
                        x.room, x.title, x.class_id
-                FROM lich_thi x WHERE x.starts_at >= ? AND x.starts_at < ?
+                FROM lich_thi x JOIN lop_hoc exam_class ON exam_class.id=x.class_id
+                WHERE x.starts_at >= ? AND x.starts_at < ?
+                  AND exam_class.status<>'CANCELLED'
             ) e JOIN lop_hoc c ON c.id = e.class_id
                 JOIN hoc_phan m ON m.id = c.module_id
                 JOIN khoa_hoc k ON k.id = m.course_id

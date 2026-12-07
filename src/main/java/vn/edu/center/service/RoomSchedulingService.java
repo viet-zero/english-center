@@ -37,6 +37,26 @@ public class RoomSchedulingService {
             OR EXISTS(SELECT 1 FROM lich_thi x WHERE x.exam_format='ONSITE' AND TRIM(x.room)=p.name)
             """;
 
+    void releaseCancelledClass(String classId) {
+        if (sql.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM dang_ky_hoc_phan WHERE class_id=?
+                    AND status IN ('PENDING_PAYMENT','PAID_PENDING_ASSIGNMENT','CONFIRMED','ON_HOLD'))
+                    OR EXISTS(SELECT 1 FROM don_thanh_toan WHERE class_id=? AND status IN ('PENDING','REVIEW'))
+                """,Boolean.class,classId,classId)) {
+            throw new IllegalStateException("Lớp còn đăng ký hoặc giao dịch cần xử lý. Hãy chuyển lớp hoặc xử lý các đơn trước khi hủy.");
+        }
+        var dates = sql.queryForList("""
+                SELECT lesson_date FROM lich_hoc WHERE class_id=? AND status='SCHEDULED'
+                    AND TIMESTAMP(lesson_date,start_time)>CURRENT_TIMESTAMP
+                UNION SELECT DATE(starts_at) FROM lich_thi WHERE class_id=? AND starts_at>CURRENT_TIMESTAMP
+                """, LocalDate.class,classId,classId);
+        sql.update("""
+                UPDATE lich_hoc SET status='CANCELLED' WHERE class_id=? AND status='SCHEDULED'
+                    AND TIMESTAMP(lesson_date,start_time)>CURRENT_TIMESTAMP
+                """,classId);
+        dates.forEach(day -> events.publishEvent(new BookingSaved(day)));
+    }
+
     public List<Map<String,Object>> roomCatalog() {
         return sql.queryForList("SELECT p.id,p.name,p.capacity,p.status,(" + ROOM_USAGE
                 + ") AS assigned FROM phong_hoc p ORDER BY p.name,p.id");
@@ -121,7 +141,8 @@ public class RoomSchedulingService {
                       AND (d.day<CURRENT_DATE OR l.status<>'SCHEDULED') AND l.room_id<>p.id)
                   AND NOT EXISTS(SELECT 1 FROM meeting d JOIN lich_thi x
                     ON x.starts_at<TIMESTAMP(d.day,?) AND x.ends_at>TIMESTAMP(d.day,?)
-                    WHERE x.exam_format='ONSITE' AND x.room=p.name)
+                    JOIN lop_hoc exam_class ON exam_class.id=x.class_id
+                    WHERE x.exam_format='ONSITE' AND TRIM(x.room)=p.name AND exam_class.status<>'CANCELLED')
                 ORDER BY p.name,p.id
                 """,calendar,capacity,end,start,classId,start,end,classId,start,end,end,start);
     }
@@ -236,7 +257,8 @@ public class RoomSchedulingService {
                 + " AND (l.room_id = ? OR l.class_id = ? OR c.teacher_id = ?)", Integer.class,
                 day, end, start, roomId, classId, teacherId);
         if (conflicts > 0 || sql.queryForObject("""
-                SELECT COUNT(*) FROM lich_thi WHERE exam_format='ONSITE' AND room=? AND starts_at<? AND ends_at>?
+                SELECT COUNT(*) FROM lich_thi x JOIN lop_hoc c ON c.id=x.class_id
+                WHERE c.status<>'CANCELLED' AND x.exam_format='ONSITE' AND TRIM(x.room)=? AND x.starts_at<? AND x.ends_at>?
                 """,Integer.class,room.get("name"),day.atTime(end),day.atTime(start))>0) {
             throw new IllegalStateException("Phòng, lớp hoặc giảng viên đã có lịch trong ca này.");
         }

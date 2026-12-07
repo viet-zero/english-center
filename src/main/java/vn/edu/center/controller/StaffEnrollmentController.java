@@ -2,8 +2,10 @@ package vn.edu.center.controller;
 
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.center.service.StaffEnrollmentService;
+import vn.edu.center.service.StaffEnrollmentService.Placement;
 
 @RestController
 public class StaffEnrollmentController {
@@ -51,8 +53,40 @@ public class StaffEnrollmentController {
         return staff.registrations(studentId, courseId, page, includeAssigned);
     }
 
+    @GetMapping("/api/training/registrations/placement-overview")
+    public Map<String,Object> placementOverview() { return staff.placementOverview(); }
+
+    @PutMapping("/api/training/registrations/{id}/placement-preference")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updatePreference(@PathVariable String id,@jakarta.validation.Valid @RequestBody PlacementPreference body) {
+        staff.updatePlacementPreference(id,body.shift(),body.days());
+    }
+
+    public record PlacementPreference(
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Pattern(regexp="MORNING|AFTERNOON|EVENING") String shift,
+            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=7)
+            java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2)
+                @jakarta.validation.constraints.Max(8) Integer> days) {}
+
+    @GetMapping("/api/training/registrations/placement-queue")
+    public List<Map<String,Object>> placementQueue(@RequestParam String courseId,
+            @RequestParam(required=false) String classId) {
+        return staff.placementQueue(courseId,classId);
+    }
+
+    @GetMapping("/api/training/registrations/placement-exclusions")
+    public List<Map<String,Object>> placementExclusions(@RequestParam String courseId,@RequestParam String classId) {
+        return staff.placementExclusions(courseId,classId);
+    }
+
+    @GetMapping("/api/training/registrations/placement-roster")
+    public List<Map<String,Object>> placementRoster(@RequestParam String classId) {
+        return staff.placementRoster(classId);
+    }
+
     @GetMapping("/api/training/registrations/open-classes")
-    public List<Map<String,Object>> openClasses(@RequestParam String courseId) { return staff.openClasses(courseId); }
+    public List<Map<String,Object>> openClasses(@RequestParam String courseId,
+            @RequestParam(defaultValue="false") boolean includeFull) { return staff.openClasses(courseId,includeFull); }
 
     @PostMapping("/api/training/registrations/counter")
     @org.springframework.transaction.annotation.Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
@@ -67,6 +101,14 @@ public class StaffEnrollmentController {
             staff.requireOwnCounter(order.orderCode(), employee);
         }
         if (days != null && !days.isEmpty()) staff.savePreferredDays(order.invoiceId(), days);
+        if (body.preferenceNote()!=null && !body.preferenceNote().isBlank()) {
+            staff.requireOwnCounter(order.orderCode(),employee);
+            staff.savePreferenceNote(order.invoiceId(),body.preferenceNote());
+        }
+        if (body.entranceScore()!=null) {
+            staff.requireOwnCounter(order.orderCode(),employee);
+            staff.saveEntranceScore(body.studentId(),body.entranceScore());
+        }
         if (!bankTransfer) return order;
         var qr = payments.counterQr(order.orderCode());
         if ("PENDING".equals(qr.status()) && qr.qrUrl() == null) {
@@ -95,7 +137,10 @@ public class StaffEnrollmentController {
             @jakarta.validation.constraints.Pattern(regexp="MORNING|AFTERNOON|EVENING") String preferredShift,
             @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(7) Integer preferredSessions, boolean autoPlace,
             @jakarta.validation.constraints.Size(max=7) java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2) @jakarta.validation.constraints.Max(8) Integer> preferredDays,
-            @jakarta.validation.constraints.Pattern(regexp="CASH|BANK_TRANSFER") String method) {}
+            @jakarta.validation.constraints.Pattern(regexp="CASH|BANK_TRANSFER") String method,
+            @jakarta.validation.constraints.Size(max=500) String preferenceNote,
+            @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("10")
+            @jakarta.validation.constraints.Digits(integer=2,fraction=2) java.math.BigDecimal entranceScore) {}
 
     @GetMapping("/api/training/registrations/{id}/classes")
     public List<Map<String, Object>> classes(@PathVariable String id) {
@@ -104,9 +149,27 @@ public class StaffEnrollmentController {
 
     @PostMapping("/api/training/registrations/{id}/assign")
     @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
-    public void assign(@PathVariable String id, @RequestBody Assignment body) {
-        staff.assign(id, body.expectedClassId(), body.targetClassId());
+    public void assign(java.security.Principal principal,@PathVariable String id, @RequestBody Assignment body) {
+        staff.place(id, body.expectedClassId(), body.targetClassId(),users.employeeId(principal));
     }
+
+    @PostMapping("/api/training/registrations/assign-batch")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void batch(java.security.Principal principal,@jakarta.validation.Valid @RequestBody BatchPlacement body) {
+        staff.placeBatch(body.targetClassId(),body.items(),users.employeeId(principal));
+    }
+
+    @PostMapping("/api/training/registrations/{id}/unassign")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void unassign(java.security.Principal principal,@PathVariable String id,
+            @jakarta.validation.Valid @RequestBody Unassign body) {
+        staff.unassign(id,body.expectedClassId(),users.employeeId(principal));
+    }
+
+    public record BatchPlacement(@jakarta.validation.constraints.NotBlank String targetClassId,
+            @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max=50)
+            List<@jakarta.validation.constraints.NotNull @jakarta.validation.Valid Placement> items) {}
+    public record Unassign(@jakarta.validation.constraints.NotBlank String expectedClassId) {}
 
     public record Assignment(String expectedClassId, String targetClassId) {}
 }

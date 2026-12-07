@@ -82,7 +82,7 @@ function CourseCard({ item, registration, disabled, onAction, onResume }) {
 
 const dateLabel = value => value ? String(value).slice(0, 10).split('-').reverse().join('/') : '—';
 
-export default function TrainingRegistrationsPage({ student, initialCourse, onError }) {
+export default function TrainingRegistrationsPage({ student, initialCourse, onPlacementPage, onError }) {
   const [counts, setCounts] = useState({});
   const [newStudent, setNewStudent] = useState(null);
   const [courses, setCourses] = useState(null);
@@ -95,6 +95,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
   const [revision, setRevision] = useState(0);
   const [options, setOptions] = useState(null);
   const [chosen, setChosen] = useState('');
+  const [assignmentError, setAssignmentError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [person, setPerson] = useState(student);
@@ -135,6 +136,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
 
   function pickStudent(item) {
     if (item?.id !== person?.id) { setOverview(null); setOverviewError(''); }
+    if (item?.id !== person?.id) setEntranceScore('');
     setPerson(item);
     setChangingStudent(false);
     setCoursePage(1);
@@ -153,9 +155,9 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
   const submittingRegistration = useRef(false);
   const [registrationCourse, setRegistrationCourse] = useState('');
   const [registrationError, setRegistrationError] = useState('');
-  const [preferences, setPreferences] = useState([]);
+  const [preferenceNote, setPreferenceNote] = useState('');
+  const [entranceScore, setEntranceScore] = useState('');
   const [shift, setShift] = useState('');
-  const [preference, setPreference] = useState('');
   const [preferredDays, setPreferredDays] = useState([]);
   const [method, setMethod] = useState('CASH');
   const [transfer, setTransfer] = useState(null);
@@ -225,6 +227,8 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
     return () => { controller.abort(); clearInterval(timer); };
   }, [transferCode]);
   const assigning = options?.row;
+  const assignmentChoices = (options?.items ?? []).filter(item =>
+    !assigning?.preferredShift || item.shifts?.split(',').includes(assigning.preferredShift));
   const matchingCourses = catalog.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false).filter(item => normalizeSearch(item.name + ' ' + item.id).includes(normalizeSearch(query)))
     .sort((a, b) => Number(Boolean(counts[b.id])) - Number(Boolean(counts[a.id])) || a.name.localeCompare(b.name, 'vi'));
   useEffect(() => {
@@ -247,20 +251,11 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
       .catch(error => { if (!controller.signal.aborted) onError(error); });
     return () => controller.abort();
   }, [person?.id, course, page, revision, onError]);
-  useEffect(() => {
-    if (!register || !registrationCourse) return;
-    const controller = new AbortController();
-    api.registrationClasses(registrationCourse, controller.signal)
-      .then(items => { if (!controller.signal.aborted) setPreferences(items); })
-      .catch(failure => { if (!controller.signal.aborted) setRegistrationError(failure.message); });
-    return () => controller.abort();
-  }, [register, registrationCourse]);
-
   function startRegistration(courseId = '') {
     setChangingStudent(false);
     setRegistrationCourse(courseId);
-    setPreferences([]);
-    setPreference('');
+    setPreferenceNote('');
+    setEntranceScore('');
     setShift('');
     setPreferredDays([]); setMethod('CASH');
     setRegistrationError('');
@@ -269,13 +264,16 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
 
   async function open(row) {
     setOptions({ row, items: [] });
+    setAssignmentError('');
     setChosen('');
     setBusy(true);
     onError(null);
     try { setOptions({ row, items: await api.assignmentClasses(row.id) }); }
-    catch (error) { onError(error); } finally { setBusy(false); }
+    catch (error) { setAssignmentError(error.message); } finally { setBusy(false); }
   }
   async function assign(row) {
+    if (busy || !chosen) return;
+    setAssignmentError('');
     setBusy(true);
     try {
       await api.assignClass(row.id, row.classId, chosen);
@@ -283,7 +281,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
       setOptions(null);
       setMessage('Đã xếp lớp thành công cho ' + row.fullName + '.');
       setRevision(value => value + 1);
-    } catch (error) { onError(error); } finally { setBusy(false); }
+    } catch (error) { setAssignmentError(error.message); } finally { setBusy(false); }
   }
   const registrationCourseDetails = catalog.find(item => item.id === registrationCourse);
   const hasTuition = Number(registrationCourseDetails?.tuition) > 0;
@@ -295,8 +293,8 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
     const draft = {
       courseName: registrationCourseDetails.name, studentName: person.fullName,
       request: { studentId: person.id, courseId: registrationCourse,
-        classId: preference || null, autoPlace: method === 'BANK_TRANSFER' && Boolean(preference),
-        preferredShift: preference ? null : shift || null, preferredDays: preference ? [] : preferredDays, method },
+        preferredShift: shift || null, preferredDays, preferenceNote: preferenceNote.trim() || null,
+        entranceScore: registrationCourseDetails.entryScore != null && entranceScore !== '' ? Number(entranceScore) : null, method },
     };
     createCounter(draft);
   }
@@ -330,10 +328,12 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
 
   const cards = tab === 'catalog' ? matchingCourses : registered;
   const currentPage = Math.min(coursePage, Math.max(1, Math.ceil(cards.length / pageSize)));
-  const selectedClass = preferences.find(item => item.id === preference);
 
   return <section className="panel">
-    <h1>Đăng ký và xếp lớp</h1>
+    <div className="action-row">
+      <h1>Đăng ký khóa học</h1>
+      <button type="button" className="outline" onClick={onPlacementPage}>Xếp lớp theo ca</button>
+    </div>
     <div className="training-student-picker">
       <SearchStudent person={person} onError={onError} onPick={pickStudent} onCreate={setNewStudent} />
       <CreateStudentButton onClick={() => setNewStudent('')} />
@@ -386,66 +386,90 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
       <p>Vui lòng hướng dẫn học viên đến quầy kế toán để đóng học phí. Sau khi thanh toán, đăng ký sẽ chuyển sang chờ xếp lớp.</p>
       <form method="dialog"><button type="submit">Hoàn tất</button></form>
     </ActionDialog>}
-      {register && newStudent === null && <ActionDialog title="Đăng ký khóa học" busy={busy} className="training-registration-dialog" onClose={() => setRegister(false)}>
-      <form onSubmit={prepareCounter} className="training-registration-form">
-      <div className="training-registration-body">
-        <fieldset disabled={busy}><legend>Học viên</legend>
-          {(!person || changingStudent) ? <>
-            <SearchStudent person={null} onError={onError} onPick={pickStudent} onCreate={setNewStudent} />
-            <CreateStudentButton onClick={() => setNewStudent('')} />
-          </> : <div className="action-row">
-            <strong>{studentDetails.fullName}{studentDetails.studentCode && ' · ' + studentDetails.studentCode}</strong>
-            <button type="button" className="outline" onClick={() => setChangingStudent(true)}>Đổi học viên</button>
-          </div>}
-        </fieldset>
-        <fieldset disabled={busy}><legend>Khóa học</legend>
-        {registrationCourseDetails && <div className="training-course-preview"><CourseCover src={registrationCourseDetails.imageUrl} /></div>}
-        <label>Khóa học<select value={registrationCourse} required onChange={event => {
-          setRegistrationCourse(event.target.value); setPreference(''); setPreferences([]); setRegistrationError('');
-        }}><option value="">Chọn khóa học</option>{catalog.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false).map(item =>
-          <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
-        </fieldset>
-        <fieldset disabled={busy || !person || !registrationCourse}><legend>Lớp học</legend>
-        <label>Phương án xếp lớp<select value={preference} disabled={!registrationCourse}
-          onChange={event => setPreference(event.target.value)}>
-          <option value="">Đăng ký trước, xếp lớp sau</option>
-          {preferences.map(item => <option key={item.id} value={item.id}>{item.classCode} · {item.occupied}/{item.capacity} đã xếp
-            {item.weekdays && ' · ' + item.weekdays.split(',').map(day => day === '8' ? 'CN' : 'Thứ ' + day).join(', ')}
-            {item.shifts && ' · ' + item.shifts.split(',').map(key => shifts[key]).join(', ')}</option>)}
-        </select></label>
-        {selectedClass && <p>{[selectedClass.weekdays?.split(',').map(weekdayLabel).join(', '), selectedClass.lessonTimes]
-          .filter(Boolean).join(' · ') || 'Lớp chưa có lịch học.'}</p>}
-        {!preference && <label>Ca học mong muốn<select value={shift} onChange={event => setShift(event.target.value)}>
-          <option value="">Chưa chọn ca</option>{Object.entries(shifts).filter(([key]) => key).map(([key, name]) =>
-            <option key={key} value={key}>{name}</option>)}</select></label>}
-        {!preference && <fieldset><legend>Ngày có thể học</legend><div className="action-row">
-          {[2, 3, 4, 5, 6, 7, 8].map(day => <label className="check" key={day}>
-            <input type="checkbox" checked={preferredDays.includes(day)} onChange={event =>
-              setPreferredDays(previous => event.target.checked ? [...previous, day] : previous.filter(value => value !== day))} />
-            {weekdayLabel(day)}
-          </label>)}
-        </div></fieldset>}
-        </fieldset>
-        <fieldset disabled={busy}><legend>Thanh toán</legend>
-        <label>Phương thức<select value={method} onChange={event => setMethod(event.target.value)}>
-          <option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản VietQR</option>
-        </select></label>
-        <p>{method === 'CASH' ? 'Hóa đơn sẽ chuyển đến Kế toán để thu tại quầy.' : 'Mã VietQR sẽ mở sau khi xác nhận đăng ký.'}</p>
-        {registrationCourseDetails && !hasTuition && <p className="notice">Khóa học chưa có học phí. Hãy cập nhật trong Danh mục đào tạo.</p>}
-        {preference && method === 'BANK_TRANSFER' && <p>Hệ thống tự xếp lớp khi đã thu đủ học phí và lớp còn chỗ.</p>}
-        </fieldset>
-        {person && byCourse.has(registrationCourse) && <p className="notice">Học viên đã đăng ký khóa này. Xem trạng thái ở tab Khóa học đã đăng ký.</p>}
-        {overviewError && !activeOverview && <p role="alert">{overviewError}</p>}
-        {registrationError && <p className="notice" role="alert">{registrationError}</p>}
-        </div>
-        <div className="training-registration-footer action-row">
-        {hasTuition && <strong>Tổng học phí {money(registrationCourseDetails.tuition)}</strong>}
-        <button type="button" className="secondary" disabled={busy} onClick={() => setRegister(false)}>Quay lại</button>
-        <button disabled={busy || changingStudent || !person || !hasTuition || !activeOverview || byCourse.has(registrationCourse)}>
-          {busy ? 'Đang xử lý…' : 'Xác nhận đăng ký'}
-        </button>
-        </div>
-      </form></ActionDialog>}
+      {register && newStudent === null && <ActionDialog title="Đăng ký khóa học" busy={busy}
+        className="training-registration-dialog" onClose={() => setRegister(false)}>
+        <form onSubmit={prepareCounter} className="training-registration-form">
+          <div className="training-registration-body">
+            <div className="training-registration-column">
+              <fieldset disabled={busy} aria-label="Học viên">
+                {(!person || changingStudent) ? <div className="training-registration-student">
+                  <SearchStudent person={null} onError={onError} onPick={pickStudent} onCreate={setNewStudent} />
+                  <CreateStudentButton onClick={() => setNewStudent('')} />
+                </div> : <div className="training-registration-student">
+                  <div><span>Học viên</span>
+                    <strong>{studentDetails.fullName}{studentDetails.studentCode && ' · ' + studentDetails.studentCode}</strong>
+                  </div>
+                  <button type="button" className="outline" onClick={() => setChangingStudent(true)}>Đổi học viên</button>
+                </div>}
+              </fieldset>
+              <fieldset disabled={busy}>
+                <label>Khóa học<select value={registrationCourse} required onChange={event => {
+                  setRegistrationCourse(event.target.value); setRegistrationError('');
+                }}><option value="">Chọn khóa học</option>{catalog.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false).map(item =>
+                  <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+                {registrationCourseDetails && <div className="training-course-preview">
+                  <CourseCover src={registrationCourseDetails.imageUrl} />
+                  <div>
+                    <strong>{registrationCourseDetails.name}</strong>
+                    {registrationCourseDetails.description && <p>{registrationCourseDetails.description}</p>}
+                    <strong>{hasTuition ? money(registrationCourseDetails.tuition) : 'Chưa có học phí'}</strong>
+                  </div>
+                </div>}
+              </fieldset>
+              <fieldset disabled={busy}>
+                <label>Phương thức thanh toán<select value={method} onChange={event => setMethod(event.target.value)}>
+                  <option value="CASH">Tiền mặt</option>
+                  <option value="BANK_TRANSFER">Chuyển khoản VietQR</option>
+                </select></label>
+                <p>{method === 'CASH' ? 'Hóa đơn sẽ chuyển đến Kế toán để thu tại quầy.' : 'Mã VietQR sẽ mở sau khi xác nhận đăng ký.'}</p>
+                {registrationCourseDetails && !hasTuition && <p className="notice">Hãy cập nhật học phí trong Danh mục đào tạo.</p>}
+              </fieldset>
+            </div>
+
+            <fieldset className="training-registration-column" disabled={busy || !person || !registrationCourse} aria-label="Nguyện vọng học">
+              {registrationCourseDetails?.entryScore != null && <label>
+                Điểm đầu vào (yêu cầu {registrationCourseDetails.entryScore}/10)
+                <input type="number" min="0" max="10" step=".01" value={entranceScore}
+                  onChange={event => setEntranceScore(event.target.value)} />
+              </label>}
+              <fieldset className="training-registration-options">
+                <legend>Ca học mong muốn</legend>
+                <div className="training-registration-shifts">
+                  {Object.entries(shifts).map(([key, name]) => <label className="training-registration-choice" key={key}>
+                    <input type="radio" name="preferredShift" checked={shift === key} onChange={() => setShift(key)} />
+                    <span>{name}</span>
+                  </label>)}
+                </div>
+              </fieldset>
+              <fieldset className="training-registration-options">
+                <legend>Ngày có thể học</legend>
+                <div className="training-registration-days">
+                  {[2, 3, 4, 5, 6, 7, 8].map(day => <label className="training-registration-choice" key={day}>
+                    <input type="checkbox" aria-label={weekdayLabel(day)} checked={preferredDays.includes(day)} onChange={event =>
+                      setPreferredDays(previous => event.target.checked ? [...previous, day] : previous.filter(value => value !== day))} />
+                    <span aria-hidden="true">{day === 8 ? 'CN' : 'T' + day}</span>
+                  </label>)}
+                </div>
+              </fieldset>
+              <label>Ghi chú nguyện vọng<textarea rows={3} value={preferenceNote} maxLength={500}
+                onChange={event => setPreferenceNote(event.target.value)} /></label>
+            </fieldset>
+            <div className="training-registration-feedback">
+              {person && byCourse.has(registrationCourse) && <p className="notice">Học viên đã đăng ký khóa này. Xem trạng thái ở tab Khóa học đã đăng ký.</p>}
+              {overviewError && !activeOverview && <p role="alert">{overviewError}</p>}
+              {registrationError && <p className="notice" role="alert">{registrationError}</p>}
+            </div>
+          </div>
+          <div className="training-registration-footer action-row">
+            <strong>Tổng học phí {hasTuition ? money(registrationCourseDetails.tuition) : '—'}</strong>
+            <button type="button" className="secondary" disabled={busy} onClick={() => setRegister(false)}>Quay lại</button>
+            <button disabled={busy || changingStudent || !person || !hasTuition || !activeOverview || byCourse.has(registrationCourse)}>
+              {busy ? 'Đang xử lý…' : 'Xác nhận đăng ký'}
+            </button>
+          </div>
+        </form>
+      </ActionDialog>}
+
       {newStudent !== null && <ActionDialog title="Tạo học viên mới" busy={busy} onClose={() => setNewStudent(null)}>
         <StudentAccountForm quick initialPhone={/^\d{9,15}$/.test(newStudent) ? newStudent : ''}
           initialName={/\p{L}/u.test(newStudent) && !newStudent.includes('@') ? newStudent : ''}
@@ -458,9 +482,13 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
       {assigning && <ActionDialog title={'Xếp lớp cho ' + assigning.fullName} busy={busy} onClose={() => setOptions(null)}>
         <SearchableSelect label="Lớp nhận" disabled={busy} value={chosen} onChange={setChosen}
           placeholder={busy ? 'Đang xử lý…' : 'Gõ mã lớp'}
-          options={options.items.filter(item =>
-            !assigning.preferredShift || item.shifts?.split(',').includes(assigning.preferredShift))
-            .map(item => ({ value: item.id, label: item.classCode + ' · Còn ' + item.remaining + ' chỗ' }))} />
+          options={assignmentChoices.map(item => ({ value: item.id, label: item.classCode + ' · Còn ' + item.remaining + ' chỗ' }))} />
+        {assignmentError && <p className="notice" role="alert">{assignmentError}</p>}
+        {!busy && !assignmentError && assignmentChoices.length === 0 && <p role="status">
+          {assigning.preferredShift
+            ? 'Chưa có lớp đủ điều kiện trong ' + shifts[assigning.preferredShift].toLowerCase() + '.'
+            : 'Khóa này chưa có lớp đang mở, chưa bắt đầu và còn chỗ.'}
+        </p>}
         <div className="action-row">
           <button disabled={busy || !chosen} onClick={() => assign(assigning)}>Xác nhận xếp lớp</button>
           <button className="secondary" disabled={busy} onClick={() => setOptions(null)}>Đóng</button>
@@ -509,7 +537,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
     </> : <>
       <div className="action-row">
         <button className="secondary" disabled={busy} onClick={() => {
-          setCourse(''); setOptions(null); setRegister(false); setPreference(''); setShift(''); setPreferredDays([]); setMethod('CASH'); setPreferences([]);
+          setCourse(''); setOptions(null); setRegister(false); setShift(''); setPreferredDays([]); setMethod('CASH'); setPreferenceNote('');
         }}>Tất cả khóa học</button>
         <strong>{catalog.find(item => item.id === course)?.name}</strong>
 
