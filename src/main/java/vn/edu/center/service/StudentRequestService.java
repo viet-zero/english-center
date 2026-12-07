@@ -16,7 +16,6 @@ import org.springframework.web.server.ResponseStatusException;
 public class StudentRequestService {
     private final JdbcTemplate sql;
     private final NotificationService notifications;
-    private final CashShiftService shifts;
     private final StaffEnrollmentService staff;
     private static final String REQUESTS = """
             SELECT r.id, r.enrollment_id AS enrollmentId, r.kind, r.reason, r.status,
@@ -38,10 +37,9 @@ public class StudentRequestService {
             LEFT JOIN hoan_tien_demo f ON f.request_id = r.id
             """;
 
-    public StudentRequestService(JdbcTemplate sql, NotificationService notifications, CashShiftService shifts, StaffEnrollmentService staff) {
+    public StudentRequestService(JdbcTemplate sql, NotificationService notifications, StaffEnrollmentService staff) {
         this.sql = sql;
         this.notifications = notifications;
-        this.shifts = shifts;
         this.staff = staff;
     }
 
@@ -223,8 +221,8 @@ public class StudentRequestService {
             throw new IllegalStateException("Khoản hoàn vượt số tiền thực thu còn lại.");
         }
         sql.update("""
-                INSERT INTO hoan_tien_demo(id,request_id,invoice_id,amount,employee_id,note,shift_id,method) VALUES (?,?,?,?,?,?,?,?)
-                """, UUID.randomUUID().toString(), id, invoiceId, amount, employee, note.strip(),"CASH".equals(method) ? shifts.openShiftId(employee) : null,method);
+                INSERT INTO hoan_tien_demo(id,request_id,invoice_id,amount,employee_id,note,method) VALUES (?,?,?,?,?,?,?)
+                """, UUID.randomUUID().toString(), id, invoiceId, amount, employee, note.strip(),method);
         sql.update("UPDATE yeu_cau_hoc_vien SET status='REFUNDED' WHERE id=?", id);
         notifications.notifyStudent((String) enrollment.get("student_id"), "Đã ghi nhận hoàn tiền demo "
                 + amount.toPlainString() + " ₫ cho yêu cầu " + id + ".");

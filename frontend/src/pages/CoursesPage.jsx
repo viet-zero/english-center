@@ -8,7 +8,7 @@ import StatusBadge from '../components/StatusBadge.jsx';
 import StatusToast from '../components/StatusToast.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import CounterCheckoutDialog from '../components/CounterCheckoutDialog.jsx';
-import PaymentCountdown, { PAYMENT_WINDOW_MS } from '../components/PaymentCountdown.jsx';
+import PaymentCountdown from '../components/PaymentCountdown.jsx';
 
 const isPaid = status => ['PAID_PENDING_ASSIGNMENT', 'ENROLLED'].includes(status);
 const hasSubmittedPayment = order => order.status === 'REVIEW' ||
@@ -217,8 +217,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   function prepareCounterInvoice() {
     setPaymentError('');
     setOrderNotice('');
-    setCounterDraft({ courseId, preferredShift, courseName: selectedCourse.name, amount: selectedCourse.tuition,
-      deadline: Date.now() + PAYMENT_WINDOW_MS });
+    setCounterDraft({ courseId, preferredShift, courseName: selectedCourse.name, amount: selectedCourse.tuition });
   }
 
   function requestCounterInvoice() {
@@ -233,7 +232,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   return <section className="panel">
     {orderNotice && <StatusToast onClose={() => setOrderNotice('')}>{orderNotice}</StatusToast>}
     {checkedOrder && !paymentOpen && <StatusToast centered onClose={() => setCheckedOrderCode(null)}>
-      <strong>{checkedOrder.transferReported ? 'Đã thanh toán – Chờ xếp lớp' : 'Kết quả kiểm tra thanh toán'}</strong>
+      <strong>{checkedOrder.transferReported ? 'Đã báo chuyển khoản – Chờ ghi nhận' : 'Kết quả kiểm tra thanh toán'}</strong>
       <p>Đơn <code>{checkedOrder.orderCode}</code> · {money(checkedOrder.amount)}</p>
       {checkedOrder.status === 'PENDING' ? <p>Hệ thống sẽ tiếp tục kiểm tra. Nếu bạn đã chuyển tiền, vui lòng chờ và đừng chuyển lại.</p>
         : <StatusBadge status={checkedOrder.status} />}

@@ -1,11 +1,13 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 export default function StatusToast({ children, onClose, centered = false }) {
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
-    const timer = setTimeout(onClose, 9000);
+    const timer = setTimeout(() => close.current(), 4700);
     return () => clearTimeout(timer);
-  }, [children, onClose]);
+  }, []);
 
   return createPortal(<aside className={centered ? 'status-toast centered' : 'status-toast'}>
     <div role="status" aria-live="polite">{children}</div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 
-export default function ActionDialog({ title, children, onClose, busy = false, className = '' }) {
+export default function ActionDialog({ title, children, onClose, busy = false, className = '', showCloseButton = true }) {
   const ref = useRef(null);
   const id = useId();
   useEffect(() => {
@@ -19,9 +19,9 @@ export default function ActionDialog({ title, children, onClose, busy = false, c
     onCancel={event => { event.preventDefault(); dismiss(); }}>
     <div className="action-dialog-header">
       <h2 id={id}>{title}</h2>
-      <form method="dialog" onSubmit={event => { if (busy) event.preventDefault(); }}>
+      {showCloseButton && <form method="dialog" onSubmit={event => { if (busy) event.preventDefault(); }}>
         <button type="submit" className="outline" aria-label="Đóng hộp thoại" disabled={busy}>×</button>
-      </form>
+      </form>}
     </div>
     {children}
   </dialog>;

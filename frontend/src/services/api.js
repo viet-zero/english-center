@@ -57,11 +57,17 @@ export const api = {
   openCourseCounter: (courseId, preferredShift) => json('/enrollments/course-counter', { courseId, preferredShift }),
   openCourseCheckout: (courseId, couponCode, preferredShift) => json('/enrollments/course-checkout',
     { courseId, couponCode: couponCode?.trim() || undefined, preferredShift }),
+  reportStaffTransfer: code => json('/training/registrations/counter/' + id(code) + '/report-transfer', {}),
+  staffCounterStatus: (code, signal) => request('/training/registrations/counter/' + id(code), { signal }),
   staffCounter: body => json('/training/registrations/counter', body),
   staffSearch: (q, signal) => request('/staff/search?q=' + id(q), { signal }),
   staffStudents: (q, signal) => request('/staff/students?q=' + id(q), { signal }),
-  staffRegistrations: (studentId, page, signal, courseId) => request('/training/registrations?' +
-    new URLSearchParams({ page, ...(studentId && { studentId }), ...(courseId && { courseId }) }), { signal }),
+  trainingStudentRegistrations: (studentId, signal) => request('/training/registrations/student?' +
+    new URLSearchParams({ studentId }), { signal }),
+  staffPaidCourses: (studentId, page, signal) => request('/training/registrations/paid-courses?' +
+    new URLSearchParams({ studentId, page }), { signal }),
+  staffRegistrations: (studentId, page, signal, courseId, includeAssigned = false) => request('/training/registrations?' +
+    new URLSearchParams({ page, ...(studentId && { studentId }), ...(courseId && { courseId }), ...(includeAssigned && { includeAssigned }) }), { signal }),
   assignmentClasses: registration => request('/training/registrations/' + id(registration) + '/classes'),
   placementShiftSummary: courseId => request('/training/registrations/shift-summary?courseId=' + id(courseId)),
   placementCounts: () => request('/training/registrations/counts'),
@@ -73,18 +79,13 @@ export const api = {
   confirmFree: code => json('/enrollments/checkout/' + id(code) + '/confirm-free', {}),
   forgotPassword: phone => json('/auth/password/forgot', { phone }),
   resetPassword: data => json('/auth/password/reset', data),
-  passwordResetEmails: () => request('/admin/password-reset-emails'),
   tuitionSummary: signal => request('/enrollments/tuition-summary', { signal }),
-  activeCashShift: () => request('/accounting/shifts/current-status'),
-  searchAccountingInvoices: (q, page, signal) =>
-    request('/accounting/invoices/search?' + new URLSearchParams({ q, page }), { signal }),
+  searchAccountingInvoices: (q, page, signal, filters = {}) =>
+    request('/accounting/invoices/search?' + new URLSearchParams({ q, page, ...filters }), { signal }),
   searchInvoiceClasses: (q, signal) => request('/accounting/invoices/classes?' + new URLSearchParams({ q }), { signal }),
   classInvoices: (classId, signal) => request('/accounting/invoices/classes/' + id(classId), { signal }),
   accountingInvoice: (code, signal) => request('/accounting/invoices/lookup?code=' + encodeURIComponent(code), { signal }),
   yearlyCollections: (year, page) => request('/accounting/tuition/yearly-summary?year=' + id(year) + '&page=' + id(page)),
-  cashShifts: () => request('/accounting/shifts'),
-  openCashShift: data => json('/accounting/shifts', data),
-  closeCashShift: (shiftId, data) => json('/accounting/shifts/' + id(shiftId) + '/close', data),
   revenue: (from, to) => request('/accounting/revenue?from=' + id(from) + '&to=' + id(to)),
   revenueTransactions: (from, to, q, page) => request('/accounting/revenue/transactions?' +
     new URLSearchParams({ from, to, q, page })),
@@ -129,6 +130,9 @@ export const api = {
   registrationClasses: (courseId, signal) => request('/training/registrations/open-classes?' + new URLSearchParams({ courseId }), { signal }),
   createStudent: data => json('/users/students', data),
   createEmployee: data => json('/users/employees', data),
+  roomCatalog: signal => request('/training/room-scheduling/room-catalog', { signal }),
+  createRoom: body => json('/training/room-scheduling/room-catalog', body),
+  deleteRoom: roomId => json('/training/room-scheduling/room-catalog/' + id(roomId), {}, 'DELETE'),
   schedulingClasses: () => request('/training/room-scheduling/classes'),
   vacantRooms: (filters, signal) => request('/training/room-scheduling/vacant-rooms?' + new URLSearchParams(filters), { signal }),
   teacherRoster: classId => request('/academics/teacher/timetable/' + id(classId) + '/roster'),

@@ -13,7 +13,6 @@ import CompletionPage from './pages/CompletionPage.jsx';
 import CollectionsPage from './pages/CollectionsPage.jsx';
 const RevenuePage = React.lazy(() => import('./pages/RevenuePage.jsx'));
 import PasswordRecoveryPage from './pages/PasswordRecoveryPage.jsx';
-import DemoEmailPage from './pages/DemoEmailPage.jsx';
 import CouponsPage from './pages/CouponsPage.jsx';
 import PasswordPage from './pages/PasswordPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
@@ -39,7 +38,7 @@ const menus = {
   TEACHER: ['Giảng viên', [['week', 'Thời khóa biểu'], ['teach', 'Lớp giảng dạy'], ['results', 'Điểm tổng kết']]],
   TRAINING_STAFF: ['Đào tạo', [['my-work', 'Lịch làm việc của tôi'], ['week', 'Lịch giảng dạy'], ['catalog', 'Danh mục đào tạo'], ['rooms', 'Xếp phòng'], ['exams', 'Lịch thi'], ['registrations', 'Đăng ký và xếp lớp'], ['requests', 'Duyệt yêu cầu học viên'], ['results', 'Chốt kết quả cuối khóa'], ['create-student', 'Tạo tài khoản học viên']]],
   ACCOUNTANT: ['Kế toán', [['payment', 'Ghi nhận học phí'], ['requests', 'Hoàn tiền yêu cầu hủy'], ['revenue', 'Báo cáo doanh thu và tài chính'], ['invoice-lookup', 'Tra cứu hóa đơn'], ['online', 'Giao dịch và đối soát online'], ['profile', 'Hồ sơ']]],
-  ADMIN: ['Quản trị viên', [['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['email-demo', 'Email khôi phục demo'], ['admin-catalog', 'Tra cứu khóa học và lớp'], ['revenue', 'Báo cáo tài chính'], ['coupons', 'Mã giảm giá']]],
+  ADMIN: ['Quản trị viên', [['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['admin-catalog', 'Tra cứu khóa học và lớp'], ['revenue', 'Báo cáo tài chính'], ['coupons', 'Mã giảm giá']]],
 };
 const scopes = { STUDENT: 'student', TEACHER: 'teacher', TRAINING_STAFF: 'training' };
 const groups = {
@@ -66,6 +65,36 @@ export default function App() {
   const content = useRef(null);
   const location = useLocation();
   const go = useNavigate();
+  const menuButton = useRef(null);
+  const [mobile, setMobile] = useState(() => matchMedia('(width < 768px)').matches);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [desktopMenu, setDesktopMenu] = useState(true);
+  const menuOpen = mobile ? mobileMenu : desktopMenu;
+
+  function closeMobileMenu() {
+    setMobileMenu(false);
+    menuButton.current?.focus();
+  }
+
+  useEffect(() => {
+    const media = matchMedia('(width < 768px)');
+    function resize() {
+      setMobile(media.matches);
+      setMobileMenu(false);
+    }
+    media.addEventListener('change', resize);
+    resize();
+    return () => media.removeEventListener('change', resize);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenu) return;
+    function onKeyDown(event) {
+      if (event.key === 'Escape' && !event.defaultPrevented) closeMobileMenu();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenu]);
   const [resetToken, setResetToken] = useState(() => {
     const url = new URL(window.location.href);
     const token = url.searchParams.get('reset_token') ?? '';
@@ -76,6 +105,9 @@ export default function App() {
     return token;
   });
   const [user, setUser] = useState(null);
+  useEffect(() => {
+    setMobileMenu(false);
+  }, [location.key, user?.username]);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [invoiceId, setInvoiceId] = useState('');
@@ -158,6 +190,7 @@ export default function App() {
 
   function navigate(key, id, keepOrder = false) {
     if (!links.some(([value]) => value === key)) return;
+    if (mobileMenu) closeMobileMenu();
     content.current?.scrollTo(0, 0);
     setError('');
     if (key === 'tuition') setInvoiceId(id ?? '');
@@ -178,23 +211,47 @@ export default function App() {
 
   return <div className={user ? 'portal-shell' : undefined}>
     <header><div className="header-inner">
-      <div className="brand"><img className="brand-logo" src="/red-english-logo.png?v=2" alt="Red English" width="1254" height="1254" /></div>
+      <div className="portal-brand">
+        {user && <button ref={menuButton} type="button" className="sidebar-toggle"
+          aria-controls="portal-sidebar" aria-expanded={menuOpen}
+          aria-label={menuOpen ? 'Ẩn thanh bên' : 'Mở thanh bên'} onClick={() => {
+            if (mobile) setMobileMenu(!mobileMenu);
+            else setDesktopMenu(!desktopMenu);
+          }}>
+          <span aria-hidden="true">{mobile && menuOpen ? '×' : '☰'}</span>
+        </button>}
+        <div className="brand"><img className="brand-logo" src="/red-english-logo.png?v=2" alt="Red English" width="1254" height="1254" /></div>
+      </div>
       <div className="session">
         {role && <GlobalSearch key={user.username + role} role={role} user={user}
           onNavigate={navigate} onOrder={openSearchOrder} onSearch={showSearchResults} />}
-        <button className="header-theme" onClick={() => setDark(!dark)}>{dark ? 'Chế độ sáng' : 'Chế độ tối'}</button>
+        <button type="button" className="header-theme" onClick={() => setDark(!dark)}
+          title={dark ? 'Chế độ sáng' : 'Chế độ tối'} aria-label={dark ? 'Chế độ sáng' : 'Chế độ tối'}>
+          <span className="header-action-icon" aria-hidden="true">{dark ? '☀' : '☾'}</span>
+          <span className="header-action-label">{dark ? 'Chế độ sáng' : 'Chế độ tối'}</span>
+        </button>
         {user && <>
           {role === 'STUDENT' && <NotificationBell key={user.username} onViewAll={() => navigate("notifications")} />}
           <HeaderIdentity key={user.username + role} user={user} label={menus[role]?.[0]} />
-          <button className="header-logout" onClick={logout} disabled={loggingOut}>Đăng xuất</button>
+          <button type="button" className="header-logout" onClick={logout} disabled={loggingOut}
+            title="Đăng xuất" aria-label="Đăng xuất">
+            <svg className="header-action-icon" width="18" height="18" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+              strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 17l5-5-5-5m5 5H3m12-9h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+            </svg>
+            <span className="header-action-label">Đăng xuất</span>
+          </button>
         </>}
       </div>
     </div></header>
-    <div className={user ? 'portal' : ''}>
-      {user && <aside className="sidebar">
+    <div className={user ? (menuOpen ? 'portal' : 'portal sidebar-collapsed') : ''}>
+      {user && mobile && mobileMenu && <div className="sidebar-backdrop" aria-hidden="true" onClick={closeMobileMenu} />}
+      {user && <aside id="portal-sidebar" className="sidebar" hidden={!menuOpen}>
         {role === 'STUDENT' && <StudentProfile user={user} compact />}
         {roles.length > 1 ? <label>Vai trò<select value={role} onChange={event => {
           const nextRole = event.target.value;
+          if (mobileMenu) closeMobileMenu();
           setSelectedOrder(null);
           go(routeFor(nextRole, menus[nextRole][1][0][0]));
           setError('');
@@ -214,7 +271,7 @@ export default function App() {
               {links.find(([id]) => id === key)?.[1]}
             </button>)}</div>)}</nav>
       </aside>}
-      <main ref={content}>
+      <main ref={content} inert={Boolean(user && mobile && mobileMenu)}>
         {error && <p className="notice" role="alert">{error}</p>}
         {loading && <p role="status">Đang kiểm tra phiên đăng nhập…</p>}
         {!loading && !user && <LoginPage onLogin={session => { setError(''); setUser(session); }} />}
@@ -257,11 +314,10 @@ export default function App() {
         </section>}
         {page === 'admin-catalog' && <ManagementCatalogPage key={context?.id ?? 'catalog'} initialCourse={context?.key === 'admin-catalog' ? context.id : null} onError={onError} />}
         {page === 'coupons' && <CouponsPage onError={onError} />}
-        {page === 'email-demo' && <DemoEmailPage onError={onError} />}
         {page === 'revenue' && <React.Suspense fallback={<p role="status">Đang tải báo cáo…</p>}><RevenuePage onError={onError} /></React.Suspense>}
         {page === 'results' && <CompletionPage key={role} scope={role === 'STUDENT' ? 'student' : role === 'TEACHER' ? 'teacher' : 'training'} onError={onError} />}
         {page === 'registrations' && <TrainingRegistrationsPage key={context?.id?.id ?? context?.id?.courseId ?? 'all'} initialCourse={context?.key === 'registrations' ? context.id?.courseId : null}
-          student={context?.key === 'registrations' && context.id?.id ? context.id : null} onClear={() => navigate('registrations')} onError={onError} />}
+          student={context?.key === 'registrations' && context.id?.id ? context.id : null} onError={onError} />}
         {page === 'requests' && <StudentRequestsPage key={role + (context?.id?.id ?? '')}
           scope={role === 'STUDENT' ? 'student' : role === 'ACCOUNTANT' ? 'accountant' : 'training'} onError={onError}
           student={role === 'ACCOUNTANT' && context?.key === 'requests' ? context.id : null}

@@ -32,6 +32,37 @@ public class RoomSchedulingService {
         this.events = events;
     }
 
+    private static final String ROOM_USAGE = """
+            EXISTS(SELECT 1 FROM lich_hoc l WHERE l.room_id=p.id)
+            OR EXISTS(SELECT 1 FROM lich_thi x WHERE x.exam_format='ONSITE' AND TRIM(x.room)=p.name)
+            """;
+
+    public List<Map<String,Object>> roomCatalog() {
+        return sql.queryForList("SELECT p.id,p.name,p.capacity,p.status,(" + ROOM_USAGE
+                + ") AS assigned FROM phong_hoc p ORDER BY p.name,p.id");
+    }
+
+    public String createRoom(String name, int capacity) {
+        String id = UUID.randomUUID().toString();
+        try {
+            sql.update("INSERT INTO phong_hoc(id,name,capacity) VALUES (?,?,?)",
+                    id,name.strip(),capacity);
+            return id;
+        } catch (org.springframework.dao.DuplicateKeyException conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Tên phòng đã tồn tại.");
+        }
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void deleteRoom(String id) {
+        if (sql.queryForList("SELECT id FROM phong_hoc WHERE id=? FOR UPDATE",id).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy phòng.");
+        }
+        if (sql.update("DELETE p FROM phong_hoc p WHERE p.id=? AND NOT (" + ROOM_USAGE + ")",id)==0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Phòng đã có lịch học hoặc lịch thi.");
+        }
+    }
+
     public List<Map<String, Object>> classes() {
         return sql.queryForList("""
                 SELECT id, class_code, max_students,

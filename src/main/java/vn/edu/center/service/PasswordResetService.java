@@ -156,17 +156,6 @@ public class PasswordResetService {
         return (String)account.get("username");
     }
 
-    public List<Map<String,Object>> outbox() {
-        if (!demo) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        return sql.queryForList("""
-                SELECT e.id,e.recipient,e.subject,e.reset_url AS resetUrl,e.created_at AS createdAt,
-                       NULLIF(e.expires_at,'9999-12-31 23:59:59') AS expiresAt,
-                       (r.token_hash=e.token_hash AND r.used_at IS NULL AND r.expires_at>CURRENT_TIMESTAMP(6)) AS valid
-                FROM demo_email_outbox e LEFT JOIN password_reset r ON r.account_id=e.account_id
-                ORDER BY e.created_at DESC,e.id DESC LIMIT 100
-                """);
-    }
-
     private String hash(String token) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8))); }
         catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }

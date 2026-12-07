@@ -1,2 +1,0 @@
-ALTER TABLE don_thanh_toan
-    ADD COLUMN auto_place BOOLEAN NOT NULL DEFAULT FALSE;

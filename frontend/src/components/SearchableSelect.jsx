@@ -6,7 +6,7 @@ export const normalizeSearch = value =>
 
 export default function SearchableSelect({
   label, options, value, onChange, name, required, disabled,
-  placeholder = 'Gõ để tìm hoặc chọn', onQueryChange, pending, emptyAction, emptyText = 'Không có lựa chọn phù hợp.',
+  placeholder = 'Gõ để tìm hoặc chọn', onQueryChange, clearOnEmpty = false, pending, emptyAction, emptyText = 'Không có lựa chọn phù hợp.',
 }) {
   const inputId = useId();
   const listId = inputId + '-options';
@@ -76,6 +76,7 @@ export default function SearchableSelect({
           setDraft(event.target.value);
           setActiveIndex(-1);
           onQueryChange?.(event.target.value);
+          if (clearOnEmpty && value && !event.target.value.trim()) onChange('', { value: '' });
         }} />
       <span aria-hidden="true">▾</span>
     </div>

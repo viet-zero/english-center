@@ -59,6 +59,8 @@ function ClassInvoices({ data, onBack, onReceipt, onError }) {
 
 export default function AccountingInvoicesPage({ onError, initialCode }) {
   const [query, setQuery] = useState(initialCode ?? '');
+  const [filters, setFilters] = useState({ from: '', to: '', status: '' });
+  const invalidRange = Boolean(filters.from && filters.to && filters.from > filters.to);
   const [page, setPage] = useState(1);
   const [results, setResults] = useState(null);
   const [submitClass, setSubmitClass] = useState(false);
@@ -85,20 +87,20 @@ export default function AccountingInvoicesPage({ onError, initialCode }) {
 
   useEffect(() => {
     const term = query.trim();
-    if (!term) return;
+    if (invalidRange) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      Promise.all([api.searchAccountingInvoices(term, page, controller.signal),
-        api.searchInvoiceClasses(term, controller.signal).catch(error => {
+      Promise.all([api.searchAccountingInvoices(term, page, controller.signal, Object.fromEntries(Object.entries(filters).filter(([, value]) => value))),
+        term ? api.searchInvoiceClasses(term, controller.signal).catch(error => {
           if (error.status === 404) return [];
           throw error;
-        })])
+        }) : []])
         .then(([invoices, classes]) => {
           if (!controller.signal.aborted) setResults({ invoices, classes });
         }).catch(error => showError(error, controller.signal));
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [query, page, onError]);
+  }, [query, page, filters, invalidRange, onError]);
 
   useEffect(() => {
     if (!submitClass || !results) return;
@@ -136,9 +138,9 @@ export default function AccountingInvoicesPage({ onError, initialCode }) {
     if (query.trim() && !classId) setSubmitClass(true);
   }
 
+  function changeFilter(key, value) { resetClass(); setResults(null); setPage(1); setFilters(previous => ({ ...previous, [key]: value })); }
   function turnPage(next) { setResults(null); setLookupError(''); setPage(next); }
   const { invoices, classes = [] } = results ?? {};
-  const groups = Map.groupBy(invoices?.items ?? [], row => row.studentId ?? row.studentCode);
   return <section className="panel accounting-workspace">
     <h1>Tra cứu hóa đơn &amp; biên lai</h1>
     <form className="accounting-search" onSubmit={openMatchingClass}>
@@ -148,12 +150,20 @@ export default function AccountingInvoicesPage({ onError, initialCode }) {
         }} maxLength={100} placeholder="Nhập tên học viên, số điện thoại, mã hóa đơn, hoặc tên lớp..." />
       <button type="submit" disabled={!query.trim() || Boolean(classId)}>Tra cứu</button>
     </form>
+    <div className="fields">
+      <label>Từ ngày<input type="date" value={filters.from} onChange={event => changeFilter('from', event.target.value)} /></label>
+      <label>Đến ngày<input type="date" value={filters.to} onChange={event => changeFilter('to', event.target.value)} /></label>
+      <label>Trạng thái<select value={filters.status} onChange={event => changeFilter('status', event.target.value)}>
+        <option value="">Tất cả</option><option value="PAID">Đã thanh toán</option><option value="REFUNDED">Đã hoàn tiền</option>
+      </select></label>
+    </div>
+    {invalidRange && <p role="alert">Đến ngày phải bằng hoặc sau Từ ngày.</p>}
     <div className="accounting-results" tabIndex={0} aria-label="Kết quả tra cứu">
       {lookupError && <p role="alert">{lookupError}</p>}
       {classId ? (classResult ? <ClassInvoices data={classResult} onBack={resetClass} onReceipt={setPreview} onError={onError} />
         : lookupError ? <button type="button" onClick={resetClass}>← Kết quả tìm kiếm</button>
           : <p role="status">Đang tải bảng kê lớp…</p>) : <>
-        {query.trim() && !results && !lookupError && <p role="status">Đang tra cứu…</p>}
+        {!invalidRange && !results && !lookupError && <p role="status">Đang tra cứu…</p>}
         {results && !invoices.total && !classes.length && <p>Không tìm thấy hóa đơn hoặc lớp phù hợp.</p>}
         {classes.length > 0 && <section>
           <h2>Lớp học</h2>
@@ -162,20 +172,23 @@ export default function AccountingInvoicesPage({ onError, initialCode }) {
             <strong>{item.classCode}</strong><small>{item.courseName} · {item.moduleName}</small>
           </button>)}</div>
         </section>}
-        {invoices?.total > 0 && <p>{invoices.total} hóa đơn</p>}
-        {[...groups].map(([id, rows]) => <section key={id}>
-          <h2>Học viên: {rows[0].studentName} {rows[0].phone && <small>(SĐT: {rows[0].phone})</small>}</h2>
-          <PaginatedTable label={'Hóa đơn của ' + rows[0].studentName} rows={rows} rowKey={invoice => invoice.id}
-            columns={[
-              { label: 'Mã hóa đơn', render: invoice => invoiceCode(invoice.invoiceNumber) },
-              { label: 'Mã học viên', render: invoice => invoice.studentCode },
-              { label: 'Phải đóng', render: invoice => money(invoice.totalDue) },
-              { label: 'Đã thu', render: invoice => money(invoice.totalPaid) },
-              { label: 'Trạng thái', render: invoice => statuses[invoice.status] ?? invoice.status },
-              { label: 'Biên lai', render: invoice => <button type="button" className="secondary"
-                disabled={Number(invoice.totalPaid) <= 0} onClick={() => setPreview(invoice)}>In biên lai</button> },
-            ]} />
-        </section>)}
+        {invoices?.total > 0 && <p>{!query.trim() && <strong>Hóa đơn gần đây · </strong>}{invoices.total} hóa đơn</p>}
+        {invoices?.items.length > 0 && <PaginatedTable label={query.trim() ? 'Kết quả hóa đơn' : 'Hóa đơn gần đây'}
+          rows={invoices.items} rowKey={invoice => invoice.id} columns={[
+            { label: 'Mã hóa đơn', render: invoice => invoiceCode(invoice.invoiceNumber) },
+            { label: 'Học viên', render: invoice => invoice.studentName },
+            { label: 'Khóa học / Lớp', render: invoice => invoice.courseName || '—' },
+            { label: 'Tổng tiền', render: invoice => money(invoice.totalDue) },
+            { label: 'Ngày thanh toán', render: invoice => dateTime(invoice.paidAt) },
+            { label: 'Trạng thái', render: invoice => statuses[invoice.status] ?? invoice.status },
+            { label: 'Thao tác', render: invoice => <div className="action-row">
+              <button type="button" className="secondary" disabled={!invoice.paidAt} onClick={() => setPreview(invoice)}>In biên lai</button>
+              <button type="button" className="outline" onClick={() => {
+                setLookupError('');
+                api.accountingInvoice(invoiceCode(invoice.invoiceNumber)).then(setDetail).catch(onError);
+              }}>Xem chi tiết</button>
+            </div> },
+          ]} />}
         {invoices?.total > 20 && <div className="action-row pager">
           <button type="button" disabled={invoices.page <= 1} onClick={() => turnPage(invoices.page - 1)}>Trang trước</button>
           <span>Trang {invoices.page}/{Math.ceil(invoices.total / 20)}</span>

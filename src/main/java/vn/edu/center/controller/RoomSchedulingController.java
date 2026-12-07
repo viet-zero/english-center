@@ -28,6 +28,22 @@ public class RoomSchedulingController {
         this.scheduling = scheduling;
     }
 
+    @GetMapping("/room-catalog")
+    public List<Map<String,Object>> roomCatalog() { return scheduling.roomCatalog(); }
+
+    @PostMapping("/room-catalog")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,String> createRoom(@Valid @RequestBody RoomRequest body) {
+        return Map.of("id",scheduling.createRoom(body.name(),body.capacity()));
+    }
+
+    @DeleteMapping("/room-catalog/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteRoom(@PathVariable String id) { scheduling.deleteRoom(id); }
+
+    public record RoomRequest(@NotBlank @Size(max=100) String name,
+            @NotNull @jakarta.validation.constraints.Positive Integer capacity) {}
+
     @GetMapping("/classes")
     public List<Map<String, Object>> classes() {
         return scheduling.classes();
