@@ -15,23 +15,14 @@ import vn.edu.center.service.AccountDetailsService.SessionAccount;
 public class AuthController {
     private final JdbcTemplate sql;
 
-    private final vn.edu.center.service.CashShiftService shifts;
-    private final vn.edu.center.service.CurrentUserService users;
 
-    public AuthController(JdbcTemplate sql, vn.edu.center.service.CashShiftService shifts, vn.edu.center.service.CurrentUserService users) {
+    public AuthController(JdbcTemplate sql) {
         this.sql = sql;
-        this.shifts = shifts;
-        this.users = users;
     }
 
     @GetMapping("/csrf")
     public CsrfResponse csrf(CsrfToken csrfToken) {
         return new CsrfResponse(csrfToken.getHeaderName(), csrfToken.getToken());
-    }
-
-    @GetMapping("/header-shift")
-    public java.util.Map<String,Boolean> headerShift(Authentication authentication) {
-        return java.util.Map.of("has_active_shift",shifts.hasActiveShift(users.employeeId(authentication)));
     }
 
     @GetMapping("/me")

@@ -1,4 +1,3 @@
-import NumericInput from '../components/NumericInput.jsx';
 import React, { useEffect, useState } from 'react';
 import ActionDialog from '../components/ActionDialog.jsx';
 import PaginatedTable from '../components/PaginatedTable.jsx';
@@ -76,26 +75,26 @@ export default function CollectionsPage({ onError, course }) {
 
   async function confirm(event) {
     event.preventDefault();
-    if (busy || method !== 'CASH') return;
-    const fields = new FormData(event.currentTarget);
+    if (busy || method !== 'CASH' || !selection?.order) return;
     setBusy(true);
     setFormError('');
     try {
       const { order, reference } = selection;
-      const invoiceId = order?.invoiceId ?? fields.get('invoiceId').trim();
+      const invoiceId = order.invoiceId;
       const payment = await api.pay(invoiceId, {
         method: 'CASH',
-        amount: order?.amount ?? fields.get('amount'),
+        amount: order.amount,
         referenceCode: reference,
       });
       setSelection(null);
-      setReceipt({ invoiceId, invoiceNumber: order?.invoiceNumber, heading: 'Đã ghi nhận ' + money(payment.amount) + '.' });
+      setReceipt({ invoiceId, invoiceNumber: order.invoiceNumber, heading: 'Đã ghi nhận ' + money(payment.amount) + '.' });
       setVersion(value => value + 1);
     } catch (error) { setFormError(error.message); }
     finally { setBusy(false); }
   }
 
   const open = order => {
+    if (!order?.invoiceId) return;
     setMethod('CASH');
     setQr(null);
     setFormError('');
@@ -103,8 +102,7 @@ export default function CollectionsPage({ onError, course }) {
       Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')) });
   };
   return <section className="panel">
-    <div className="action-row"><h1>Ghi nhận học phí</h1>
-      <button type="button" onClick={() => open(null)}>Ghi nhận khoản thu</button></div>
+    <h1>Quản lý thu học phí</h1>
     <label>Năm báo cáo<select value={year} onChange={event => { setData(null); setYear(Number(event.target.value)); setReceiptPage(1); }}>
       {Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - i).map(value => <option key={value}>{value}</option>)}
     </select></label>
@@ -146,20 +144,14 @@ export default function CollectionsPage({ onError, course }) {
     </div>}
     {selection && <ActionDialog title="Xác nhận thu học phí" busy={busy} onClose={() => setSelection(null)}>
       <form onSubmit={confirm}><fieldset disabled={busy}>
-        {selection.order ? <>
-          <p>{selection.order.studentName}</p>
-          <div className="fields">
-            <label>Mã hóa đơn<input readOnly value={'HD' + selection.order.invoiceNumber} /></label>
-            <label>Số tiền còn phải đóng<input readOnly value={money(selection.order.amount)} /></label>
-          </div>
-        </> :
-          <div className="fields">
-            <label>Mã hóa đơn nội bộ<input name="invoiceId" required maxLength={36} /></label>
-            <label>Toàn bộ số tiền còn phải đóng<NumericInput name="amount" min="0.01" step="0.01" required /></label>
-          </div>}
+        <p>{selection.order.studentName}</p>
+        <div className="fields">
+          <label>Mã hóa đơn<input readOnly value={'HD' + selection.order.invoiceNumber} /></label>
+          <label>Số tiền còn phải đóng<input readOnly value={money(selection.order.amount)} /></label>
+        </div>
         <label>Phương thức<select value={method} onChange={event => chooseMethod(event.target.value)}>
           <option value="CASH">Tiền mặt</option>
-          {selection.order && <option value="BANK_TRANSFER">Chuyển khoản VietQR</option>}
+          <option value="BANK_TRANSFER">Chuyển khoản VietQR</option>
         </select></label>
         {method === 'BANK_TRANSFER' && qr?.status === 'PENDING' && <>
           {qr.qrUrl ? <img width="240" style={{ display: 'block', maxWidth: '100%', marginInline: 'auto' }} src={qr.qrUrl}

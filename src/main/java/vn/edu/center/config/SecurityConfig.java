@@ -26,9 +26,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico",
                         "/api/auth/csrf", "/api/certificates/verify/*").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/password/forgot", "/api/auth/password/reset").permitAll()
-                .requestMatchers("/api/admin/password-reset-emails").hasRole("ADMIN")
                 .requestMatchers("/api/admin/work-schedule", "/api/admin/work-schedule/**").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.GET, "/api/auth/header-shift").hasAnyRole("ACCOUNTANT", "TRAINING_STAFF")
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/auth/password").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/admin/catalog/**").hasRole("ADMIN")

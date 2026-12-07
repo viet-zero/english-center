@@ -16,7 +16,7 @@ public class StaffEnrollmentService {
             SELECT e.id,e.student_id AS studentId,e.class_id AS classId,e.status,u.full_name AS fullName,
                    c.class_code AS classCode,co.id AS courseId,c.start_date AS startDate,
                    c.finalized_at AS finalizedAt,m.name AS moduleName,co.name AS courseName,e.preferred_shift AS preferredShift,
-                   e.preferred_sessions AS preferredSessions,co.status AS courseStatus, h.status AS invoiceStatus, h.id AS invoiceId, h.total_paid AS paidAmount,
+                   e.preferred_sessions AS preferredSessions,e.preferred_days AS preferredDays,co.status AS courseStatus, h.status AS invoiceStatus, h.id AS invoiceId, h.total_paid AS paidAmount,
                    (c.start_date>CURRENT_DATE) AS beforeStart
             FROM dang_ky_hoc_phan e JOIN hoc_vien s ON s.id=e.student_id
             JOIN nguoi_dung u ON u.id=s.user_id LEFT JOIN lop_hoc c ON c.id=e.class_id
@@ -38,15 +38,40 @@ public class StaffEnrollmentService {
         return enrollments.openCounter(studentId,courseId,classId,shift,sessions,creator,autoPlace);
     }
 
+    public boolean allowsSelfConfirmation() {
+        return enrollments.allowsSelfConfirmation();
+    }
+
+    public void requireOwnCounter(long code, String employee) {
+        if (sql.queryForObject("""
+                SELECT COUNT(*) FROM don_thanh_toan WHERE order_code=? AND provider='COUNTER' AND created_by_staff_id=?
+                """, Long.class,code,employee)==0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy đơn do bạn đăng ký hộ.");
+        }
+    }
+
+    public void savePreferredDays(String invoiceId, java.util.Set<Integer> days) {
+        String value = days.stream().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+        sql.update("""
+                UPDATE dang_ky_hoc_phan e JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id
+                SET e.preferred_days=? WHERE d.invoice_id=? AND e.status='PENDING_PAYMENT'
+                """, value, invoiceId);
+    }
     public List<Map<String, Object>> students(String term) {
         String q = term.strip();
-        if (q.isEmpty() || q.length()>100) return List.of();
+        if (q.length()>100) return List.of();
+        if (q.isEmpty()) return sql.queryForList("""
+                SELECT s.id,s.student_code AS studentCode,u.full_name AS fullName,u.phone
+                FROM hoc_vien s JOIN nguoi_dung u ON u.id=s.user_id
+                ORDER BY (SELECT MAX(e.registered_at) FROM dang_ky_hoc_phan e WHERE e.student_id=s.id) DESC,
+                         s.student_code DESC,s.id LIMIT 8
+                """);
         String phone = q.matches("[+0-9 .()-]+") ? q.replaceAll("\\D", "") : "";
         return sql.queryForList("""
                 SELECT s.id,s.student_code AS studentCode,u.full_name AS fullName,u.phone
                 FROM hoc_vien s JOIN nguoi_dung u ON u.id=s.user_id
                 WHERE LOCATE(CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci,
-                             CONVERT(u.full_name USING utf8mb4) COLLATE utf8mb4_0900_ai_ci)>0
+                             CONVERT(CONCAT_WS(' ',u.full_name,s.student_code,u.email) USING utf8mb4) COLLATE utf8mb4_0900_ai_ci)>0
                    OR (?<>'' AND LOCATE(?,REGEXP_REPLACE(COALESCE(u.phone,''),'[^0-9]',''))>0)
                 ORDER BY (u.phone=?) DESC,u.full_name,s.id LIMIT 5
                 """, q, phone, phone, phone);
@@ -99,7 +124,32 @@ public class StaffEnrollmentService {
                 """.formatted(LESSON_SHIFT), courseId);
     }
 
-    public List<Map<String, Object>> registrations(String studentId, String courseId, int page) {
+    @Transactional(readOnly=true)
+    public Map<String,Object> studentRegistrations(String studentId) {
+        var person = sql.queryForList("""
+                SELECT s.id,s.student_code AS studentCode,u.full_name AS fullName,u.phone
+                FROM hoc_vien s JOIN nguoi_dung u ON u.id=s.user_id WHERE s.id=?
+                """,studentId).stream().findFirst().orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy học viên."));
+        var items = new java.util.ArrayList<Map<String,Object>>();
+        for (String status : List.of("MY_COURSES","PENDING")) {
+            for (int page = 1; ; page++) {
+                var result = enrollments.browseOrders(studentId,page,"",status,null,null,"newest");
+                items.addAll(result.items());
+                if (page * 20L >= result.total()) break;
+            }
+        }
+        return Map.of("student",person,"items",items);
+    }
+
+    public EnrollmentService.OrderPage paidCourses(String studentId, int page) {
+        if (studentId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn học viên.");
+        }
+        return enrollments.browseOrders(studentId, page, "", "MY_COURSES", null, null, "newest");
+    }
+
+    public List<Map<String, Object>> registrations(String studentId, String courseId, int page, boolean includeAssigned) {
         long offset = (Math.max(1L,page)-1)*20;
         String tail = " ORDER BY e.registered_at DESC,e.id DESC LIMIT 20 OFFSET ?";
         if (courseId == null) {
@@ -107,8 +157,8 @@ public class StaffEnrollmentService {
             return sql.queryForList(REGISTRATION + " WHERE s.id=?" + tail, studentId, offset);
         }
         return sql.queryForList(REGISTRATION + """
-                WHERE co.id=? AND e.status='PAID_PENDING_ASSIGNMENT' AND (? IS NULL OR s.id=?)
-                """ + tail,courseId,studentId,studentId,offset);
+                WHERE co.id=? AND h.status='PAID' AND (e.status='PAID_PENDING_ASSIGNMENT' OR (? AND e.status IN ('CONFIRMED','COMPLETED'))) AND (? IS NULL OR s.id=?)
+                """ + tail,courseId,includeAssigned,studentId,studentId,offset);
     }
 
     public List<Map<String,Object>> openClasses(String courseId) {
@@ -119,7 +169,10 @@ public class StaffEnrollmentService {
                     (SELECT GROUP_CONCAT(DISTINCT WEEKDAY(l.lesson_date)+2 ORDER BY WEEKDAY(l.lesson_date)+2)
                         FROM lich_hoc l WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS weekdays,
                     (SELECT GROUP_CONCAT(DISTINCT %s) FROM lich_hoc l
-                        WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS shifts
+                        WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS shifts,
+                    (SELECT GROUP_CONCAT(DISTINCT CONCAT(LEFT(l.start_time,5),'–',LEFT(l.end_time,5))
+                        ORDER BY l.start_time,l.end_time SEPARATOR ', ')
+                        FROM lich_hoc l WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS lessonTimes
                 FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
                 WHERE m.course_id=? AND k.status='ACTIVE' AND m.status='ACTIVE'
                   AND c.status='OPEN' AND c.finalized_at IS NULL AND c.start_date>CURRENT_DATE

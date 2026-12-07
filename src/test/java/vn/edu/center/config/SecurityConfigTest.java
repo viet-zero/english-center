@@ -170,10 +170,6 @@ class SecurityConfigTest {
             return mock(vn.edu.center.service.LoginAttemptService.class,withSettings().mockMaker("mock-maker-subclass"));
         }
 
-        @Bean
-        vn.edu.center.service.CashShiftService shifts() {
-            return mock(vn.edu.center.service.CashShiftService.class, withSettings().mockMaker("mock-maker-subclass"));
-        }
 
         @Bean
         vn.edu.center.service.CurrentUserService users() {

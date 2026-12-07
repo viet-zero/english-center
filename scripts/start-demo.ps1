@@ -66,7 +66,6 @@ try {
         $env:SEPAY_DEMO = 'true'
         $sepayConfig = Join-Path $projectDir 'config\sepay.local.ps1'
         if (!$Exam -and (Test-Path -LiteralPath $sepayConfig)) { . $sepayConfig }
-        $env:AUTH_EMAIL_DEMO = 'true'
         $brevoConfig = Join-Path $projectDir 'config\brevo.local.ps1'
         if ($Exam) {
             & (Join-Path $PSScriptRoot 'initialize-exam-db.ps1') -MySqlPort $MySqlPort
@@ -105,9 +104,9 @@ try {
         $schemaError = Select-String -LiteralPath $backendLog -SimpleMatch 'Schema-validation: missing column' |
             Select-Object -Last 1
         if ($schemaError.Line -match 'missing column \[tuition\] in table \[khoa_hoc\]') {
-            Write-Host 'Database is missing course tuition. Run database/23-course-tuition.sql, then database/24-course-registration-scope.sql in MySQL Workbench.' -ForegroundColor Yellow
+            Write-Host 'Database is missing course tuition. Compare your database with database/english-center.sql.' -ForegroundColor Yellow
         } elseif ($schemaError.Line -match 'missing column \[course_priced\] in table \[dang_ky_hoc_phan\]') {
-            Write-Host 'Database is missing registration scope. Run database/24-course-registration-scope.sql in MySQL Workbench.' -ForegroundColor Yellow
+            Write-Host 'Database is missing registration scope. Compare your database with database/english-center.sql.' -ForegroundColor Yellow
         }
     }
     exit 1

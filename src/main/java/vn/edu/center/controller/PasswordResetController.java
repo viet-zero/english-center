@@ -32,9 +32,6 @@ public class PasswordResetController {
         }
     }
 
-    @GetMapping("/api/admin/password-reset-emails")
-    public List<Map<String,Object>> outbox() { return resets.outbox(); }
-
     public record Forgot(@NotBlank @jakarta.validation.constraints.Pattern(regexp="[0-9]{9,15}") String phone) {}
     public record Reset(@NotBlank @jakarta.validation.constraints.Pattern(regexp="[A-Za-z0-9_-]{43}") String token,
             @NotBlank @Size(min=8,max=72) String newPassword,

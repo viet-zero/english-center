@@ -27,8 +27,8 @@ function openDatePicker(event) {
 }
 export default function StudentOrdersPage({ active, mode, selected, onSelect, onNavigate, onError }) {
   const purchased = mode === 'orders';
-  const fixedStatus = purchased ? 'PAID' : mode === 'paid' ? 'PAID_OR_REPORTED' : '';
-  const heading = purchased ? 'Khóa học' : mode === 'paid' ? 'Đã thanh toán' : 'Lịch sử thanh toán';
+  const fixedStatus = purchased ? 'MY_COURSES' : mode === 'paid' ? 'PAID_OR_REPORTED' : '';
+  const heading = purchased ? 'Khóa học của tôi' : mode === 'paid' ? 'Đã thanh toán' : 'Lịch sử thanh toán';
   const [filters, setFilters] = useState(empty);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState('newest');
@@ -41,12 +41,12 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
 
   useEffect(() => { setTab('payment'); }, [orderCode]);
   useEffect(() => {
-    if (!active || !orderCode) return;
+    if (!active || purchased || !orderCode) return;
     const controller = new AbortController();
     api.checkoutStatus(orderCode, controller.signal)
       .then(setCheckout).catch(error => { if (!controller.signal.aborted) onError(error); });
     return () => controller.abort();
-  }, [active, orderCode, onError]);
+  }, [active, purchased, orderCode, onError]);
   useEffect(() => {
     if (!active || orderCode || invalidDate) return;
     const controller = new AbortController();
@@ -64,9 +64,9 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
     setFilters(previous => ({ ...previous, [key]: value }));
   }
 
-  const details = String(checkout?.orderCode) === String(orderCode) ? checkout : selected;
+  const details = !purchased && checkout?.orderCode != null && String(checkout.orderCode) === String(orderCode) ? checkout : selected;
   const detailDialog = selected && <ActionDialog title={selected.courseName} onClose={() => onSelect(null)}>
-    <p>Đơn <code>{selected.orderCode}</code> · {date(selected.createdAt)} <StatusBadge status={orderStatus(details)} /></p>
+    <p>{selected.orderCode ? 'Đơn ' : 'Hóa đơn '}<code>{selected.orderCode ?? selected.invoiceCode}</code> · {date(selected.createdAt)} <StatusBadge status={orderStatus(details)} /></p>
     <div className="action-row" aria-label="Thông tin đơn">
       {[['payment', 'Thanh toán'], ['class', 'Lớp học'], ['request', 'Yêu cầu']].map(([key, label]) =>
         <button type="button" className="secondary" aria-pressed={tab === key}
@@ -123,7 +123,7 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
       {!busy && !data.items.length && <p>Chưa tìm thấy đăng ký. Thử đổi từ khóa hoặc bỏ bớt bộ lọc.</p>}
       {!busy && data.items.length > 0 && <>
         {purchased ? <div className="course-gallery">
-          {data.items.map(item => <article className="course-tile" key={item.orderCode}>
+          {data.items.map(item => <article className="course-tile" key={item.enrollmentId ?? item.orderCode}>
             <CourseCover src={item.courseImageUrl} />
             <div className="course-tile-body">
               <h2>{item.courseName}</h2>

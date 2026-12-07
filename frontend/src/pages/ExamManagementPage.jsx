@@ -138,7 +138,9 @@ function JointExam({ group, people, now, onClose, onSaved }) {
       .catch(failure => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [original]);
-  const courses = new Map(options?.classes.map(item => [item.courseId, item.courseName]));
+  const courses = new Map((options?.courses ?? []).map(item => [item.id, item.name]));
+  for (const item of options?.classes ?? []) courses.set(item.courseId, item.courseName);
+  const courseClasses = (options?.classes ?? []).filter(item => item.courseId === course);
   const seats = (options?.classes ?? []).filter(item => classes.includes(item.id)).reduce((total, item) => total + Number(item.students), 0);
   async function submit(event) {
     event.preventDefault();
@@ -162,8 +164,11 @@ function JointExam({ group, people, now, onClose, onSaved }) {
       <label>Khóa học<select value={course} disabled={Boolean(original)} required onChange={event => {
         setCourse(event.target.value); setClasses([]); setRoom('');
       }}><option value="">Chọn khóa học</option>{[...courses].map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-      {course && <fieldset><legend>Chọn ít nhất hai lớp</legend>
-        {(options?.classes ?? []).filter(item => item.courseId === course).map(item => <label className="check" key={item.id}>
+      {course && <fieldset><legend>Chọn lớp dự thi</legend>
+        {!original && courseClasses.length === 0 && <p role="status">
+          Khóa học chưa có lớp đủ điều kiện. Hãy tạo lớp trước khi lập lịch thi.
+        </p>}
+        {courseClasses.map(item => <label className="check" key={item.id}>
           <input type="checkbox" disabled={Boolean(original)} checked={classes.includes(item.id)} onChange={event => {
             setClasses(event.target.checked ? [...classes, item.id] : classes.filter(id => id !== item.id));
             setRoom('');
@@ -183,7 +188,7 @@ function JointExam({ group, people, now, onClose, onSaved }) {
         {options?.rooms.filter(item => item.capacity >= seats).map(item => <option key={item.id} value={item.id}>{item.name} · {item.capacity} chỗ</option>)}
       </select></label>
       <Invigilators people={people} selected={proctors} onChange={setProctors} />
-      <button disabled={classes.length < 2 || !proctors.length}>{original ? "Lưu lịch cả nhóm" : "Tạo lịch thi"}</button>
+      <button disabled={!classes.length || !proctors.length}>{original ? "Lưu lịch cả nhóm" : "Tạo lịch thi"}</button>
     </fieldset></form>
     {error && <p role="alert">{error}</p>}
   </ActionDialog>;

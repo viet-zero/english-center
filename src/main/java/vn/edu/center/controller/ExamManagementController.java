@@ -101,7 +101,9 @@ public class ExamManagementController {
 
     @GetMapping("/options")
     public Map<String,Object> batchOptions() {
-        return Map.of("classes",sql.queryForList("""
+        return Map.of("courses",sql.queryForList("""
+                SELECT id,name FROM khoa_hoc WHERE status='ACTIVE' AND catalog_listed=TRUE ORDER BY name
+                """),"classes",sql.queryForList("""
                 SELECT c.id,c.class_code AS classCode,k.id AS courseId,k.name AS courseName,
                        (SELECT COUNT(*) FROM dang_ky_hoc_phan e WHERE e.class_id=c.id AND e.status='CONFIRMED') AS students
                 FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
@@ -238,7 +240,7 @@ public class ExamManagementController {
         return examBadRequest(switch (name.substring(name.lastIndexOf('.') + 1)) {
             case "title" -> "Nhập tên kỳ thi, tối đa 150 ký tự.";
             case "courseId" -> "Hãy chọn khóa học.";
-            case "classIds" -> "Hãy chọn từ 2 đến 30 lớp để thi ghép.";
+            case "classIds" -> "Hãy chọn ít nhất một lớp.";
             case "roomId" -> "Hãy chọn phòng thi.";
             case "startsAt" -> "Hãy nhập ngày giờ bắt đầu hợp lệ.";
             case "endsAt" -> "Hãy nhập ngày giờ kết thúc hợp lệ.";
@@ -251,7 +253,7 @@ public class ExamManagementController {
         return ResponseEntity.badRequest().body(ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,detail));
     }
 
-    public record JointUpdate(@NotNull @Valid JointExam exam,@NotNull @Size(min=2,max=30) Set<String> examIds,
+    public record JointUpdate(@NotNull @Valid JointExam exam,@NotNull @Size(min=1) Set<String> examIds,
             @NotBlank @Size(max=150) String expectedTitle,@NotBlank @Size(max=100) String expectedRoom,
             @NotNull java.time.LocalDateTime expectedStart,@NotNull java.time.LocalDateTime expectedEnd) {}
 
@@ -262,7 +264,7 @@ public class ExamManagementController {
     }
 
     public record JointExam(@NotBlank @Size(max=150) String title,@NotBlank @Size(max=36) String courseId,
-            @NotNull @Size(min=2,max=30) Set<@NotBlank @Size(max=36) String> classIds,
+            @NotNull @Size(min=1) Set<@NotBlank @Size(max=36) String> classIds,
             @NotBlank @Size(max=36) String roomId,@NotNull java.time.LocalDateTime startsAt,
             @NotNull java.time.LocalDateTime endsAt,@NotNull @Size(min=1,max=30) Set<@NotBlank @Size(max=36) String> invigilatorIds) {}
 

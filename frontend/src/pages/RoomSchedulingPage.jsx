@@ -20,6 +20,39 @@ export default function RoomSchedulingPage({ onError }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [rooms, setRooms] = useState(null);
+  const [roomEditor, setRoomEditor] = useState(null);
+  const [catalogError, setCatalogError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.roomCatalog(controller.signal).then(items => {
+      if (!controller.signal.aborted) setRooms(items);
+    }).catch(failure => {
+      if (!controller.signal.aborted) setCatalogError(failure.message);
+    });
+    return () => controller.abort();
+  }, [revision]);
+
+  async function saveRoom(event) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setCatalogError('');
+    try {
+      if (roomEditor.id) await api.deleteRoom(roomEditor.id);
+      else await api.createRoom({ name: form.get('name').trim(), capacity: Number(form.get('capacity')) });
+      setMessage(roomEditor.id ? 'Đã xóa phòng.' : 'Đã thêm phòng.');
+      setRoomEditor(null);
+      setPreview(null);
+      setRevision(value => value + 1);
+    } catch (failure) {
+      setCatalogError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   const valid = classId && Number.isInteger(Number(total)) && Number(total) >= 1 && Number(total) <= 365 && days.length;
 
   useEffect(() => {
@@ -94,6 +127,33 @@ export default function RoomSchedulingPage({ onError }) {
 
   return <section className="panel">
     <h1>Xếp phòng học</h1>
+    <section className="detail-section">
+      <div className="action-row">
+        <h2>Danh sách phòng học</h2>
+        <button type="button" disabled={busy} onClick={() => { setCatalogError(''); setRoomEditor({}); }}>Thêm phòng</button>
+      </div>
+      {catalogError && !roomEditor && <p role="alert">{catalogError}</p>}
+      {!rooms ? (!catalogError && <p role="status">Đang tải phòng học…</p>)
+        : !rooms.length ? <p>Chưa có phòng học.</p> : <div className="table-scroll"><table className="orders-table">
+          <thead><tr><th scope="col">Phòng</th><th scope="col">Sức chứa</th><th scope="col">Thao tác</th></tr></thead>
+          <tbody>{rooms.map(room => <tr key={room.id}>
+            <td>{room.name}</td><td>{room.capacity} chỗ</td>
+            <td>{room.assigned ? 'Đã có lịch' : <button type="button" className="outline" disabled={busy}
+              onClick={() => { setCatalogError(''); setRoomEditor(room); }}>Xóa phòng</button>}</td>
+          </tr>)}</tbody>
+        </table></div>}
+    </section>
+    {roomEditor && <ActionDialog title={roomEditor.id ? 'Xóa phòng' : 'Thêm phòng học'}
+      busy={busy} onClose={() => { setRoomEditor(null); setCatalogError(''); }}>
+      <form onSubmit={saveRoom}>
+        {roomEditor.id ? <p>Xóa phòng <strong>{roomEditor.name}</strong> khỏi danh mục?</p> : <>
+          <label>Tên phòng<input name="name" required maxLength={100} /></label>
+          <label>Sức chứa<input name="capacity" type="number" required min={1} max={2147483647} /></label>
+        </>}
+        {catalogError && <p role="alert">{catalogError}</p>}
+        <button type="submit" disabled={busy}>{roomEditor.id ? 'Xác nhận xóa' : 'Lưu phòng'}</button>
+      </form>
+    </ActionDialog>}
     <fieldset disabled={busy}>
       <div className="fields">
         <SearchableSelect label="Lớp học" value={classId} onChange={value => change(setClassId, value)}

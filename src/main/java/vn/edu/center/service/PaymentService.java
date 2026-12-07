@@ -20,18 +20,16 @@ public class PaymentService {
     private final PaymentRepository payments;
 
     private final NotificationService notifications;
-    private final CashShiftService shifts;
 
     private final StaffEnrollmentService staff;
     private final SePayClient sepay;
     private final JdbcTemplate sql;
 
     public PaymentService(InvoiceRepository invoices, PaymentRepository payments, NotificationService notifications,
-            CashShiftService shifts, StaffEnrollmentService staff, SePayClient sepay, JdbcTemplate sql) {
+            StaffEnrollmentService staff, SePayClient sepay, JdbcTemplate sql) {
         this.invoices = invoices;
         this.payments = payments;
         this.notifications = notifications;
-        this.shifts = shifts;
         this.staff = staff;
         this.sepay = sepay;
         this.sql = sql;
@@ -135,6 +133,29 @@ public class PaymentService {
         return true;
     }
 
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public CounterPayment reportCounterTransfer(long code, boolean selfConfirm) {
+        var payment = counterStatus(code);
+        if (!"PENDING".equals(payment.status())) return payment;
+        if (payment.qrUrl() == null || payment.receivingAccount() == null) {
+            throw new IllegalStateException("Đơn chưa có mã VietQR.");
+        }
+        if (selfConfirm) {
+            String invoiceId = sql.queryForObject(
+                    "SELECT invoice_id FROM don_thanh_toan WHERE order_code=? AND provider='COUNTER'", String.class, code);
+            if (!recordCounterTransfer(code, invoiceId, payment.receivingAccount(), payment.amount().longValueExact(),
+                    "SELF-CONFIRMED-COUNTER-" + code) && "PENDING".equals(counterStatus(code).status())) {
+                throw new IllegalStateException("Không thể xác nhận đơn này. Hãy kiểm tra hóa đơn.");
+            }
+        } else {
+            sql.update("""
+                    UPDATE don_thanh_toan SET transfer_reported_at=COALESCE(transfer_reported_at,CURRENT_TIMESTAMP(6))
+                    WHERE order_code=? AND provider='COUNTER' AND status='PENDING'
+                    """,code);
+        }
+        return counterStatus(code);
+    }
+
     public record CounterPayment(String status,BigDecimal amount,String receivingAccount,String paymentCode,String qrUrl) {}
 
     private Payment saveReceipt(Invoice invoice, String employeeId, BigDecimal amount, BigDecimal total,
@@ -142,7 +163,6 @@ public class PaymentService {
         String invoiceId = invoice.getId();
         Payment payment = new Payment();
         payment.setId(UUID.randomUUID().toString());
-        payment.setShiftId("CASH".equals(method) ? shifts.openShiftId(employeeId) : null);
         payment.setInvoiceId(invoiceId);
         payment.setCollectedBy(employeeId);
         payment.setAmount(amount);

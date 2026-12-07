@@ -104,7 +104,7 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
       <p>Lớp <code>{receipt.classCode || receipt.courseName}</code> · Hóa đơn <code>{receipt.invoiceCode}</code></p>
       <p>Số tiền đã duyệt <strong className="money">{money(receipt.remainingValue)}</strong></p>
     </article>
-    <p>{demo ? 'Mở ca thu tiền trước khi xác nhận phiếu chi demo.' : 'Tính năng xác nhận phiếu chi đang dành cho môi trường demo.'}</p>
+    <p>{demo ? 'Xác nhận phiếu chi sau khi đã hoàn tiền cho học viên.' : 'Tính năng xác nhận phiếu chi đang dành cho môi trường demo.'}</p>
     <form onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);

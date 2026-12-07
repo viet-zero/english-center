@@ -15,11 +15,11 @@ import vn.edu.center.repository.*;
 @Service
 public class EnrollmentService {
     private static final String CHECKOUT_EXPIRED = """
-            (o.transfer_reported_at IS NULL AND COALESCE(o.checkout_expires_at <= CURRENT_TIMESTAMP(6),
-              o.provider='SEPAY' AND o.amount>0 AND o.created_at <= CURRENT_TIMESTAMP - INTERVAL 15 MINUTE))
+            (o.provider='SEPAY' AND o.transfer_reported_at IS NULL AND COALESCE(o.checkout_expires_at <= CURRENT_TIMESTAMP(6),
+              o.amount>0 AND o.created_at <= CURRENT_TIMESTAMP - INTERVAL 15 MINUTE))
             """;
     private static final String VISIBLE_ORDER = """
-            AND (o.status <> 'PENDING' OR o.checkout_expires_at IS NULL OR o.transfer_reported_at IS NOT NULL)
+            AND (o.provider='COUNTER' OR o.status <> 'PENDING' OR o.checkout_expires_at IS NULL OR o.transfer_reported_at IS NOT NULL)
             """;
     @org.springframework.beans.factory.annotation.Value("${checkout.self-confirm:false}")
     private boolean selfConfirmationEnabled;
@@ -39,14 +39,13 @@ public class EnrollmentService {
     private final InvoiceRepository invoices;
     private final InvoiceItemRepository items;
     private final NotificationService notifications;
-    private final CashShiftService shifts;
     private final SePayClient sepay;
     private final CouponService coupons;
 
     public EnrollmentService(StudentRepository students, ClassroomRepository classes,
             ModuleRepository modules, CourseRepository courses, EnrollmentRepository enrollments,
             InvoiceRepository invoices, InvoiceItemRepository items, JdbcTemplate sql,
-            NotificationService notifications, CashShiftService shifts, SePayClient sepay, CouponService coupons) {
+            NotificationService notifications, SePayClient sepay, CouponService coupons) {
         this.sql = sql;
         this.students = students;
         this.classes = classes;
@@ -56,7 +55,6 @@ public class EnrollmentService {
         this.invoices = invoices;
         this.items = items;
         this.notifications = notifications;
-        this.shifts = shifts;
         this.sepay = sepay;
         this.coupons = coupons;
     }
@@ -107,7 +105,7 @@ public class EnrollmentService {
                 UPDATE don_thanh_toan o JOIN lop_hoc c ON c.id=o.class_id
                 JOIN hoc_phan m ON m.id=c.module_id
                 SET o.status='CANCELLED'
-                WHERE o.student_id=? AND m.course_id=? AND o.status='PENDING'
+                WHERE o.student_id=? AND m.course_id=? AND o.provider='SEPAY' AND o.status='PENDING'
                   AND o.checkout_expires_at IS NOT NULL AND o.transfer_reported_at IS NULL
                 """, studentId, courseId(classroom));
         var link=pricing.due()==0 ? new SePayClient.Link("free-"+code,null,null) : sepay.create(code,pricing.due());
@@ -169,7 +167,7 @@ public class EnrollmentService {
         sql.update("""
                 UPDATE don_thanh_toan o LEFT JOIN lop_hoc c ON c.id=o.class_id
                 LEFT JOIN hoc_phan m ON m.id=c.module_id SET o.status='CANCELLED'
-                WHERE o.student_id=? AND COALESCE(o.course_id,m.course_id)=? AND o.status='PENDING'
+                WHERE o.student_id=? AND COALESCE(o.course_id,m.course_id)=? AND o.provider='SEPAY' AND o.status='PENDING'
                   AND o.checkout_expires_at IS NOT NULL AND o.transfer_reported_at IS NULL
                 """,studentId,chosenCourse);
         String invoice = createRegistration(studentId,classId,chosenCourse,pricing,"PENDING_PAYMENT");
@@ -198,10 +196,13 @@ public class EnrollmentService {
         return sql.query("""
                 SELECT o.order_code, o.amount, o.status, o.checkout_url, o.invoice_id, o.provider, o.receiving_account,
                        o.tuition_amount, o.discount_amount, o.coupon_code,
+                       CONCAT('HD',h.invoice_number) AS invoice_code, v.student_code,
                        %s AS expired, o.transfer_reported_at IS NOT NULL AS transfer_reported,
-                       CASE WHEN o.status='PENDING' AND o.transfer_reported_at IS NULL THEN
+                       CASE WHEN o.provider='SEPAY' AND o.status='PENDING' AND o.transfer_reported_at IS NULL THEN
                            TIMESTAMPDIFF(MICROSECOND,CURRENT_TIMESTAMP(6),o.checkout_expires_at) DIV 1000 END AS remaining_ms
-                FROM don_thanh_toan o WHERE o.order_code=? AND o.student_id=?
+                FROM don_thanh_toan o JOIN hoc_vien v ON v.id=o.student_id
+                LEFT JOIN hoa_don h ON h.id=o.invoice_id
+                WHERE o.order_code=? AND o.student_id=?
                 """.formatted(CHECKOUT_EXPIRED), (row, index) -> {
                     boolean online = "SEPAY".equals(row.getString("provider"));
                     Long remainingMillis = row.getObject("remaining_ms", Long.class);
@@ -211,7 +212,8 @@ public class EnrollmentService {
                             row.getString("checkout_url"), row.getString("invoice_id"), row.getString("provider"),
                             online ? "EC" + code : null, online ? row.getString("checkout_url") : null,
                             row.getString("receiving_account"), row.getInt("tuition_amount"), row.getInt("discount_amount"),
-                            row.getString("coupon_code"), expired, remainingMillis, row.getBoolean("transfer_reported"));
+                            row.getString("coupon_code"), expired, remainingMillis, row.getBoolean("transfer_reported"),
+                            row.getString("invoice_code"), row.getString("student_code"));
                 }, code, studentId).stream().findFirst().orElseThrow(() ->
                         new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
     }
@@ -252,7 +254,7 @@ public class EnrollmentService {
     @Scheduled(fixedDelay = 5000)
     public void cancelExpiredCheckouts() {
         sql.update("""
-                UPDATE don_thanh_toan SET status='CANCELLED' WHERE status='PENDING'
+                UPDATE don_thanh_toan SET status='CANCELLED' WHERE provider='SEPAY' AND status='PENDING'
                   AND checkout_expires_at <= CURRENT_TIMESTAMP(6) AND transfer_reported_at IS NULL
                 """);
     }
@@ -291,6 +293,7 @@ public class EnrollmentService {
         if (from != null && to != null && from.isAfter(to)) {
             throw new IllegalArgumentException("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
         }
+        if ("MY_COURSES".equals(status)) return browseRegisteredCourses(studentId,page,term,from,to,sort);
         StringBuilder scope = new StringBuilder("""
                 FROM don_thanh_toan o LEFT JOIN lop_hoc c ON c.id=o.class_id
                 LEFT JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc co ON co.id=COALESCE(o.course_id,m.course_id)
@@ -336,7 +339,9 @@ public class EnrollmentService {
                 SELECT o.order_code AS orderCode, co.id AS courseId, co.name AS courseName, co.description AS courseDescription,
                        CASE WHEN o.status='ENROLLED' THEN c.class_code END AS classCode,
                        CASE WHEN o.status='ENROLLED' THEN c.id END AS classId,
-                       o.amount, o.status, o.provider, o.transfer_reported_at IS NOT NULL AS transferReported,
+                       o.amount, h.total_paid AS paidAmount, o.status, o.provider,
+                       (o.provider='COUNTER' AND o.checkout_url IS NOT NULL AND o.created_by_staff_id IS NOT NULL) AS hasStaffQr,
+                       o.transfer_reported_at IS NOT NULL AS transferReported,
                        o.created_at AS createdAt, o.invoice_id AS invoiceId,
                        IF(h.invoice_number IS NULL,NULL,CONCAT('HD',h.invoice_number)) AS invoiceCode
                 """ + scope + " ORDER BY " + orderBy + " LIMIT 20 OFFSET ?", args.toArray());
@@ -344,6 +349,56 @@ public class EnrollmentService {
         return new OrderPage(items, total, currentPage);
     }
 
+    private OrderPage browseRegisteredCourses(String studentId, int page, String term,
+            java.time.LocalDate from, java.time.LocalDate to, String sort) {
+        StringBuilder scope = new StringBuilder("""
+                FROM dang_ky_hoc_phan e
+                JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id
+                JOIN hoa_don h ON h.id=d.invoice_id AND h.student_id=e.student_id
+                LEFT JOIN lop_hoc c ON c.id=e.class_id
+                LEFT JOIN hoc_phan m ON m.id=c.module_id
+                JOIN khoa_hoc co ON co.id=COALESCE(e.course_id,m.course_id)
+                LEFT JOIN don_thanh_toan o ON o.order_code=(
+                    SELECT MAX(p.order_code) FROM don_thanh_toan p
+                    WHERE p.invoice_id=h.id AND p.student_id=e.student_id
+                )
+                WHERE e.student_id=? AND h.status='PAID'
+                  AND e.status IN ('PAID_PENDING_ASSIGNMENT','CONFIRMED','COMPLETED')
+                """);
+        var args = new java.util.ArrayList<Object>();
+        args.add(studentId);
+        if (!term.isBlank()) {
+            scope.append("""
+                    AND LOCATE(CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci,
+                        CONVERT(CONCAT_WS(' ',co.name,co.id,e.id,c.class_code,o.order_code,
+                            CONCAT('HD',h.invoice_number)) USING utf8mb4) COLLATE utf8mb4_0900_ai_ci)>0
+                    """);
+            args.add(term.strip());
+        }
+        if (from != null) { scope.append(" AND e.registered_at>=?"); args.add(from.atStartOfDay()); }
+        if (to != null) { scope.append(" AND e.registered_at<DATE_ADD(?, INTERVAL 1 DAY)"); args.add(to); }
+        long total = sql.queryForObject("SELECT COUNT(*) " + scope, Long.class, args.toArray());
+        int current = (int)Math.max(1,Math.min(page,(total+19)/20));
+        args.add((current-1L)*20);
+        String order = switch (sort) {
+            case "oldest" -> "e.registered_at ASC,e.id ASC";
+            case "amount" -> "h.total_due DESC,e.id DESC";
+            default -> "e.registered_at DESC,e.id DESC";
+        };
+        var rows = sql.queryForList("""
+                SELECT e.id AS enrollmentId,o.order_code AS orderCode,co.id AS courseId,
+                       co.name AS courseName,co.description AS courseDescription,
+                       CASE WHEN e.status<>'PAID_PENDING_ASSIGNMENT' THEN c.id END AS classId,
+                       CASE WHEN e.status<>'PAID_PENDING_ASSIGNMENT' THEN c.class_code END AS classCode,
+                       CASE WHEN e.status='CONFIRMED' THEN 'ENROLLED' ELSE e.status END AS status,
+                       e.class_id AS placementClassId,e.preferred_shift AS preferredShift,
+                       e.preferred_days AS preferredDays,c.start_date AS startDate,c.end_date AS endDate,
+                       h.total_due AS amount,e.registered_at AS createdAt,h.id AS invoiceId,
+                       CONCAT('HD',h.invoice_number) AS invoiceCode
+                """ + scope + " ORDER BY " + order + " LIMIT 20 OFFSET ?",args.toArray());
+        rows.forEach(row -> row.put("courseImageUrl", CourseImages.coverFor((String) row.get("courseName"))));
+        return new OrderPage(rows,total,current);
+    }
     public record OrderPage(java.util.List<java.util.Map<String, Object>> items, long total, int page) {}
 
     public java.util.List<String> registeredCourseIds(String studentId) {
@@ -503,8 +558,6 @@ public class EnrollmentService {
             if (!java.util.Set.of("demo-" + code,"sepay-demo-" + code).contains(order.get("link_id"))) {
                 throw new IllegalStateException("Chỉ ghi nhận hoàn tiền demo cho giao dịch demo.");
             }
-            String shiftId=shifts.openShiftId(employeeId);
-            sql.update("UPDATE bien_nhan_thanh_toan SET refund_shift_id=? WHERE reference=?",shiftId,reference);
             sql.update("UPDATE don_thanh_toan SET status = 'REFUNDED' WHERE order_code = ? AND status = 'REVIEW'", code);
             notifications.notifyStudent(studentId, "Đã ghi nhận hoàn tiền demo cho đơn " + code + ".");
         } else if ("REFUND_CONFIRMED".equals(action)) {
@@ -594,7 +647,7 @@ public class EnrollmentService {
         return invoiceId;
     }
 
-    public record Checkout(long orderCode, int amount, String status, String checkoutUrl, String invoiceId, String provider, String paymentCode, String qrUrl, String receivingAccount, int tuitionAmount, int discountAmount, String couponCode, boolean expired, Long remainingMillis, boolean transferReported) {}
+    public record Checkout(long orderCode, int amount, String status, String checkoutUrl, String invoiceId, String provider, String paymentCode, String qrUrl, String receivingAccount, int tuitionAmount, int discountAmount, String couponCode, boolean expired, Long remainingMillis, boolean transferReported, String invoiceCode, String studentCode) {}
     private record Order(String studentId, String classId, int amount, String linkId, String status, CouponService.Pricing pricing, boolean expired) {}
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
