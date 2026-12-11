@@ -265,24 +265,9 @@ Mở `http://127.0.0.1:5175`. Vite proxy `/api` và WebSocket về backend cổn
 
 ### Tài khoản thử nghiệm
 
-Đăng nhập bằng username; `000000000` là username số của tài khoản admin test.
-
-| Username | Mật khẩu | Quyền |
-|---|---|---|
-| `000000000` | `123456` | ADMIN, admin kiểm thử nhanh |
-| `demo.admin` | `123456` | ADMIN |
-| `demo.training` | `123456` | TRAINING_STAFF |
-| `demo.accountant` | `123456` | ACCOUNTANT |
-| `demo.teacher` | `123456` | TEACHER |
-| `demo.student` | `123456` | STUDENT |
-| `demo.student2` | `123456` | STUDENT thứ hai, dùng thử tranh chỗ cuối |
-
-Mật khẩu được lưu dạng BCrypt trong seed. Đây là mật khẩu yếu và chỉ dùng local/demo; không dùng ngoài máy thử nghiệm hoặc đưa lên Internet. `000000000` có hồ sơ nhân viên admin để gọi được API quản trị cần employee profile.
-
-Tài khoản này được thêm khi chạy `demo-seed.sql` trên database demo mới. Nếu database hiện tại đã nạp seed trước đó, thay đổi file SQL không tự cập nhật dữ liệu; đăng nhập bằng `demo.admin` và tạo tài khoản `000000000` qua mục tạo tài khoản với role ADMIN, hoặc chuẩn bị database demo trống mới. Không chạy lại `demo-seed.sql` trên database đã có dữ liệu vì các mã demo đã tồn tại.
+Không lưu username, số điện thoại hoặc mật khẩu QA trong tài liệu này. Tạo và quản lý tài khoản trong schema QA cục bộ bằng runner được cung cấp; không dùng thông tin đăng nhập local trên website công khai. Tài khoản trình diễn online cần được tạo qua chức năng quản trị với mật khẩu ngẫu nhiên và phải được giới hạn trong dữ liệu DEMO.
 
 ## 9. Chạy test
-
 ### Frontend
 
 ```powershell

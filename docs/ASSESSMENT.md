@@ -3,20 +3,20 @@
 ## Chạy thử trên máy
 
 Môi trường nghiệm thu dùng http://localhost:8088 và MySQL riêng ở 127.0.0.1:33317, schema assessment_qa.
-Nhập số điện thoại vào màn hình đăng nhập. Mật khẩu chung của các tài khoản QA là RedEnglishQA2026!.
+Tài khoản và mật khẩu QA được cấp riêng trong môi trường local; không lưu thông tin đăng nhập hoặc số điện thoại trong tài liệu.
 
-| Vai trò | Số điện thoại | Dữ liệu |
-|---|---|---|
-| Giảng viên | 0000000104 | Phụ trách các lớp QA |
-| Đào tạo | 0000000102 | Chốt điểm, hoàn thành lớp và cấp giấy |
-| Học viên | 0000000105 | Có điểm đạt và đủ học phí cho ba lớp mở nghiệm thu |
-| Học viên đã có giấy | 0000000106 | Lớp QA-PROOF, TOEIC 750 và giấy CC4 |
+| Vai trò | Dữ liệu |
+|---|---|
+| Giảng viên | Phụ trách các lớp QA |
+| Đào tạo | Chốt điểm, hoàn thành lớp và cấp giấy |
+| Học viên | Có điểm đạt và đủ học phí cho ba lớp mở nghiệm thu |
+| Học viên đã có giấy | Lớp QA-PROOF, TOEIC 750 và giấy CC4 |
 
 1. Vào /giang-vien/lop-hoc/qa-TOEIC/nhap-diem. Chọn FINAL, nhập Listening 350 và Reading 400. Có thể lưu nháp trong tab hiện tại hoặc lưu bảng điểm vào MySQL.
 2. Mở /giang-vien/lop-hoc/qa-TOEIC/ket-qua và chọn **Gửi kết quả**.
 3. Đăng nhập Đào tạo, mở /dao-tao/results, chọn khóa Luyện thi TOEIC và lớp **QA-TOEIC**. Đối chiếu kết quả, chốt điểm, nhấn **Hoàn thành lớp học** và xác nhận.
 4. Cấp giấy cho QA Student hoặc chọn cấp hàng loạt. Quan sát lý do ở hai dòng trượt và thiếu học phí. Trong sổ cấp giấy, tìm theo mã CC và mở PDF để in.
-5. Đăng nhập học viên 0000000105, mở /tai-khoan/ket-qua-va-chung-chi, xem điểm, mở PDF hoặc tải về. Thông báo cấp giấy nằm trong hộp thông báo của học viên.
+5. Đăng nhập bằng tài khoản học viên QA được tạo trong môi trường local, mở /tai-khoan/ket-qua-va-chung-chi, xem điểm, mở PDF hoặc tải về. Thông báo cấp giấy nằm trong hộp thông báo của học viên.
 6. Lặp lại với QA-GEN (6 giữa khóa, 8 cuối khóa, tổng 7,40) và QA-IELTS (Overall 7). QA-MISSING dùng để thử thiếu điểm cuối khóa. QA-LICH dành cho tạo lịch thi mới trong khoảng 01/01–01/02/2027; dùng phòng QA Room 01. Chọn một khung giờ chưa bị đặt.
 7. Thi thử: trong menu **Thi thử theo khóa**, dùng Đào tạo để mở đợt, hai học viên cùng khóa để đăng ký/hủy, giảng viên được phân công để chấm khi thi xong và Đào tạo để công bố. QA-PROOF có kết quả một đợt thi thử riêng để xem.
 
@@ -62,11 +62,11 @@ erDiagram
 
 | Vai trò | Phương thức và đường dẫn |
 |---|---|
-| Giảng viên | POST /academics/teacher/classes/{class}/exams (title, examKind, startsAt, endsAt, room); PUT /academics/teacher/classes/{class}/exams/{exam}/grades/{enrollment} (score hoặc từng kỹ năng); PUT .../grades cho bảng điểm |
-| Giảng viên | POST /academics/teacher/completion/classes/{class}/submit |
-| Đào tạo | GET /training/completion/classes/{class}; POST .../{class}/review, .../{class}/finalize, .../{class}/certificates/{enrollment}, .../{class}/issue-eligible |
-| Đào tạo | GET /training/certificates?code=CC4; GET /training/certificates/{id}/pdf |
-| Học viên | GET /academics/student/official-exams, /academics/student/class-history, /academics/student/certificates; GET .../certificates/{id}/pdf?preview=true |
+| Giảng viên |  |
+| Giảng viên |  |
+| Đào tạo |  |
+| Đào tạo |  |
+| Học viên |  |
 | Thi thử | GET/POST /training/mock-exams, GET /training/mock-exams/options; GET /training/mock-exams/{id}/roster; POST .../{id}/publish |
 | Thi thử | GET /academics/teacher/mock-exams, GET .../{id}/roster; PUT .../{id}/scores/{student}; GET /academics/student/mock-exams; PUT .../{id} với join=true/false |
 
