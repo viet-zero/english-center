@@ -1,4 +1,3 @@
-import ActionDialog from '../components/ActionDialog.jsx';
 import React, { useState } from 'react';
 import { api } from '../services/api.js';
 
@@ -43,7 +42,6 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
 }
 
 export default function AdminPage({ onError, employee = false }) {
-  const [open, setOpen] = useState(false);
   const [isTeacher, setIsTeacher] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -81,7 +79,7 @@ export default function AdminPage({ onError, employee = false }) {
         });
       form.reset();
       setSaved(result.delivery);
-      setOpen(false);
+      setIsTeacher(false);
     } catch (error) {
       if (error.status === 409 && error.message === 'Duplicate data or invalid reference') {
         setMessage(employee
@@ -96,34 +94,32 @@ export default function AdminPage({ onError, employee = false }) {
   }
 
   const title = employee ? "Tạo tài khoản nhân viên" : "Tạo tài khoản học viên";
-  return <section className="panel">
+  return <section className={employee ? 'panel employee-account-page' : 'panel'}>
     <h1>{title}</h1>
-    {employee ? <button type="button" onClick={() => { setMessage(''); setSaved(false); setIsTeacher(false); setOpen(true); }}>{title}</button>
-      : <div style={{ maxWidth: '38rem', marginInline: 'auto' }}><StudentAccountForm onCreated={(_person, result) => setSaved(result.delivery)} /></div>}
-    {employee && open && <ActionDialog title={title} busy={busy} onClose={() => setOpen(false)}><form key={String(employee)} onSubmit={submit}>
+    {employee ? <form className="employee-create-form" onSubmit={submit}>
       <fieldset disabled={busy}>
-        {employee && <fieldset><legend>Loại nhân viên</legend>
+        <fieldset className="employee-role-options"><legend>Vai trò nhân viên</legend>
           <div className="action-row">
             {Object.entries(roles).map(([id, name]) => <label className="check" key={id}>
               <input type="checkbox" name="roles" value={id}
                 onChange={id === 'TEACHER' ? event => setIsTeacher(event.target.checked) : undefined} />{name}
             </label>)}
           </div>
-        </fieldset>}
-        <div className="fields">
+        </fieldset>
+        <div className="fields employee-account-fields">
           <label>Họ và tên<input name="fullName" required maxLength={150} /></label>
           <label>Số điện thoại đăng nhập<input name="phone" type="tel" autoComplete="tel" required
             pattern="[0-9]{9,15}" maxLength={15} title="Nhập từ 9 đến 15 chữ số" /></label>
           <label>Email nhận link kích hoạt<input name="email" type="email" required maxLength={254} /></label>
         </div>
-        <p>{employee ? 'Mã nhân viên được cấp tự động sau khi lưu.' : 'Mã học viên được cấp tự động sau khi lưu.'}</p>
-        {employee && isTeacher && <label>Bằng cấp / Chứng chỉ
+        {isTeacher && <label>Bằng cấp / Chứng chỉ
           <input name="qualifications" placeholder="Ví dụ IELTS 8.0, TESOL hoặc CELTA" required maxLength={255} />
         </label>}
+        <p>Mã nhân viên được cấp tự động sau khi lưu.</p>
         {message && <p className="notice" role="alert">{message}</p>}
-        <button>{busy ? 'Đang tạo…' : 'Tạo tài khoản'}</button>
+        <button>{busy ? 'Đang tạo…' : title}</button>
       </fieldset>
-    </form></ActionDialog>}
+    </form> : <div style={{ maxWidth: '38rem', marginInline: 'auto' }}><StudentAccountForm onCreated={(_person, result) => setSaved(result.delivery)} /></div>}
     {saved && <p role="status">{saved === 'SENT' ? 'Đã tạo tài khoản. Brevo đã nhận yêu cầu gửi email kích hoạt.'
       : saved === 'FAILED' ? 'Đã tạo tài khoản nhưng chưa gửi được email. Sau khi dịch vụ gửi hoạt động, học viên có thể dùng Quên mật khẩu để lấy liên kết mới.'
       : saved === 'DEMO' ? 'Đã tạo tài khoản. Liên kết đã vào hộp thư giả lập.'

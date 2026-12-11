@@ -84,6 +84,12 @@ public class StaffEnrollmentController {
         return staff.placementRoster(classId);
     }
 
+    @GetMapping("/api/training/registrations/placement-history")
+    public List<Map<String,Object>> placementHistory(@RequestParam String classId,
+            @RequestParam(required=false) Long beforeId) {
+        return staff.placementHistory(classId,beforeId);
+    }
+
     @GetMapping("/api/training/registrations/open-classes")
     public List<Map<String,Object>> openClasses(@RequestParam String courseId,
             @RequestParam(defaultValue="false") boolean includeFull) { return staff.openClasses(courseId,includeFull); }
@@ -94,12 +100,15 @@ public class StaffEnrollmentController {
         String employee = users.employeeId(principal);
         var days = body.preferredDays();
         Integer sessions = body.preferredSessions();
-        if (days != null && !days.isEmpty()) sessions = days.size();
+        days = vn.edu.center.service.StudySchedule.requirePreferredDays(days);
+        sessions = days.size();
+        staff.validateRequestedEntrance(body.courseId(),body.classId(),body.entranceScore());
         boolean bankTransfer = "BANK_TRANSFER".equals(body.method());
-        var order = staff.openCounter(body.studentId(),body.courseId(),body.classId(),body.preferredShift(),sessions,employee,bankTransfer && body.autoPlace());
+        var order = staff.openCounter(body.studentId(),body.courseId(),body.classId(),body.preferredShift(),sessions,employee,bankTransfer && body.autoPlace(),days,"CASH".equals(body.method()),body.couponCode());
         if ((days != null && !days.isEmpty()) || bankTransfer) {
             staff.requireOwnCounter(order.orderCode(), employee);
         }
+        staff.validateOrderEntrance(body.studentId(),body.entranceScore(),order.orderCode());
         if (days != null && !days.isEmpty()) staff.savePreferredDays(order.invoiceId(), days);
         if (body.preferenceNote()!=null && !body.preferenceNote().isBlank()) {
             staff.requireOwnCounter(order.orderCode(),employee);
@@ -107,7 +116,7 @@ public class StaffEnrollmentController {
         }
         if (body.entranceScore()!=null) {
             staff.requireOwnCounter(order.orderCode(),employee);
-            staff.saveEntranceScore(body.studentId(),body.entranceScore());
+            staff.saveEntranceScore(body.studentId(),body.entranceScore(),order.orderCode());
         }
         if (!bankTransfer) return order;
         var qr = payments.counterQr(order.orderCode());
@@ -133,14 +142,18 @@ public class StaffEnrollmentController {
 
     public record CounterRegistration(@jakarta.validation.constraints.NotBlank String studentId,
             @jakarta.validation.constraints.Size(max=36) String courseId,
+            @jakarta.validation.constraints.Size(max=30)
+            @jakarta.validation.constraints.Pattern(regexp="^$|[A-Za-z0-9_-]{3,30}") String couponCode,
             @jakarta.validation.constraints.Size(max=36) String classId,
+            @jakarta.validation.constraints.NotBlank
             @jakarta.validation.constraints.Pattern(regexp="MORNING|AFTERNOON|EVENING") String preferredShift,
             @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(7) Integer preferredSessions, boolean autoPlace,
-            @jakarta.validation.constraints.Size(max=7) java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2) @jakarta.validation.constraints.Max(8) Integer> preferredDays,
-            @jakarta.validation.constraints.Pattern(regexp="CASH|BANK_TRANSFER") String method,
+            @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max=7)
+            java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2) @jakarta.validation.constraints.Max(8) Integer> preferredDays,
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Pattern(regexp="CASH|BANK_TRANSFER") String method,
             @jakarta.validation.constraints.Size(max=500) String preferenceNote,
-            @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("10")
-            @jakarta.validation.constraints.Digits(integer=2,fraction=2) java.math.BigDecimal entranceScore) {}
+            @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("990")
+            @jakarta.validation.constraints.Digits(integer=3,fraction=2) java.math.BigDecimal entranceScore) {}
 
     @GetMapping("/api/training/registrations/{id}/classes")
     public List<Map<String, Object>> classes(@PathVariable String id) {

@@ -4,7 +4,7 @@ Tài liệu này giúp bạn chạy bản demo, đăng nhập bằng tài khoả
 
 ## 1. Sơ đồ tổng quát
 
-**Quy định chung về điểm.** Điểm thi cuối khóa là điểm của bài thi cuối khóa do trung tâm tổ chức, quy về thang 0–10, kể cả các khóa luyện thi chứng chỉ quốc tế. Các số 5.5 và 6.5 của ENG-005 và ENG-006 là điểm nội bộ. ENG-007 Luyện thi TOEIC 550+ (Listening & Reading) dùng ngưỡng đạt mẫu 5.6/10 và điểm đầu vào minh họa 4.0/10. Mốc 5.6 là cách làm tròn minh họa, không phải bảng đối chiếu chính thức của TOEIC.
+**Quy chế áp dụng theo lớp.** Kể từ migration 42, khi mở lớp, Đào tạo lưu thang điểm, mục tiêu và ngưỡng đạt của lớp. GENERAL_10 tính 30% giữa khóa + 70% cuối khóa. TOEIC_LR dùng tổng Listening và Reading cuối khóa. IELTS dùng Overall cuối khóa. Thi thử theo khóa học là tự nguyện. Những lớp đã tồn tại trước migration giữ quy chế LEGACY và điểm đã chốt. Xem [quy trình, API và ERD](ASSESSMENT.md).
 
 ```text
 Trình duyệt
@@ -115,7 +115,7 @@ Các URL bắt đầu bằng `/api`. Ví dụ `@RequestMapping("/api/auth")` k�
 | `CouponController` | Admin xem/tạo/sửa mã giảm giá. |
 | `CashShiftController` | Kế toán mở/chốt ca và truy vấn doanh thu. |
 | `StudentRequestController` | Học viên gửi yêu cầu, đào tạo duyệt, kế toán xử lý hoàn. |
-| `CompletionController` | Cấu hình/chốt kết quả, xem điểm và tải/xác minh chứng chỉ. |
+| `CompletionController` | Cấu hình/chốt kết quả, xem điểm, cấp, tra cứu nội bộ và tải giấy chứng nhận. |
 | `AcademicController` | Lớp theo role, kỳ thi, điểm danh, điểm, nội dung và bài tập. |
 | `TimetableController` | Lịch tuần học viên/giảng viên/đào tạo. |
 | `RoomSchedulingController` | Danh sách lớp/phòng và xếp phòng theo ngày/ca. |
@@ -140,7 +140,7 @@ Các URL bắt đầu bằng `/api`. Ví dụ `@RequestMapping("/api/auth")` k�
 | `AcademicService` | `teacherClasses()`, `studentClasses()`, `createExam()`, `markAttendance()`, `grade()`, `publishContent()`, `submitAssignment()`, `saveAttendance()`. |
 | `RoomSchedulingService` | `classes()`, `rooms()`, `schedule()`; kiểm tra xung đột phòng/lớp/giảng viên trong transaction rồi phát sự kiện. |
 | `CompletionService` | `preview()`, `policy()`, `finalizeClass()`, `issue()`, `results()`, `certificates()`, `download()`, `verify()`. |
-| `CertificatePdf` | `create()` dựng PDF/QR; `verificationUrl()` tạo địa chỉ tra cứu. |
+| `CertificatePdf` | `create()` dựng giấy chứng nhận PDF A4 ngang theo thang điểm lưu cho kết quả. |
 | `AccountManagementService` | `list()`, `update()`, `changePassword()`, `encodeNewPassword()`. |
 | `PasswordResetService` | `forgot()`, `reset()`, `outbox()` xử lý khôi phục mật khẩu và email demo. |
 | `LoginAttemptService` | `failed()` đếm sai mật khẩu/khóa ở ngưỡng 5; `succeeded()` xác thực phiên và reset bộ đếm. |
@@ -210,6 +210,7 @@ Các file đánh số là migration tăng dần. Chạy đúng thứ tự, mỗi
 | `22-staff-codes-and-schedule.sql` | Mã nhân viên tự tăng, lịch làm việc, ca học đăng ký và số điện thoại demo. |
 | `23-course-tuition.sql` | Thêm học phí trọn khóa và lấy giá mặc định cho khóa cũ có đúng một học phần đang mở. |
 | `24-course-registration-scope.sql` | Phân biệt đăng ký trọn khóa mới với hồ sơ lịch sử. |
+| `51-completion-test-mode.sql` | Cài công tắc Test toàn hệ thống cho chốt lớp và cấp chứng chỉ kiểm thử. |
 
 `demo-seed.sql` tạo tài khoản, role và dữ liệu lớp/phòng mẫu. `demo-catalog.sql` và `demo-learning.sql` thêm dữ liệu mẫu tùy chọn. `demo-*.mjs` là smoke/integration test, có thể ghi thêm đơn/biên nhận/đăng ký vào DB; chỉ chạy trên `english_center_demo` sau khi đọc mục tương ứng trong `database/DEMO.md`.
 
@@ -300,7 +301,7 @@ Từ thư mục gốc, với JDK 21 trở lên:
 .\mvnw.cmd "-Dtest=SecurityConfigTest,CertificatePdfTest,CouponServiceTest,CreateUserServiceTest,PaymentServiceTest,SePayClientTest" test
 ```
 
-Các test này kiểm tra Security/CSRF, PDF/QR, coupon, tạo user, thanh toán và SePay client. `EnglishCenterApplicationTests` khởi động Spring với MySQL theo `application.properties`; chỉ chạy khi đã cấu hình DB demo đã migrate.
+Các test này kiểm tra Security/CSRF, PDF, coupon, tạo user, thanh toán và SePay client. `EnglishCenterApplicationTests` khởi động Spring với MySQL theo `application.properties`; chỉ chạy khi đã cấu hình DB demo đã migrate.
 
 Các `database/demo-*.mjs` gọi server/DB và có thể tạo dữ liệu. Đọc đúng mục trong `database/DEMO.md` trước khi chạy.
 
@@ -355,7 +356,7 @@ Frontend dùng JSX, CSS thuần và React hooks; hiện không dùng Redux hoặ
 | `spring-boot-devtools` | Hỗ trợ reload lúc phát triển. |
 | `spring-boot-starter-test` | JUnit, Spring Test, Mockito. |
 | Apache PDFBox | Tạo PDF chứng chỉ. |
-| ZXing Core | Sinh QR tra cứu chứng chỉ. |
+
 
 `pom.xml` đặt Java 21; cần JDK 21 trở lên. Spring Boot quản lý phiên bản các starter; PDFBox và ZXing có phiên bản khai báo riêng.
 
@@ -363,3 +364,13 @@ Frontend dùng JSX, CSS thuần và React hooks; hiện không dùng Redux hoặ
 
 Sửa source trong `frontend/src`, `src/main/java`, `src/main/resources`, migration mới trong `database`, hoặc test tương ứng. Không sửa file biên dịch trong `target`, thư viện trong `frontend/node_modules`, bundle trong `frontend/dist`, hay nội dung trong `.git`. Nếu tính năng dùng cả UI và dữ liệu, cập nhật đủ frontend + API/service + schema/migration + test để các phần khớp nhau.
 
+
+## Quy tắc thay thế hiện hành — 10/12/2026, bản trình diễn 8080
+
+Phần này thay thế hướng dẫn Test/8088/finalize-test cũ ở các ghi chép phía trên. Bản hiện tại chỉ chạy localhost:8080. Không tự tạo điểm tối đa, không bỏ kiểm tra lịch học hoặc tự cấp chứng nhận qua finalize-test. Endpoint cũ từ chối thao tác này.
+
+Test của Admin điều khiển đồng hồ nghiệp vụ riêng cho lớp có metadata DEMO. Mốc thời gian được tính từ lịch/kỳ thi đã lưu và vẫn kiểm tra quyền, đủ điểm FINAL, chốt, hoàn thành, học phí và chống cấp trùng. Thi thử không bắt buộc và không tham gia điểm cuối khóa của quy chế mới. Lớp thật và dữ liệu lịch sử không được chuyển giờ hoặc tính lại.
+
+Migration56 bổ sung registry dataset, đồng hồ từng lớp, audit chuyển mốc/ghi nhận demo, trigger ngăn trộn đăng ký thật/demo và view loại demo khỏi báo cáo tài chính thật. Không tạo lại bảng nghiệp vụ lớp, học viên hoặc hóa đơn.
+
+Xem [báo cáo đối chiếu Railway và kế hoạch triển khai](RELEASE_READINESS_2026-12-10.md) cùng [hướng dẫn nghiệm thu 8080](LOCAL_DEMO_ACCEPTANCE_8080.md). Bản hiện tại đạt 61 test backend và 23 test frontend; chưa push/deploy/migration production.

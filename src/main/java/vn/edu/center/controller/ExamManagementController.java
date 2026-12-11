@@ -37,7 +37,7 @@ public class ExamManagementController {
     @GetMapping
     public List<Map<String, Object>> exams() {
         return sql.queryForList("""
-                SELECT x.id, x.title, c.class_code, x.class_id AS classId, m.course_id AS courseId, x.room, x.exam_format, (SELECT GROUP_CONCAT(g.employee_id ORDER BY g.employee_id)
+                SELECT x.id, x.title,c.grading_model AS gradingModel, c.class_code, x.class_id AS classId, m.course_id AS courseId, x.room, x.exam_format, (SELECT GROUP_CONCAT(g.employee_id ORDER BY g.employee_id)
                         FROM giam_thi_ky_thi g WHERE g.exam_id = x.id) AS invigilator_ids,
                        DATE_FORMAT(x.starts_at, '%Y-%m-%d %H:%i:%s') AS starts_at,
                        DATE_FORMAT(x.ends_at, '%Y-%m-%d %H:%i:%s') AS ends_at
@@ -60,7 +60,8 @@ public class ExamManagementController {
     public void update(@PathVariable String examId, @Valid @RequestBody ExamDetails details) {
         String classId=sql.queryForList("SELECT class_id FROM lich_thi WHERE id=?",String.class,examId)
                 .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var classroom=sql.queryForMap("SELECT finalized_at,status FROM lop_hoc WHERE id=? FOR UPDATE",classId);
+        var classroom=sql.queryForMap("SELECT finalized_at,submitted_at,grading_model,status FROM lop_hoc WHERE id=? FOR UPDATE",classId);
+        if (!"LEGACY".equals(classroom.get("grading_model")) || classroom.get("submitted_at")!=null) throw new IllegalStateException("Lịch thi chính thức do giảng viên phụ trách lớp quản lý.");
         if ("CANCELLED".equals(classroom.get("status"))) throw new IllegalStateException("Lớp đã hủy.");
         if (classroom.get("finalized_at")!=null) throw new IllegalStateException("Lớp đã chốt kết quả.");
         var ended = sql.queryForObject("SELECT ends_at<CURRENT_TIMESTAMP FROM lich_thi WHERE id=? FOR UPDATE",
@@ -116,13 +117,6 @@ public class ExamManagementController {
                 """),"rooms",sql.queryForList("SELECT id,name,capacity FROM phong_hoc WHERE status='AVAILABLE' ORDER BY capacity,name"));
     }
 
-    @PostMapping("/joint")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
-    public Map<String,Object> createJoint(@Valid @RequestBody JointExam body) {
-        return saveJoint(body, null);
-    }
-
     @PutMapping("/joint")
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Map<String,Object> updateJoint(@Valid @RequestBody JointUpdate update) {
@@ -144,7 +138,7 @@ public class ExamManagementController {
         for (String id:classes) {
             var classroom=sql.queryForList("""
                     SELECT c.id FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
-                    WHERE c.id=? AND c.status IN ('OPEN','IN_PROGRESS') AND c.finalized_at IS NULL
+                    WHERE c.id=? AND c.status IN ('OPEN','IN_PROGRESS') AND c.finalized_at IS NULL AND c.submitted_at IS NULL AND c.grading_model='LEGACY'
                       AND m.course_id=? FOR UPDATE
                     """,String.class,id,body.courseId());
             if (classroom.isEmpty()) throw new IllegalStateException("Một lớp đã đổi trạng thái hoặc không thuộc khóa đã chọn.");

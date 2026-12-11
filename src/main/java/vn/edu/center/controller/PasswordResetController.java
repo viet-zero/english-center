@@ -5,7 +5,6 @@ import java.util.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.center.service.PasswordResetService;
@@ -22,14 +21,14 @@ public class PasswordResetController {
     }
 
     @PostMapping("/api/auth/password/reset")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void reset(Principal principal,HttpServletRequest http,@Valid @RequestBody Reset body) {
-        String username=resets.reset(body.token(),body.newPassword(),body.confirmPassword());
-        if (principal!=null && username.equals(principal.getName())) {
+    public Map<String,String> reset(Principal principal,HttpServletRequest http,@Valid @RequestBody Reset body) {
+        var identity=resets.reset(body.token(),body.newPassword(),body.confirmPassword());
+        if (principal!=null && identity.username().equals(principal.getName())) {
             var session=http.getSession(false);
             if (session!=null) session.invalidate();
             SecurityContextHolder.clearContext();
         }
+        return Map.of("phone",identity.phone());
     }
 
     public record Forgot(@NotBlank @jakarta.validation.constraints.Pattern(regexp="[0-9]{9,15}") String phone) {}

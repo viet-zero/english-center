@@ -1,4 +1,8 @@
+import { entranceRule, validEntranceScore as scoreMeetsScale } from '../services/scoreRules.js';
+import NumericInput from '../components/NumericInput.jsx';
+import CashHandover from './CashHandover.jsx';
 import studyShifts from '../../../src/main/resources/study-shifts.json';
+import { scheduleGroups, scheduleForDays } from '../services/studySchedule.js';
 import StatusBadge from '../components/StatusBadge.jsx';
 import StatusToast from '../components/StatusToast.jsx';
 import React, { useEffect, useRef, useState } from 'react';
@@ -10,7 +14,6 @@ import { money } from './TuitionPage.jsx';
 import { api } from '../services/api.js';
 
 const shifts = Object.fromEntries(Object.entries(studyShifts).map(([key, shift]) => [key, shift.label]));
-shifts[''] = 'Chưa chọn ca';
 const pageSize = 20;
 const weekdayLabel = day => Number(day) === 8 ? 'Chủ nhật' : 'Thứ ' + day;
 
@@ -82,7 +85,7 @@ function CourseCard({ item, registration, disabled, onAction, onResume }) {
 
 const dateLabel = value => value ? String(value).slice(0, 10).split('-').reverse().join('/') : '—';
 
-export default function TrainingRegistrationsPage({ student, initialCourse, onPlacementPage, onError }) {
+export default function TrainingRegistrationsPage({ student, initialCourse, onError }) {
   const [counts, setCounts] = useState({});
   const [newStudent, setNewStudent] = useState(null);
   const [courses, setCourses] = useState(null);
@@ -136,7 +139,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
 
   function pickStudent(item) {
     if (item?.id !== person?.id) { setOverview(null); setOverviewError(''); }
-    if (item?.id !== person?.id) setEntranceScore('');
+    if (item?.id !== person?.id) setEntranceScore('');setEntranceInvalid(false);
     setPerson(item);
     setChangingStudent(false);
     setCoursePage(1);
@@ -154,9 +157,13 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
   const [cashRegistration, setCashRegistration] = useState(null);
   const submittingRegistration = useRef(false);
   const [registrationCourse, setRegistrationCourse] = useState('');
+  const [registrationCouponCode, setRegistrationCouponCode] = useState('');
+  const [eligibleCoupons, setEligibleCoupons] = useState([]);
+  const [couponLoading, setCouponLoading] = useState(false);
   const [registrationError, setRegistrationError] = useState('');
   const [preferenceNote, setPreferenceNote] = useState('');
   const [entranceScore, setEntranceScore] = useState('');
+  const [entranceInvalid,setEntranceInvalid]=useState(false);
   const [shift, setShift] = useState('');
   const [preferredDays, setPreferredDays] = useState([]);
   const [method, setMethod] = useState('CASH');
@@ -229,13 +236,31 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
   const assigning = options?.row;
   const assignmentChoices = (options?.items ?? []).filter(item =>
     !assigning?.preferredShift || item.shifts?.split(',').includes(assigning.preferredShift));
-  const matchingCourses = catalog.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false).filter(item => normalizeSearch(item.name + ' ' + item.id).includes(normalizeSearch(query)))
+  const matchingCourses = catalog.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false && Number(item.tuition) > 0).filter(item => normalizeSearch(item.name + ' ' + item.id).includes(normalizeSearch(query)))
     .sort((a, b) => Number(Boolean(counts[b.id])) - Number(Boolean(counts[a.id])) || a.name.localeCompare(b.name, 'vi'));
   useEffect(() => {
     let active = true;
     api.trainingCourses().then(items => { if (active) setCourses(items); }).catch(onError);
     return () => { active = false; };
   }, [onError]);
+  useEffect(() => {
+    if (!person?.id || !registrationCourse) {
+      setEligibleCoupons([]);
+      setRegistrationCouponCode('');
+      setCouponLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setCouponLoading(true);
+    api.trainingCoupons(person.id, registrationCourse, controller.signal).then(items => {
+      if (!controller.signal.aborted) {
+        setEligibleCoupons(items);
+        setRegistrationCouponCode(current => items.some(item => item.code === current) ? current : '');
+      }
+    }).catch(error => { if (!controller.signal.aborted) onError(error); })
+      .finally(() => { if (!controller.signal.aborted) setCouponLoading(false); });
+    return () => controller.abort();
+  }, [person?.id, registrationCourse, onError]);
   useEffect(() => {
     let active = true;
     api.placementCounts().then(items => {
@@ -254,8 +279,10 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
   function startRegistration(courseId = '') {
     setChangingStudent(false);
     setRegistrationCourse(courseId);
+    setRegistrationCouponCode('');
+    setEligibleCoupons([]);
     setPreferenceNote('');
-    setEntranceScore('');
+    setEntranceScore('');setEntranceInvalid(false);
     setShift('');
     setPreferredDays([]); setMethod('CASH');
     setRegistrationError('');
@@ -284,15 +311,26 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
     } catch (error) { setAssignmentError(error.message); } finally { setBusy(false); }
   }
   const registrationCourseDetails = catalog.find(item => item.id === registrationCourse);
+  const selectedRegistrationCoupon = eligibleCoupons.find(item => item.code === registrationCouponCode);
+  const registrationDue = registrationCourseDetails && Number(registrationCourseDetails.tuition) > 0
+    ? Math.max(0, Number(registrationCourseDetails.tuition) - Number(selectedRegistrationCoupon?.discountAmount ?? 0)) : null;
   const hasTuition = Number(registrationCourseDetails?.tuition) > 0;
+  const entryRule=entranceRule(registrationCourseDetails?.gradingModel);
+  const entryRequired=Number(registrationCourseDetails?.entryScore ?? 0)>0;
+  const validEntranceScore = !entranceInvalid && (entranceScore === '' ? !entryRequired : scoreMeetsScale(entranceScore,registrationCourseDetails?.gradingModel) && Number(entranceScore)>=Number(registrationCourseDetails?.entryScore ?? 0));
 
   function prepareCounter(event) {
     event.preventDefault();
+    if (!validEntranceScore) {setRegistrationError('Điểm đầu vào không hợp lệ theo thang điểm khóa học.');return;}
+    if (!shift || !scheduleForDays(preferredDays)) {
+      setRegistrationError('Bắt buộc chọn ca học và một nhóm lịch học trước khi tạo đơn thanh toán.');
+      return;
+    }
     if (!person || !hasTuition || !activeOverview || byCourse.has(registrationCourse)) return;
     setRegistrationError('');
     const draft = {
       courseName: registrationCourseDetails.name, studentName: person.fullName,
-      request: { studentId: person.id, courseId: registrationCourse,
+      request: { studentId: person.id, courseId: registrationCourse, couponCode: registrationCouponCode || null,
         preferredShift: shift || null, preferredDays, preferenceNote: preferenceNote.trim() || null,
         entranceScore: registrationCourseDetails.entryScore != null && entranceScore !== '' ? Number(entranceScore) : null, method },
     };
@@ -330,10 +368,8 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
   const currentPage = Math.min(coursePage, Math.max(1, Math.ceil(cards.length / pageSize)));
 
   return <section className="panel">
-    <div className="action-row">
-      <h1>Đăng ký khóa học</h1>
-      <button type="button" className="outline" onClick={onPlacementPage}>Xếp lớp theo ca</button>
-    </div>
+    <h1>Đăng ký khóa học</h1>
+    <CashHandover scope="training" onError={onError} onChanged={()=>setRevision(value=>value+1)} />
     <div className="training-student-picker">
       <SearchStudent person={person} onError={onError} onPick={pickStudent} onCreate={setNewStudent} />
       <CreateStudentButton onClick={() => setNewStudent('')} />
@@ -379,7 +415,10 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
         <div><dt>Mã học viên</dt><dd>{cashRegistration.studentCode}</dd></div>
         <div><dt>Khóa học</dt><dd>{cashRegistration.courseName}</dd></div>
         <div><dt>Mã hóa đơn</dt><dd><code>{cashRegistration.invoiceCode}</code></dd></div>
-        <div><dt>Học phí</dt><dd>{money(cashRegistration.amount)}</dd></div>
+        <div><dt>Học phí</dt><dd>{money(cashRegistration.tuitionAmount ?? cashRegistration.amount)}</dd></div>
+        {cashRegistration.couponCode && <div><dt>Mã giảm giá</dt><dd>{cashRegistration.couponCode}</dd></div>}
+        {Number(cashRegistration.discountAmount) > 0 && <div><dt>Được giảm</dt><dd>{money(cashRegistration.discountAmount)}</dd></div>}
+        <div><dt>Cần thu</dt><dd>{money(cashRegistration.amount)}</dd></div>
         <div><dt>Phương thức</dt><dd>Tiền mặt tại quầy</dd></div>
         <div><dt>Trạng thái</dt><dd><StatusBadge status="COUNTER_COLLECTION" /></dd></div>
       </dl>
@@ -404,7 +443,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
               </fieldset>
               <fieldset disabled={busy}>
                 <label>Khóa học<select value={registrationCourse} required onChange={event => {
-                  setRegistrationCourse(event.target.value); setRegistrationError('');
+                  setRegistrationCourse(event.target.value); setRegistrationError(''); setEntranceScore('');setEntranceInvalid(false);
                 }}><option value="">Chọn khóa học</option>{catalog.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false).map(item =>
                   <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
                 {registrationCourseDetails && <div className="training-course-preview">
@@ -415,6 +454,17 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
                     <strong>{hasTuition ? money(registrationCourseDetails.tuition) : 'Chưa có học phí'}</strong>
                   </div>
                 </div>}
+                <label>Mã giảm giá (không bắt buộc)
+                  <select value={registrationCouponCode} disabled={busy || couponLoading || !person || !registrationCourse}
+                    onChange={event => setRegistrationCouponCode(event.target.value)}>
+                    <option value="">Không áp dụng mã giảm giá</option>
+                    {eligibleCoupons.map(option => <option key={option.code} value={option.code}>
+                      {option.name} · {option.code} · giảm {money(option.discountAmount)}
+                    </option>)}
+                  </select>
+                  <small>{couponLoading ? 'Đang tải mã còn hiệu lực…' :
+                    eligibleCoupons.length ? 'Chỉ hiện mã còn hạn và áp dụng cho học viên, khóa học này.' : 'Hiện không có mã giảm giá phù hợp.'}</small>
+                </label>
               </fieldset>
               <fieldset disabled={busy}>
                 <label>Phương thức thanh toán<select value={method} onChange={event => setMethod(event.target.value)}>
@@ -428,26 +478,26 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
 
             <fieldset className="training-registration-column" disabled={busy || !person || !registrationCourse} aria-label="Nguyện vọng học">
               {registrationCourseDetails?.entryScore != null && <label>
-                Điểm đầu vào (yêu cầu {registrationCourseDetails.entryScore}/10)
-                <input type="number" min="0" max="10" step=".01" value={entranceScore}
+                Điểm đầu vào (yêu cầu {registrationCourseDetails.entryScore}/{entryRule.max})
+                <NumericInput  required={entryRequired} min={Math.max(entryRule.min,Number(registrationCourseDetails.entryScore ?? 0))} max={entryRule.max} step={entryRule.step} value={entranceScore} onValidityChange={valid=>setEntranceInvalid(!valid)}
                   onChange={event => setEntranceScore(event.target.value)} />
               </label>}
               <fieldset className="training-registration-options">
                 <legend>Ca học mong muốn</legend>
                 <div className="training-registration-shifts">
                   {Object.entries(shifts).map(([key, name]) => <label className="training-registration-choice" key={key}>
-                    <input type="radio" name="preferredShift" checked={shift === key} onChange={() => setShift(key)} />
+                    <input type="radio" name="preferredShift" required value={key} checked={shift === key} onChange={() => setShift(key)} />
                     <span>{name}</span>
                   </label>)}
                 </div>
               </fieldset>
               <fieldset className="training-registration-options">
-                <legend>Ngày có thể học</legend>
-                <div className="training-registration-days">
-                  {[2, 3, 4, 5, 6, 7, 8].map(day => <label className="training-registration-choice" key={day}>
-                    <input type="checkbox" aria-label={weekdayLabel(day)} checked={preferredDays.includes(day)} onChange={event =>
-                      setPreferredDays(previous => event.target.checked ? [...previous, day] : previous.filter(value => value !== day))} />
-                    <span aria-hidden="true">{day === 8 ? 'CN' : 'T' + day}</span>
+                <legend>Lịch học mong muốn</legend>
+                <div className="training-registration-schedules">
+                  {scheduleGroups.map(group => <label className="training-registration-choice" key={group.id}>
+                    <input type="radio" name="preferredSchedule" required checked={scheduleForDays(preferredDays)?.id === group.id}
+                      onChange={() => setPreferredDays([...group.days])} />
+                    <span>{group.label}</span>
                   </label>)}
                 </div>
               </fieldset>
@@ -461,9 +511,10 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onPl
             </div>
           </div>
           <div className="training-registration-footer action-row">
-            <strong>Tổng học phí {hasTuition ? money(registrationCourseDetails.tuition) : '—'}</strong>
+            <strong>Học phí cần thu {registrationDue == null ? '—' : money(registrationDue)}</strong>
+            {selectedRegistrationCoupon && <small>{selectedRegistrationCoupon.name} · mã {selectedRegistrationCoupon.code} · giảm {money(selectedRegistrationCoupon.discountAmount)}</small>}
             <button type="button" className="secondary" disabled={busy} onClick={() => setRegister(false)}>Quay lại</button>
-            <button disabled={busy || changingStudent || !person || !hasTuition || !activeOverview || byCourse.has(registrationCourse)}>
+            <button disabled={busy || changingStudent || !person || !hasTuition || !activeOverview || byCourse.has(registrationCourse) || !shift || !scheduleForDays(preferredDays) || !validEntranceScore}>
               {busy ? 'Đang xử lý…' : 'Xác nhận đăng ký'}
             </button>
           </div>

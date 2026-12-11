@@ -1,3 +1,4 @@
+import NumericInput from '../components/NumericInput.jsx';
 import CourseCover from '../components/CourseCover.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import React, { useEffect, useState } from 'react';
@@ -42,7 +43,7 @@ function StudentClassCard({ item, busy, onOpen }) {
     <button className="outline" type="button" disabled={busy} onClick={onOpen}>Vào lớp học</button>
   </article>;
 }
-export default function AcademicsPage({ teacher, openedClass, onRegister, onError }) {
+export default function AcademicsPage({ teacher, openedClass, onRegister, onOpenClass, onError }) {
   const scope = teacher ? 'teacher' : 'student';
   const [classes, setClasses] = useState(null);
   const [classId, setClassId] = useState('');
@@ -107,13 +108,14 @@ export default function AcademicsPage({ teacher, openedClass, onRegister, onErro
   return <section className="panel">
     <h2>{teacher ? 'Quản lý lớp giảng dạy' : 'Lớp của tôi'}</h2>
     {teacher ? <><div className="class-grid">
-      {(classes ?? []).map(item => <article key={item.id}><h3><code>{item.class_code}</code></h3>
-        {teacher && <><p>{item.course}</p><p>{item.rooms ?? 'Chưa xếp phòng'} · {item.student_count} học viên</p>
-          <p>{item.start_date} – {item.end_date}</p></>}
-        {item.progress_percent != null && <p>Tiến độ {item.progress_percent}%</p>}
-        <button className="outline" disabled={busy} onClick={() => choose(item.id)}>
-          {teacher ? 'Xem lớp và học viên' : 'Xem lớp'}
-        </button></article>)}
+      {(classes ?? []).map(item => <button type="button" className="teacher-class-card" key={item.id}
+        disabled={busy} onClick={() => onOpenClass ? onOpenClass(item.id) : choose(item.id)}>
+        <strong><code>{item.class_code}</code></strong>
+        <span>{item.course}</span>
+        <span>{item.rooms ?? 'Chưa xếp phòng'} · {item.student_count} học viên</span>
+        <span>{item.start_date} – {item.end_date}</span>
+        {item.progress_percent != null && <span>Tiến độ {item.progress_percent}%</span>}
+      </button>)}
       {classes?.length === 0 && <p>Chưa có lớp học.</p>}
     </div>
     <button type="button" disabled={busy} onClick={() => load(async () => {
@@ -140,7 +142,7 @@ export default function AcademicsPage({ teacher, openedClass, onRegister, onErro
           { label: 'Phòng hoặc địa chỉ', render: exam => exam.room || '—' },
           { label: 'Hình thức', render: exam => exam.exam_format === 'ONLINE' ? 'Trực tuyến' : 'Trực tiếp' },
           { label: 'Giám thị', render: exam => exam.invigilator || '—' },
-          { label: 'Trạng thái', render: exam => <StatusBadge status={examStatus(exam)} /> },
+          { label: 'Trạng thái', render: exam => <StatusBadge status={examStatus(exam, new Date(view.classroom.businessNow))} /> },
           ...(!teacher ? [{ label: 'Điểm', render: exam => view.grades.find(grade => grade.exam_id === exam.id)?.score ?? 'Chưa có' }] : []),
         ]} />
       <h3>Điểm danh</h3>
@@ -156,9 +158,9 @@ export default function AcademicsPage({ teacher, openedClass, onRegister, onErro
         ]} />
       {teacher && <div className="fields">
         <form onSubmit={submit(values => api.createExam(classId, values))}>
+          <label>Loại kỳ thi<select required name="examKind"><option value="FINAL">Cuối khóa</option><option value="QUIZ">Kiểm tra</option></select></label>
           <fieldset disabled={busy}>
             <legend>Tạo lịch thi</legend>
-            <label>Tên kỳ thi<input name="title" required maxLength={150} /></label>
             <label>Bắt đầu<input name="startsAt" type="datetime-local" required /></label>
             <label>Kết thúc<input name="endsAt" type="datetime-local" required /></label>
             <label>Phòng thi<input name="room" required maxLength={100} /></label>
@@ -178,14 +180,14 @@ export default function AcademicsPage({ teacher, openedClass, onRegister, onErro
             <button>Lưu điểm danh</button>
           </fieldset>
         </form>
-        <form onSubmit={submit(values => api.grade(classId, values.examId, values.enrollmentId, values.score))}>
+        <form onSubmit={submit(values => api.grade(classId, values.examId, values.enrollmentId, Object.fromEntries((view.classroom.gradingModel==='IELTS'?['listening','reading','writing','speaking']:view.classroom.gradingModel==='TOEIC_LR'?['listening','reading']:['score']).map(k=>[k,Number(values[k])]))))}>
           <fieldset disabled={busy || !view.exams.length || !view.students.length}>
             <legend>Nhập điểm</legend>
             <label>Kỳ thi<select name="examId" required>
               {view.exams.map(item => <option key={item.id} value={item.id}>{item.title} · {formatTime(item.starts_at)}</option>)}
             </select></label>
             <StudentSelect students={view.students} />
-            <label>Điểm (0–10)<input name="score" type="number" required min="0" max="10" step="0.01" /></label>
+            {(view.classroom.gradingModel==='IELTS'?['listening','reading','writing','speaking']:view.classroom.gradingModel==='TOEIC_LR'?['listening','reading']:['score']).map(k=><label key={k}>{({score:'Điểm',listening:'Listening',reading:'Reading',writing:'Writing',speaking:'Speaking'})[k]}<NumericInput name={k} required min={view.classroom.gradingModel==='TOEIC_LR'?5:0} max={view.classroom.gradingModel==='TOEIC_LR'?495:view.classroom.gradingModel==='IELTS'?9:10} step={view.classroom.gradingModel==='TOEIC_LR'?5:view.classroom.gradingModel==='IELTS'?0.5:0.01}/></label>)}
             <button>Lưu điểm</button>
           </fieldset>
         </form>
@@ -202,7 +204,7 @@ export default function AcademicsPage({ teacher, openedClass, onRegister, onErro
           rowKey={row => row.exam_id + ':' + row.enrollment_id} columns={[
             { label: 'Học viên', render: row => view.students.find(item => item.id === row.enrollment_id)?.full_name ?? row.enrollment_id },
             { label: 'Kỳ thi', render: row => view.exams.find(item => item.id === row.exam_id)?.title ?? '—' },
-            { label: 'Điểm', render: row => row.score + '/10' },
+            { label: 'Điểm', render: row => row.score + '/' + (view.classroom.gradingModel==='TOEIC_LR'?990:view.classroom.gradingModel==='IELTS'?9:10) },
           ]} />
       </>}
     </ActionDialog>}

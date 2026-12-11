@@ -1,17 +1,18 @@
+import NumericInput from '../components/NumericInput.jsx';
 import studyShifts from '../../../src/main/resources/study-shifts.json';
 import ActionDialog from '../components/ActionDialog.jsx';
 import React, { useEffect, useState } from 'react';
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import { api } from '../services/api.js';
 
-const daysOfWeek = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+import { scheduleGroups } from '../services/studySchedule.js';
 const vietnameseDate = value => value.split('-').reverse().join('/');
 
 export default function RoomSchedulingPage({ onError }) {
   const [classes, setClasses] = useState([]);
   const [classId, setClassId] = useState('');
   const [total, setTotal] = useState('24');
-  const [days, setDays] = useState(['MONDAY', 'WEDNESDAY', 'FRIDAY']);
+  const [days, setDays] = useState(scheduleGroups[0].weekdays);
   const [shift, setShift] = useState('MORNING');
   const [preview, setPreview] = useState(null);
   const [roomId, setRoomId] = useState('');
@@ -148,7 +149,7 @@ export default function RoomSchedulingPage({ onError }) {
       <form onSubmit={saveRoom}>
         {roomEditor.id ? <p>Xóa phòng <strong>{roomEditor.name}</strong> khỏi danh mục?</p> : <>
           <label>Tên phòng<input name="name" required maxLength={100} /></label>
-          <label>Sức chứa<input name="capacity" type="number" required min={1} max={2147483647} /></label>
+          <label>Sức chứa<NumericInput name="capacity"  required min={1} max={2147483647} /></label>
         </>}
         {catalogError && <p role="alert">{catalogError}</p>}
         <button type="submit" disabled={busy}>{roomEditor.id ? 'Xác nhận xóa' : 'Lưu phòng'}</button>
@@ -158,17 +159,17 @@ export default function RoomSchedulingPage({ onError }) {
       <div className="fields">
         <SearchableSelect label="Lớp học" value={classId} onChange={value => change(setClassId, value)}
           options={classes.map(item => ({ value: item.id, label: item.class_code }))} />
-        <label>Tổng số buổi học<input type="number" min="1" max="365" value={total}
+        <label>Tổng số buổi học<NumericInput  min="1" max="365" value={total}
           onChange={event => change(setTotal, event.target.value)} /></label>
         <label>Ca học<select value={shift} onChange={event => change(setShift, event.target.value)}>
           {Object.entries(studyShifts).map(([key, item]) => <option key={key} value={key}>{item.label} · {item.start}–{item.end}</option>)}
         </select></label>
       </div>
       <fieldset><legend>Lịch học tuần</legend><div className="action-row">
-        {daysOfWeek.map((day, index) => <label className="check" key={day}>
-          <input type="checkbox" checked={days.includes(day)} onChange={event => change(setDays,
-            event.target.checked ? [...days, day] : days.filter(value => value !== day))} />
-          {index === 6 ? 'Chủ nhật' : 'Thứ ' + (index + 2)}
+        {scheduleGroups.map(group => <label className="check" key={group.id}>
+          <input type="radio" name="roomSchedule" checked={days === group.weekdays}
+            onChange={() => change(setDays, group.weekdays)} />
+          {group.label}
         </label>)}
       </div></fieldset>
       {Boolean(valid) && !preview && !error && <p role="status">Đang kiểm tra phòng trống…</p>}

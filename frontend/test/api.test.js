@@ -102,7 +102,7 @@ test('forgot and reset password send data in CSRF-protected POST bodies', async 
       assert.deepEqual(JSON.parse(options.body), { phone });
     } },
     csrf('reset'),
-    { path: '/auth/password/reset', method: 'POST', status: 204, check: options => {
+    { path: '/auth/password/reset', method: 'POST', body: { phone: '0900000001' }, check: options => {
       assert.equal(options.headers['X-CSRF-TOKEN'], 'reset');
       assert.deepEqual(JSON.parse(options.body), data);
     } },

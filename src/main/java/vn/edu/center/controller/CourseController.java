@@ -24,9 +24,13 @@ public class CourseController {
         this.users = users;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private vn.edu.center.service.DemoScopeService demoScope;
+
     @GetMapping("/catalog/courses")
-    public List<Course> activeCourses() {
-        return catalog.listCourses(false);
+    public List<Course> activeCourses(java.security.Principal principal) {
+        String dataset=demoScope.dataset("STUDENT",users.studentId(principal));
+        return catalog.listCourses(false).stream().filter(c->java.util.Objects.equals(dataset,demoScope.dataset("COURSE",c.getId()))).toList();
     }
 
     @GetMapping("/catalog/courses/{courseId}/classes")
@@ -58,7 +62,8 @@ public class CourseController {
 
     @GetMapping("/training/courses")
     public List<Course> allCourses() {
-        return catalog.listCourses(true);
+        String actor=demoScope.actorDataset();
+        return catalog.listCourses(true).stream().filter(c->actor==null||actor.equals(demoScope.dataset("COURSE",c.getId()))).toList();
     }
 
     @GetMapping("/training/courses/{courseId}/modules")

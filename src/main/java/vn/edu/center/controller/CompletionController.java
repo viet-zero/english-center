@@ -42,11 +42,23 @@ public class CompletionController {
         completion.policy(id,body.passScore(),body.minimumAttendance(),body.weights());
     }
 
+    @PostMapping("/api/academics/teacher/completion/classes/{id}/submit")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void submit(Principal principal,@PathVariable String id) { completion.submitGrades(id,users.employeeId(principal)); }
+
+    @PostMapping("/api/training/completion/classes/{id}/review")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void review(Principal principal,@PathVariable String id) { completion.reviewGrades(id,users.employeeId(principal)); }
+
     @PostMapping("/api/training/completion/classes/{id}/finalize")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void finalizeClass(Principal principal,@PathVariable String id) {
         completion.finalizeClass(id,users.employeeId(principal));
     }
+
+    @PostMapping("/api/training/completion/classes/{id}/finalize-test")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void finalizeTest(Principal principal,@PathVariable String id) { completion.finalizeClassTest(id,users.employeeId(principal)); }
 
     @PostMapping("/api/training/completion/classes/{id}/certificates/{enrollment}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -57,35 +69,30 @@ public class CompletionController {
     @GetMapping("/api/academics/student/completion")
     public List<Map<String,Object>> results(Principal principal) { return completion.results(users.studentId(principal)); }
 
+    @GetMapping("/api/academics/student/class-history")
+    public List<Map<String,Object>> classHistory(Principal principal) {
+        return completion.classHistory(users.studentId(principal));
+    }
+
     @GetMapping("/api/academics/student/certificates")
     public List<Map<String,Object>> certificates(Principal principal) { return completion.certificates(users.studentId(principal)); }
 
     @GetMapping(value="/api/academics/student/certificates/{id}/pdf",produces=MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> pdf(Principal principal,@PathVariable String id) {
+    public ResponseEntity<byte[]> pdf(Principal principal,@PathVariable String id,@RequestParam(defaultValue="false") boolean preview) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=certificate.pdf")
+                .header(HttpHeaders.CONTENT_DISPOSITION,(preview ? "inline" : "attachment")+"; filename=certificate.pdf")
                 .body(completion.download(users.studentId(principal),id));
     }
 
-    @GetMapping(value="/api/certificates/verify/{token}",produces=MediaType.TEXT_HTML_VALUE)
-    public ResponseEntity<String> verify(@PathVariable String token) {
-        var certificate=completion.verify(token);
-        String html="""
-                <!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-                <title>Tra cứu chứng chỉ English Center</title>
-                <body style="font-family:Arial,sans-serif;background:#eaeaea;color:#333;padding:32px">
-                <main style="max-width:640px;margin:auto;background:white;padding:32px;border-radius:12px">
-                <h1 style="color:#2e3192">Chứng chỉ hợp lệ</h1>
-                <p>English Center</p><p>Mã chứng chỉ <strong>%s</strong></p>
-                <p>Học viên %s</p><p>Khóa học %s</p><p>Ngày cấp %s</p></main></body></html>
-                """.formatted(escape(certificate.get("code")),escape(certificate.get("studentName")),
-                        escape(certificate.get("courseName")),escape(certificate.get("issuedAt")));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
-                .body(html);
-    }
-
-    private String escape(Object text) { return HtmlUtils.htmlEscape(String.valueOf(text)); }
+    @PostMapping("/api/training/completion/classes/{id}/issue-eligible")
+    public Map<String,Integer> issueEligible(Principal p,@PathVariable String id) {return Map.of("issued",completion.issueEligible(id,users.employeeId(p)));}
+    @GetMapping("/api/training/certificates")
+    public List<Map<String,Object>> issued(@RequestParam(defaultValue="") String code) {return completion.issued(code.strip());}
+    @GetMapping(value="/api/training/certificates/{id}/pdf",produces=MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> trainingPdf(@PathVariable String id) {return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        .header(HttpHeaders.CONTENT_DISPOSITION,"inline; filename=certificate.pdf").body(completion.trainingPdf(id));}
+    @GetMapping("/api/academics/student/official-exams")
+    public List<Map<String,Object>> officialExams(Principal p) {return completion.studentExams(users.studentId(p));}
 
     public record Policy(@NotNull @DecimalMin("0") @DecimalMax("10") @Digits(integer=2,fraction=2) BigDecimal passScore,
             @NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer=3,fraction=2) BigDecimal minimumAttendance,

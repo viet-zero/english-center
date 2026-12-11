@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import PaginatedTable from '../components/PaginatedTable.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
+import CourseCover from '../components/CourseCover.jsx';
 import { saveWorkbook } from '../services/revenueWorkbook.js';
 import { api } from '../services/api.js';
 
@@ -17,12 +18,19 @@ const columns = [
 ];
 export default function ManagementCatalogPage({ initialCourse, onError }) {
   const [courses, setCourses] = useState([]);
+  const [coursesLoaded, setCoursesLoaded] = useState(false);
   const [courseId, setCourseId] = useState(initialCourse ?? '');
   const [result, setResult] = useState(null);
   const [selected, setSelected] = useState(null);
   useEffect(() => {
     let active = true;
-    api.trainingCourses().then(items => { if (active) setCourses(items); }).catch(error => { if (active) onError(error); });
+    api.trainingCourses().then(items => {
+      if (active) {
+        setCourses(items);
+        setCourseId(current => items.some(course => course.id === current) ? current : (items[0]?.id ?? ''));
+      }
+    }).catch(error => { if (active) onError(error); })
+      .finally(() => { if (active) setCoursesLoaded(true); });
     return () => { active = false; };
   },[onError]);
   useEffect(() => {
@@ -34,12 +42,19 @@ export default function ManagementCatalogPage({ initialCourse, onError }) {
     return () => controller.abort();
   },[courseId,onError]);
   const data = result?.courseId === courseId ? result.items : null;
+  const selectedCourse = courses.find(course => course.id === courseId);
   return <section className="panel">
     <h1>Tra cứu và thống kê khóa học</h1>
     <SearchableSelect label="Khóa học" value={courseId} onChange={setCourseId}
       options={courses.map(course => ({ value: course.id, label: [course.courseCode,course.name].filter(Boolean).join(' · ') }))} />
+    {coursesLoaded && !courses.length && <p role="status">Chưa có khóa học trong danh mục.</p>}
     {data && <>
-      <h2>{data.course.name}</h2>
+      <div className="training-course-preview">
+        <CourseCover src={selectedCourse?.imageUrl} />
+        <div><h2>{data.course.name}</h2>
+          {selectedCourse?.courseCode && <small>{selectedCourse.courseCode}</small>}
+        </div>
+      </div>
       <p>{data.classes.length} lớp · {data.classes.reduce((sum,row) => sum + Number(row.enrolled),0)} đã ghi danh · {data.pending} chờ xếp lớp</p>
       <button type="button" className="outline" onClick={() => saveWorkbook('thong-ke-lop.xlsx', [{
         name: 'Tình trạng lớp', rows: [[data.course.name], ['Chờ xếp lớp',data.pending], columns.map(column => column.label),

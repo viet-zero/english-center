@@ -44,12 +44,27 @@ public class AcademicController {
         return academics.studentView(currentUser.studentId(principal), classId);
     }
 
+    @GetMapping("/teacher/classes/{classId}/exam-rooms")
+    public List<Map<String,Object>> examRooms(Principal principal,@PathVariable String classId,
+            @RequestParam(required=false) LocalDateTime startsAt, @RequestParam(required=false) LocalDateTime endsAt,
+            @RequestParam(required=false) String except) {
+        return academics.examRooms(currentUser.employeeId(principal),classId,startsAt,endsAt,except);
+    }
+
     @PostMapping("/teacher/classes/{classId}/exams")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, String> createExam(Principal principal, @PathVariable String classId,
             @Valid @RequestBody ExamRequest body) {
         return Map.of("id", academics.createExam(currentUser.employeeId(principal), classId,
-                body.title(), body.startsAt(), body.endsAt(), body.room()));
+                body.title(), body.examKind(), body.startsAt(), body.endsAt(), body.room()));
+    }
+
+    @PutMapping("/teacher/classes/{classId}/exams/{examId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateExam(Principal principal, @PathVariable String classId, @PathVariable String examId,
+            @Valid @RequestBody ExamRequest body) {
+        academics.updateExam(currentUser.employeeId(principal),classId,examId,
+                body.title(),body.startsAt(),body.endsAt(),body.room());
     }
 
     @PutMapping("/teacher/classes/{classId}/lessons/{lessonId}/attendance/{enrollmentId}")
@@ -62,10 +77,16 @@ public class AcademicController {
     @PutMapping("/teacher/classes/{classId}/exams/{examId}/grades/{enrollmentId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void grade(Principal principal, @PathVariable String classId, @PathVariable String examId,
-            @PathVariable String enrollmentId, @Valid @RequestBody GradeRequest body) {
-        academics.grade(currentUser.employeeId(principal), classId, examId, enrollmentId, body.score());
+            @PathVariable String enrollmentId, @RequestBody Map<String,BigDecimal> body) {
+        academics.grade(currentUser.employeeId(principal), classId, examId, enrollmentId, body);
     }
 
+
+    @PutMapping("/teacher/classes/{classId}/exams/{examId}/grades")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void saveGrades(Principal p,@PathVariable String classId,@PathVariable String examId,@RequestBody Map<String,Map<String,BigDecimal>> body) {
+        academics.saveGrades(currentUser.employeeId(p),classId,examId,body);
+    }
 
     @GetMapping("/teacher/classes/{classId}/content")
     public Map<String, Object> teacherContent(Principal principal, @PathVariable String classId) {
@@ -96,7 +117,7 @@ public class AcademicController {
             @NotBlank @Size(max = 4000) String content) {}
     public record SubmissionRequest(@NotBlank @Size(max = 4000) String answer) {}
 
-    public record ExamRequest(@NotBlank @Size(max = 150) String title, @NotNull LocalDateTime startsAt,
+    public record ExamRequest(String examKind, @Size(max = 150) String title, @NotNull LocalDateTime startsAt,
             @NotNull LocalDateTime endsAt, @NotBlank @Size(max = 100) String room) {}
     @GetMapping("/teacher/classes/{classId}/lessons/{lessonId}/attendance")
     public List<Map<String, Object>> attendanceRoster(Principal principal,

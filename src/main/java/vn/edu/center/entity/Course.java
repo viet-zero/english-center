@@ -62,10 +62,16 @@ public class Course {
     public void setTuition(java.math.BigDecimal tuition) { this.tuition = tuition; }
     private String courseCode;
     private Integer durationHours;
-    @jakarta.persistence.Column(precision = 4, scale = 2)
+    @jakarta.persistence.Column(precision = 5, scale = 2)
     private java.math.BigDecimal entryScore;
-    @jakarta.persistence.Column(precision = 4, scale = 2)
+    @jakarta.persistence.Column(precision = 5, scale = 2)
     private java.math.BigDecimal passScore;
+    private String gradingModel="GENERAL_10";
+    private String learningTarget;
+    public String getGradingModel(){return gradingModel;}
+    public void setGradingModel(String model){gradingModel=model;}
+    public String getLearningTarget(){return learningTarget;}
+    public void setLearningTarget(String value){learningTarget=value;}
 
     public String getCourseCode() { return courseCode; }
     public void setCourseCode(String value) { courseCode = value; }

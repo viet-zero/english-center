@@ -111,7 +111,7 @@ public class RoomSchedulingService {
 
     public static List<LocalDate> lessonDates(LocalDate start, LocalDate end, java.util.Set<java.time.DayOfWeek> days) {
         long span = java.time.temporal.ChronoUnit.DAYS.between(start,end);
-        if (span<=0 || span>366) throw new IllegalArgumentException("Chọn khoảng ngày hợp lệ, tối đa 366 ngày.");
+        if (span<0 || span>366) throw new IllegalArgumentException("Chọn khoảng ngày hợp lệ, tối đa 366 ngày.");
         var dates = start.datesUntil(end.plusDays(1)).filter(date -> days.contains(date.getDayOfWeek())).toList();
         if (dates.isEmpty()) throw new IllegalArgumentException("Khoảng ngày đã chọn không có buổi học.");
         return dates;
@@ -223,6 +223,8 @@ public class RoomSchedulingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public String schedule(String classId, String roomId, LocalDate day, LocalTime start, LocalTime end, String employeeId) {
+        var scope=new DemoScopeService(sql);scope.actorTarget("CLASS",classId);
+        if(!java.util.Objects.equals(scope.dataset("CLASS",classId),scope.dataset("ROOM",roomId)))throw new IllegalStateException("Không xếp lớp thật vào phòng demo hoặc ngược lại.");
         if (!end.isAfter(start)) throw new IllegalArgumentException("Giờ kết thúc phải sau giờ bắt đầu.");
         var courseStatus = sql.queryForList("""
                 SELECT k.status FROM khoa_hoc k WHERE k.id=(

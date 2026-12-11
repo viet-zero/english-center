@@ -16,16 +16,19 @@ class PaymentServiceTest {
     private InvoiceRepository invoices;
     private PaymentRepository payments;
     private PaymentService service;
+    private org.springframework.jdbc.core.JdbcTemplate sql;
     private Invoice invoice;
 
     @BeforeEach
     void setUp() {
         invoices = mock(InvoiceRepository.class, withSettings().mockMaker("mock-maker-subclass"));
         payments = mock(PaymentRepository.class, withSettings().mockMaker("mock-maker-subclass"));
+        sql = mock(org.springframework.jdbc.core.JdbcTemplate.class, withSettings().mockMaker("mock-maker-subclass"));
+        when(sql.queryForObject(anyString(), eq(Long.class), any(Object.class))).thenReturn(0L);
         service = new PaymentService(invoices, payments, mock(NotificationService.class, withSettings().mockMaker("mock-maker-subclass")),
                 mock(StaffEnrollmentService.class, withSettings().mockMaker("mock-maker-subclass")),
                 mock(SePayClient.class, withSettings().mockMaker("mock-maker-subclass")),
-                mock(org.springframework.jdbc.core.JdbcTemplate.class, withSettings().mockMaker("mock-maker-subclass")));
+                sql);
         invoice = new Invoice();
         invoice.setId("invoice");
         invoice.setTotalDue(new BigDecimal("100.00"));

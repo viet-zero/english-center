@@ -10,7 +10,7 @@ import { money } from './TuitionPage.jsx';
 const methods = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển khoản' };
 const statuses = { PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán', PARTIAL: 'Đóng một phần', CANCELLED: 'Đã hủy', REFUNDED: 'Đã hoàn tiền' };
 const headers = ['Mã HV', 'Tên học viên', 'Mã hóa đơn', 'Số tiền đã đóng', 'Hình thức', 'Ngày thu', 'Trạng thái'];
-const invoiceCode = number => number == null ? '—' : 'HD' + number;
+import { invoiceCode } from '../services/invoiceCode.js';
 const dateTime = date => date ? new Date(date).toLocaleString('vi-VN') : '—';
 function classCells(row) {
   return [row.studentCode, row.studentName, invoiceCode(row.invoiceNumber), row.invoiceId ? Number(row.totalPaid) : '—',
@@ -196,7 +196,7 @@ export default function AccountingInvoicesPage({ onError, initialCode }) {
         </div>}
       </>}
     </div>
-    {detail && <ActionDialog title={'Hóa đơn HD' + detail.invoiceNumber} onClose={() => setDetail(null)}>
+    {detail && <ActionDialog title={'Hóa đơn ' + invoiceCode(detail.invoiceNumber)} onClose={() => setDetail(null)}>
       <p>{detail.studentName} · {detail.studentCode}</p>
       {detail.courseName && <p>{detail.courseName}</p>}
       <p>Học phí {money(detail.tuition)} · Giảm {money(detail.discount)} · Đã thu {money(detail.totalPaid)}</p>

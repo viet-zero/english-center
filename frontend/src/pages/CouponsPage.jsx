@@ -11,7 +11,7 @@ function localTime(date) {
 
 function discountLabel(coupon) {
   if (coupon.discountType !== 'PERCENTAGE') return money(coupon.amount);
-  return coupon.amount + '%' + (coupon.maxDiscount ? ' · tối đa ' + money(coupon.maxDiscount) : '');
+  return coupon.amount + '%';
 }
 
 export default function CouponsPage({ onError }) {
@@ -31,7 +31,7 @@ export default function CouponsPage({ onError }) {
   const [pickedOnly, setPickedOnly] = useState(false);
   const fold = value => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replaceAll('đ','d');
   const visible = coupons.filter(item => (!status || item.status === status)
-    && (!pickedOnly || picked.has(item.id)) && fold(item.code + ' ' + item.courseName).includes(fold(keyword.trim())));
+    && (!pickedOnly || picked.has(item.id)) && fold(item.name + ' ' + item.code + ' ' + item.courseName).includes(fold(keyword.trim())));
   useEffect(() => {
     let active = true;
     Promise.all([api.coupons(), api.trainingCourses()]).then(([codes, courses]) => {
@@ -52,13 +52,14 @@ export default function CouponsPage({ onError }) {
       setMessage('');
       onError(null);
       try {
+        let created = null;
         if (editing) await api.updateCoupon(selected.id, data);
-        else await api.createCoupon({ ...data, allCourses, courseIds: allCourses ? [] : courseIds, code: data.code.trim().toUpperCase(), amount: Number(data.amount), discountType: type, maxDiscount: data.maxDiscount ? Number(data.maxDiscount) : null });
+        else created = await api.createCoupon({ ...data, allCourses, courseIds: allCourses ? [] : courseIds, amount: Number(data.amount), discountType: type });
         setCoupons(await api.coupons());
         setSelected(null);
         if (!editing) setCreating(false);
         form.reset();
-        setMessage('Đã lưu mã giảm giá.');
+        setMessage(created ? 'Đã tạo mã giảm giá ' + created.code + '.' : 'Đã lưu điều kiện mã giảm giá.');
       } catch (error) { setFormError(error.message); if (error.status === 401) onError(error); }
       finally { setBusy(false); }
     };
@@ -68,9 +69,9 @@ export default function CouponsPage({ onError }) {
     <h1>Mã giảm giá</h1>
     <p>Mỗi học viên dùng mỗi mã một lần. Lượt dùng chỉ được ghi nhận khi thanh toán đủ và ghi danh thành công.</p>
     {message && <p role="status">{message}</p>}
-    {selected && <ActionDialog key={selected.id} title={'Điều chỉnh ' + selected.code} busy={busy} onClose={() => setSelected(null)}>
+    {selected && <ActionDialog key={selected.id} title="Điều chỉnh mã giảm giá" busy={busy} onClose={() => setSelected(null)}>
     <form onSubmit={submit(true)}>
-      <p>{selected.courseName} · Giảm {discountLabel(selected)} · Đã dùng {selected.usedCount} lượt</p>
+      <p><strong>{selected.name}</strong> · <code>{selected.code}</code><br />{selected.courseName} · Giảm {discountLabel(selected)} · Đã dùng {selected.usedCount} lượt</p>
       <fieldset disabled={busy}>
         {formError && <p role="alert" className="notice">{formError}</p>}
         <PeriodFields value={selected} />
@@ -83,15 +84,15 @@ export default function CouponsPage({ onError }) {
     <button type="button" disabled={busy} onClick={() => {
       setCourseIds([]); setAllCourses(true); setType('FIXED_AMOUNT'); setFormError(''); setCreating(true);
     }}>+ Tạo mã giảm giá</button>
-    {creating && <ActionDialog title="Tạo mã giảm giá" busy={busy} onClose={() => setCreating(false)}>
+    {creating && <ActionDialog title="Tạo mã giảm giá" className="coupon-create-dialog" busy={busy} onClose={() => setCreating(false)}>
       <form onSubmit={submit(false)}><fieldset disabled={busy}>
-        <div className="fields">
-          <label>Mã giảm giá<input name="code" pattern={String.raw`[A-Z0-9_\-]{3,30}`} minLength={3}
-            maxLength={30} required onChange={event => { event.target.value = event.target.value.toUpperCase(); }} /></label>
+        <div className="fields coupon-identity-fields">
+          <label>Tên chương trình giảm giá<input name="name" required maxLength={100} placeholder="Ví dụ: Ưu đãi khai giảng tháng 1" /></label>
           <label>Loại giảm giá<select value={type} onChange={event => setType(event.target.value)}>
             <option value="FIXED_AMOUNT">Giảm theo số tiền cố định - VNĐ</option>
             <option value="PERCENTAGE">Giảm theo phần trăm - %</option>
           </select></label>
+          <p role="note" className="coupon-code-note">Mã áp dụng được cấp tự động sau khi lưu, ví dụ GD_01.</p>
         </div>
         <fieldset><legend>Khóa học áp dụng</legend>
           <div className="action-row">
@@ -106,10 +107,7 @@ export default function CouponsPage({ onError }) {
             </label>)}
           </div>}
         </fieldset>
-        <div className="fields">
         <label>{type === 'PERCENTAGE' ? 'Phần trăm giảm (%)' : 'Số tiền giảm (₫)'}<NumericInput key={type} name="amount" min="1" max={type === 'PERCENTAGE' ? 100 : 2147483647} step="1" required /></label>
-        {type === 'PERCENTAGE' && <label>Số tiền giảm tối đa (₫, tùy chọn)<NumericInput name="maxDiscount" min="1" max="2147483647" step="1" /></label>}
-        </div>
         {formError && <p role="alert" className="notice">{formError}</p>}
         <PeriodFields />
         <button disabled={!allCourses && courseIds.length === 0}>Tạo mã giảm giá</button>
@@ -124,7 +122,7 @@ export default function CouponsPage({ onError }) {
     </div>
     {busy && !coupons.length && <p role="status">Đang tải mã giảm giá…</p>}
     {(!busy || coupons.length > 0) && <PaginatedTable label="Mã giảm giá" key={JSON.stringify([keyword, status, pickedOnly])}
-      columns={['Chọn', 'Mã', 'Khóa học', 'Giảm', 'Đã dùng', 'Hiệu lực', 'Thao tác']}
+      columns={['Chọn', 'Tên mã / Mã áp dụng', 'Khóa học', 'Giảm', 'Đã dùng', 'Hiệu lực', 'Thao tác']}
       rows={visible} empty="Không có mã phù hợp." renderRow={item => <tr key={item.id}>
         <td><input type="checkbox" aria-label={'Chọn ' + item.code} checked={picked.has(item.id)}
           onChange={() => setPicked(previous => {
@@ -132,7 +130,7 @@ export default function CouponsPage({ onError }) {
             if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
             return next;
           })} /></td>
-        <td><code title={item.code}>{item.code.length > 15 ? item.code.slice(0, 10) + '…' + item.code.slice(-3) : item.code}</code></td>
+        <td><strong>{item.name}</strong><small><code title={item.code}>{item.code}</code></small></td>
         <td>{item.courseName}</td><td className="money">{discountLabel(item)}</td><td>{item.usedCount} / {item.maxUses ?? 'Không giới hạn'}</td>
         <td>{item.status === 'ACTIVE' ? 'Đang bật' : 'Đã tắt'}<small>{new Date(item.startsAt).toLocaleDateString('vi-VN')} – {new Date(item.expiresAt).toLocaleDateString('vi-VN')}</small></td>
         <td><button className="outline" disabled={busy} onClick={() => { setFormError(''); setSelected({ ...item }); }}>Sửa</button></td>

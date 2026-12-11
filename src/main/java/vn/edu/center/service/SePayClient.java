@@ -34,7 +34,7 @@ public class SePayClient {
     }
 
     public String reference(long transactionId) {
-        return (demo ? "SEPAY-DEMO-" : "SEPAY-")+transactionId;
+        return "SEPAY-"+transactionId;
     }
 
     public boolean authorize(String authorization) {
@@ -43,8 +43,11 @@ public class SePayClient {
                         authorization.getBytes(StandardCharsets.UTF_8));
     }
 
-    public Link create(long code,int amount) {
-        if (demo) return new Link(linkId(code),null,accountNumber());
+    public Link create(long code,int amount) { return createForOrder(code,amount,demo); }
+
+    public Link createForOrder(long code,int amount,boolean demonstrationOrder) {
+        if (demonstrationOrder && !demo) throw new IllegalStateException("Chưa bật thanh toán giả lập cho dữ liệu demo.");
+        if (demonstrationOrder) return new Link("sepay-demo-"+code,null,"0000000000");
         if (webhookKey.isBlank() || !accountNumber.matches("[A-Za-z0-9]{1,50}") || bank.isBlank()) {
             throw new IllegalStateException("Chưa cấu hình SePay. Điền API Key webhook, ngân hàng và tài khoản nhận.");
         }
@@ -52,7 +55,7 @@ public class SePayClient {
                 .queryParam("acc",accountNumber).queryParam("bank",bank).queryParam("amount",amount)
                 .queryParam("des","EC"+code).queryParam("template","compact").queryParam("showinfo",true)
                 .build().encode().toUriString();
-        return new Link(linkId(code),url,accountNumber);
+        return new Link("sepay-"+code,url,accountNumber);
     }
 
     public record Link(String paymentLinkId,String checkoutUrl,String accountNumber) {}

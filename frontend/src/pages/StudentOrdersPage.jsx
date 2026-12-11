@@ -7,11 +7,14 @@ import ActionDialog from '../components/ActionDialog.jsx';
 
 const empty = { q: '', status: '', from: '', to: '' };
 const filterLabels = { q: 'Từ khóa', status: 'Trạng thái', from: 'Từ ngày', to: 'Đến ngày' };
-const states = { PAID_OR_REPORTED: 'Đã thanh toán', PENDING: 'Chưa ghi nhận thanh toán', PAID_PENDING_ASSIGNMENT: 'Đã thanh toán – Chờ xếp lớp',
+const weekdayLabels = { 2: 'Thứ 2', 3: 'Thứ 3', 4: 'Thứ 4', 5: 'Thứ 5', 6: 'Thứ 6', 7: 'Thứ 7', 8: 'Chủ nhật' };
+const states = { PAID_OR_REPORTED: 'Đã thanh toán', PENDING: 'Chưa ghi nhận thanh toán', PAID_PENDING_ASSIGNMENT: 'Đã thanh toán',
   ENROLLED: 'Đã xếp lớp', REVIEW: 'Cần đối soát',
   CANCELLED: 'Đã hủy', REFUNDED: 'Đã hoàn tiền' };
 function orderStatus(order) {
+  if (['PAID_PENDING_ASSIGNMENT', 'ENROLLED', 'PAID'].includes(order.status)) return 'PAID';
   if (order.status !== 'PENDING') return order.status;
+  if (Number(order.cashReported)) return 'CASH_REPORTED';
   if (order.transferReported) return 'TRANSFER_REPORTED';
   return order.provider === 'COUNTER' ? 'COUNTER_COLLECTION' : 'UNVERIFIED_TRANSFER';
 }
@@ -66,7 +69,7 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
 
   const details = !purchased && checkout?.orderCode != null && String(checkout.orderCode) === String(orderCode) ? checkout : selected;
   const detailDialog = selected && <ActionDialog title={selected.courseName} onClose={() => onSelect(null)}>
-    <p>{selected.orderCode ? 'Đơn ' : 'Hóa đơn '}<code>{selected.orderCode ?? selected.invoiceCode}</code> · {date(selected.createdAt)} <StatusBadge status={orderStatus(details)} /></p>
+    <p><code>{selected.displayOrderCode ?? selected.orderCode ?? 'Chưa có mã đơn'}</code> · {date(selected.createdAt)} <StatusBadge status={orderStatus(details)} /></p>
     <div className="action-row" aria-label="Thông tin đơn">
       {[['payment', 'Thanh toán'], ['class', 'Lớp học'], ['request', 'Yêu cầu']].map(([key, label]) =>
         <button type="button" className="secondary" aria-pressed={tab === key}
@@ -74,7 +77,9 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
     </div>
     {tab === 'payment' && <div className="detail-section">
       <p>Học phí <strong className="money">{money(selected.amount)}</strong></p>
-      {details.invoiceId && <button onClick={() => onNavigate('tuition', details.invoiceId)}>Xem hóa đơn</button>}
+      {(selected.preferredShift || selected.preferredDays) && <p>Nguyện vọng: {selected.preferredShift || '—'} · {selected.preferredDays ? selected.preferredDays.split(',').map(day => weekdayLabels[Number(day)] || day).join(' · ') : 'Chưa có lịch'}</p>}
+      {details.invoiceId && ['PAID', 'PAID_PENDING_ASSIGNMENT', 'ENROLLED'].includes(details.status) &&
+        <button onClick={() => onNavigate('tuition', details.invoiceId)}>Xem hóa đơn</button>}
       {details.status === 'PENDING' && !details.invoiceId && <button onClick={() => onNavigate('courses', selected.orderCode)}>
         {details.transferReported ? 'Xem chi tiết thanh toán' : 'Mở đơn thanh toán'}
       </button>}
@@ -90,7 +95,7 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
     </ActionDialog>;
 
   const chips = Object.entries(filters).filter(([, value]) => value);
-  return <section className="panel">
+  return <section className="panel student-filter-panel">
     <h1>{heading}</h1>
     {detailDialog}
     <div className="fields order-filters">
@@ -104,6 +109,9 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
       <label>Đến ngày<input type="date" value={filters.to} onDoubleClick={openDatePicker} aria-invalid={!!invalidDate}
         aria-describedby={invalidDate ? 'order-date-error' : undefined}
         onChange={event => filter('to', event.target.value)} /></label>
+        <label>Sắp xếp<select value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
+          <option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option><option value="amount">Học phí cao nhất</option>
+        </select></label>
     </div>
     {invalidDate && <p id="order-date-error" role="alert">Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.</p>}
     {chips.length > 0 && <div className="action-row filter-chips">
@@ -116,9 +124,7 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
     {!invalidDate && <>
       <div className="results-bar">
         <p role="status">{busy ? 'Đang tìm đăng ký…' : 'Tìm thấy ' + data.total + ' đăng ký'}</p>
-        <label>Sắp xếp<select value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
-          <option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option><option value="amount">Học phí cao nhất</option>
-        </select></label>
+
       </div>
       {!busy && !data.items.length && <p>Chưa tìm thấy đăng ký. Thử đổi từ khóa hoặc bỏ bớt bộ lọc.</p>}
       {!busy && data.items.length > 0 && <>
@@ -139,7 +145,7 @@ export default function StudentOrdersPage({ active, mode, selected, onSelect, on
           <thead><tr><th scope="col">Mã đơn</th><th scope="col">Khóa học</th><th scope="col">Trạng thái</th>
             <th scope="col">Ngày tạo</th><th scope="col" className="money">Học phí</th></tr></thead>
           <tbody>{data.items.map(item => <tr key={item.orderCode}>
-            <td><button className="text-button" onClick={() => onSelect(item)}><code>{item.orderCode}</code></button></td>
+            <td><button className="text-button" onClick={() => onSelect(item)}><code>{item.displayOrderCode ?? item.orderCode ?? 'Chưa có mã đơn'}</code></button></td>
             <td>{item.courseName}{item.classCode && <small>{item.classCode}</small>}</td>
             <td><StatusBadge status={orderStatus(item)} /></td><td>{date(item.createdAt)}</td>
             <td className="money">{money(item.amount)}</td>

@@ -40,9 +40,9 @@ public class AuthController {
         boolean firstLogin = authentication.getPrincipal() instanceof SessionAccount account && account.firstLogin();
         return new SessionUser(authentication.getName(), roles, (String) profile.get("full_name"),
                 (String) profile.get("phone"), firstLogin,
-                (String) profile.get(roles.contains("STUDENT") ? "student_code" : "employee_code"), null);
+                (String) profile.get(roles.contains("STUDENT") ? "student_code" : "employee_code"), null,new vn.edu.center.service.DemoScopeService(sql).actorDataset());
     }
 
     public record CsrfResponse(String headerName, String token) {}
-    public record SessionUser(String username, List<String> roles, String fullName, String phone, boolean mustChangePassword, String userCode, String avatarUrl) {}
+    public record SessionUser(String username, List<String> roles, String fullName, String phone, boolean mustChangePassword, String userCode, String avatarUrl, String demoDatasetId) {}
 }

@@ -129,6 +129,41 @@ class SecurityConfigTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void onlyTrainingCanCreateCashHandoverAndOnlyAccountingCanConfirmReceipt() throws Exception {
+        var accountant = login("0900000002", "demo-password", 204);
+        var training = login("0900000005", "demo-password", 204);
+        var accountantCsrf = token(accountant);
+        var trainingCsrf = token(training);
+        mvc.perform(post("/api/training/cash-handover/batches").session(trainingCsrf.session())
+                .header(trainingCsrf.header(),trainingCsrf.value())).andExpect(status().isOk());
+        mvc.perform(post("/api/training/cash-handover/batches").session(accountantCsrf.session())
+                .header(accountantCsrf.header(),accountantCsrf.value())).andExpect(status().isForbidden());
+        mvc.perform(post("/api/accounting/cash-handover/batches/1/confirm").session(accountantCsrf.session())
+                .header(accountantCsrf.header(),accountantCsrf.value())).andExpect(status().isOk());
+        mvc.perform(post("/api/accounting/cash-handover/batches/1/confirm").session(trainingCsrf.session())
+                .header(trainingCsrf.header(),trainingCsrf.value())).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void retentionBalancesAreAccountantOnlyAndResumeRequestsAreStudentOnly() throws Exception {
+        var accountant=login("0900000002","demo-password",204);
+        var training=login("0900000005","demo-password",204);
+        var student=login("0900000001","demo-password",204);
+        mvc.perform(get("/api/accounting/retention-credits").session(accountant)).andExpect(status().isOk());
+        mvc.perform(get("/api/accounting/retention-credits").session(training)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/accounting/retention-credits").session(student)).andExpect(status().isForbidden());
+        var studentCsrf=token(student);
+        var trainingCsrf=token(training);
+        mvc.perform(post("/api/academics/student/resume-requests").session(studentCsrf.session())
+                .header(studentCsrf.header(),studentCsrf.value()).contentType("application/json")
+                .content("{\"retentionId\":\"hold\",\"courseId\":\"course\",\"reason\":\"resume\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/academics/student/resume-requests").session(trainingCsrf.session())
+                .header(trainingCsrf.header(),trainingCsrf.value()).contentType("application/json")
+                .content("{}" )).andExpect(status().isForbidden());
+    }
+
     private void stubAccount(String username, String phone, String status, String... roles) {
         Account account = new Account();
         account.setId(username);
@@ -165,6 +200,7 @@ class SecurityConfigTest {
     @EnableWebMvc
     @EnableWebSecurity
     static class WebConfig {
+        @Bean vn.edu.center.service.DemoScopeService demoScope() { return mock(vn.edu.center.service.DemoScopeService.class, withSettings().mockMaker("mock-maker-subclass")); }
         @Bean
         JdbcTemplate sql() {
             return mock(JdbcTemplate.class,withSettings().mockMaker("mock-maker-subclass"));
@@ -197,8 +233,17 @@ class SecurityConfigTest {
         @GetMapping({"/api/admin/catalog/courses/{id}/classes","/api/accounting/revenue"})
         String readManagementReport() { return "report"; }
 
+        @GetMapping("/api/accounting/retention-credits")
+        String readRetentionBalances() { return "restricted"; }
+
         @PostMapping({"/api/training/courses","/api/training/courses/{id}/scheduled-classes"})
         String writeCatalog() { return "created"; }
+
+        @PostMapping("/api/training/cash-handover/batches")
+        String createCashHandover() { return "created"; }
+
+        @PostMapping("/api/accounting/cash-handover/batches/{batchId}/confirm")
+        String confirmCashHandover() { return "confirmed"; }
 
         @GetMapping("/api/invoices/{id}")
         String invoice() {

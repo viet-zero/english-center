@@ -39,21 +39,27 @@ public class EnrollmentController {
     @PostMapping("/api/enrollments/checkout")
     public EnrollmentService.Checkout checkout(Principal principal, @Valid @RequestBody EnrollmentRequest request) {
         String studentId = currentUser.studentId(principal);
-        var order = enrollments.openCheckout(studentId, request.classId(),request.couponCode(),request.preferredShift());
+        var order = enrollments.openStudentPayment(studentId, null, request.classId(), request.couponCode(),
+                request.preferredShift(), request.preferredDays(), false, request.acceptedCourses());
 
         return enrollments.checkout(studentId, order.orderCode());
     }
 
+    @PostMapping("/api/enrollments/course-schedule-check")
+    public EnrollmentService.ScheduleCheck courseSchedule(Principal principal, @Valid @RequestBody CourseEnrollment request) {
+        return enrollments.checkSchedule(currentUser.studentId(principal),request.courseId(),request.preferredShift(),request.preferredDays());
+    }
+
     @PostMapping("/api/enrollments/course-checkout")
     public EnrollmentService.Checkout courseCheckout(Principal principal, @Valid @RequestBody CourseEnrollment request) {
-        return enrollments.openCoursePayment(currentUser.studentId(principal), request.courseId(),
-                request.couponCode(), request.preferredShift(), false);
+        return enrollments.openStudentPayment(currentUser.studentId(principal), request.courseId(), null,
+                request.couponCode(), request.preferredShift(), request.preferredDays(), false, request.acceptedCourses());
     }
 
     @PostMapping("/api/enrollments/course-counter")
     public EnrollmentService.Checkout courseCounter(Principal principal, @Valid @RequestBody CourseEnrollment request) {
-        return enrollments.openCoursePayment(currentUser.studentId(principal), request.courseId(),
-                null, request.preferredShift(), true);
+        return enrollments.openStudentPayment(currentUser.studentId(principal), request.courseId(), null,
+                request.couponCode(), request.preferredShift(), request.preferredDays(), true, request.acceptedCourses());
     }
 
     public record CourseEnrollment(
@@ -61,7 +67,10 @@ public class EnrollmentController {
             @jakarta.validation.constraints.Size(max = 30)
             @jakarta.validation.constraints.Pattern(regexp = "^$|[A-Za-z0-9_-]{3,30}") String couponCode,
             @jakarta.validation.constraints.NotBlank
-            @jakarta.validation.constraints.Pattern(regexp = "MORNING|AFTERNOON|EVENING") String preferredShift) {}
+            @jakarta.validation.constraints.Pattern(regexp = "MORNING|AFTERNOON|EVENING") String preferredShift,
+            @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max=7)
+            java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2)
+                @jakarta.validation.constraints.Max(8) Integer> preferredDays, java.util.Set<String> acceptedCourses) {}
 
     @GetMapping("/api/enrollments/checkout/{code}")
     public EnrollmentService.Checkout checkout(Principal principal, @PathVariable long code) {
@@ -108,14 +117,18 @@ public class EnrollmentController {
         return enrollments.confirmFree(currentUser.studentId(principal),code);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private vn.edu.center.service.DemoScopeService demoScope;
+
     @GetMapping("/api/enrollments/payment-mode")
-    public Map<String, Boolean> paymentMode() {
-        return Map.of("demo", sepay.isDemo(), "selfConfirm", enrollments.allowsSelfConfirmation());
+    public Map<String, Boolean> paymentMode(Principal principal) {
+        return Map.of("demo", sepay.isDemo() && demoScope.dataset("STUDENT",currentUser.studentId(principal))!=null, "selfConfirm", false);
     }
 
     @PostMapping("/api/enrollments/counter")
     public EnrollmentService.Checkout counter(Principal principal,@Valid @RequestBody EnrollmentRequest request) {
-        return enrollments.openCounter(currentUser.studentId(principal),request.classId(),request.preferredShift());
+        return enrollments.openStudentPayment(currentUser.studentId(principal), null, request.classId(), null,
+                request.preferredShift(), request.preferredDays(), true, request.acceptedCourses());
     }
 
     @GetMapping(value = "/api/enrollments/checkout/{code}/demo-qr", produces = MediaType.IMAGE_PNG_VALUE)
@@ -141,20 +154,7 @@ public class EnrollmentController {
 
     @PostMapping("/api/enrollments/checkout/{code}/demo-payment")
     public EnrollmentService.Checkout demoPayment(Principal principal, @PathVariable long code) {
-        if (!sepay.isDemo()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        String studentId = currentUser.studentId(principal);
-        var order = enrollments.checkout(studentId, code);
-        // The stable reference makes retries idempotent.
-        if (!"SEPAY".equals(order.provider())) throw new ResponseStatusException(HttpStatus.CONFLICT,"Hãy tạo đơn SePay mới.");
-        if (order.qrUrl()!=null) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Đơn chuyển khoản qua ngân hàng không thể thanh toán giả lập.");
-        if (!"PENDING".equals(order.status())) return order;
-        if (order.expired()) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Mã thanh toán đã hết hạn. Hãy tạo mã mới.");
-        if (order.amount()==0) return enrollments.confirmFree(studentId,code);
-        webhooks.accept(new SePayWebhookService.Event(code,order.receivingAccount(),
-                "in",java.math.BigDecimal.valueOf(order.amount()),order.paymentCode(),order.paymentCode(),"DEMO-"+code));
-        return enrollments.checkout(studentId, code);
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Chỉ Quản trị viên được ghi nhận thanh toán giả lập trong bộ demo.");
     }
 
     @GetMapping({"/api/payments/reviews","/api/payments/payos/reviews"})

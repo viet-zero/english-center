@@ -1,4 +1,5 @@
 import studyShifts from '../../../src/main/resources/study-shifts.json';
+import { scheduleGroups } from '../services/studySchedule.js';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import CourseCover from '../components/CourseCover.jsx';
@@ -31,14 +32,24 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   const [courses, setCourses] = useState([]);
   const [registered, setRegistered] = useState([]);
   const [submitted, setSubmitted] = useState([]);
-  const availableCourses = courses.filter(item => !registered.includes(item.id) && !submitted.includes(item.id));
+  const [catalogLoadError, setCatalogLoadError] = useState('');
+  const [registrationReady, setRegistrationReady] = useState(false);
+  const availableCourses = courses.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false
+    && Number(item.tuition) > 0 && !registered.includes(item.id) && !submitted.includes(item.id));
   const [courseId, setCourseId] = useState(initialCourse ?? '');
   const [couponCode, setCouponCode] = useState('');
+  const [couponOptions, setCouponOptions] = useState([]);
+  const [couponLoading, setCouponLoading] = useState(false);
   const [preferredShift, setPreferredShift] = useState('');
+  const [preferredSchedule, setPreferredSchedule] = useState('');
+  const preferredDays = scheduleGroups.find(group => group.id === preferredSchedule)?.days ?? [];
   const [coursePage, setCoursePage] = useState(1);
   const pageCount = Math.max(1, Math.ceil(availableCourses.length / 20));
   const currentPage = Math.min(coursePage, pageCount);
   const selectedCourse = availableCourses.find(course => course.id === courseId);
+  const selectedCoupon = couponOptions.find(option => option.code === couponCode);
+  const dueAfterDiscount = selectedCourse
+    ? Math.max(0, Number(selectedCourse.tuition) - Number(selectedCoupon?.discountAmount ?? 0)) : 0;
   const [order, setOrder] = useState(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [deadline, setDeadline] = useState(null);
@@ -139,18 +150,58 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   }, [openedOrder, onError, openPayment]);
   const [busy, setBusy] = useState(true);
 
-  useEffect(() => {
-    let active = true;
+  const refreshCatalog = useCallback(async () => {
+    setBusy(true);
+    setCatalogLoadError('');
     const controller = new AbortController();
-    Promise.all([api.courses(), api.paymentMode(), api.registeredCourses(),
+    const results = await Promise.allSettled([
+      api.courses(), api.paymentMode(), api.registeredCourses(),
       submittedCourseIds('PENDING', controller.signal), submittedCourseIds('REVIEW', controller.signal),
-    ]).then(([items, mode, ids, pending, review]) => {
-      if (active) { setCourses(items); setDemo(mode.demo); setSelfConfirm(mode.selfConfirm === true); setRegistered(ids); setSubmitted([...pending, ...review]); }
-    })
-      .catch(error => { if (active) onError(error); })
-      .finally(() => { if (active) setBusy(false); });
-    return () => { active = false; controller.abort(); };
-  }, [onError]);
+    ]);
+    controller.abort();
+    const errors = [];
+    const [courseResult, modeResult, registeredResult, pendingResult, reviewResult] = results;
+    if (courseResult.status === 'fulfilled') setCourses(courseResult.value);
+    else errors.push({ label: 'danh sách khóa học', error: courseResult.reason });
+    if (modeResult.status === 'fulfilled') {
+      setDemo(modeResult.value.demo);
+      setSelfConfirm(modeResult.value.selfConfirm === true);
+    } else errors.push({ label: 'cài đặt thanh toán', error: modeResult.reason });
+    if (registeredResult.status === 'fulfilled') setRegistered(registeredResult.value);
+    else errors.push({ label: 'khóa học đã đăng ký', error: registeredResult.reason });
+    const pending = pendingResult.status === 'fulfilled' ? pendingResult.value : [];
+    const review = reviewResult.status === 'fulfilled' ? reviewResult.value : [];
+    setSubmitted([...pending, ...review]);
+    if (pendingResult.status === 'rejected') errors.push({ label: 'đơn đang chờ thanh toán', error: pendingResult.reason });
+    if (reviewResult.status === 'rejected') errors.push({ label: 'đơn chờ xác nhận', error: reviewResult.reason });
+    setRegistrationReady(errors.length === 0);
+    if (errors.length) {
+      const details = errors.map(({ label, error }) => `${label}${error?.status ? ` (HTTP ${error.status})` : ''}`);
+      setCatalogLoadError(`Không tải được ${details.join('; ')}. Hãy thử tải lại.`);
+    }
+    setBusy(false);
+  }, []);
+
+  useEffect(() => { refreshCatalog(); }, [refreshCatalog]);
+
+  useEffect(() => {
+    if (!courseId || !selectedCourse) {
+      setCouponOptions([]);
+      setCouponCode('');
+      setCouponLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setCouponLoading(true);
+    api.enrollmentCoupons(courseId, controller.signal).then(items => {
+      if (!controller.signal.aborted) {
+        setCouponOptions(items);
+        setCouponCode(current => items.some(item => item.code === current) ? current : '');
+      }
+    }).catch(error => { if (!controller.signal.aborted) onError(error); })
+      .finally(() => { if (!controller.signal.aborted) setCouponLoading(false); });
+    return () => controller.abort();
+  }, [courseId, selectedCourse?.id, onError]);
 
   async function load(loader) {
     setBusy(true);
@@ -170,17 +221,31 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     setCourseId(value);
     setCouponCode('');
     setPreferredShift('');
+    setPreferredSchedule('');
     setOrder(null);
     setPaymentOpen(false);
     setCheckedOrderCode(null);
     setOrderNotice('');
   }
 
-  function payForCourse() {
+  const [schedulePrompt, setSchedulePrompt] = useState(null);
+
+  async function proceedWithRegistration(method, acceptedCourses) {
+    if (method === 'counter') {
+      prepareCounterInvoice(acceptedCourses);
+      return;
+    }
+    const checkout = await api.openCourseCheckout(courseId, couponCode, preferredShift, preferredDays, acceptedCourses);
+    if (hasSubmittedPayment(checkout)) setSubmitted(previous => [...previous, courseId]);
+    openPayment(checkout);
+  }
+
+  function beginRegistration(method) {
+    if (!registrationReady) return;
     load(async () => {
-      const checkout = await api.openCourseCheckout(courseId, couponCode, preferredShift);
-      if (hasSubmittedPayment(checkout)) setSubmitted(previous => [...previous, courseId]);
-      openPayment(checkout);
+      const check = await api.courseScheduleCheck(courseId, preferredShift, preferredDays);
+      if (check.conflicts.length) setSchedulePrompt({ ...check, method });
+      else await proceedWithRegistration(method, []);
     });
   }
 
@@ -205,7 +270,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
 
   function confirmPayment() {
     load(async () => {
-      const current = demoQr ? await api.demoPayment(order.orderCode) : await api.reportTransfer(order.orderCode);
+      const current = await api.reportTransfer(order.orderCode);
       updateCheckout(current);
       if (isPaid(current.status) || current.status === 'CANCELLED') return;
       if (courseId && hasSubmittedPayment(current)) setSubmitted(previous => [...previous, courseId]);
@@ -214,15 +279,17 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     });
   }
 
-  function prepareCounterInvoice() {
+  function prepareCounterInvoice(acceptedCourses) {
     setPaymentError('');
     setOrderNotice('');
-    setCounterDraft({ courseId, preferredShift, courseName: selectedCourse.name, amount: selectedCourse.tuition });
+    setCounterDraft({ acceptedCourses, courseId, preferredShift, preferredDays, courseName: selectedCourse.name,
+      tuition: selectedCourse.tuition, discount: selectedCoupon?.discountAmount ?? 0, couponCode,
+      amount: dueAfterDiscount });
   }
 
   function requestCounterInvoice() {
     load(async () => {
-      const checkout = await api.openCourseCounter(counterDraft.courseId, counterDraft.preferredShift);
+      const checkout = await api.openCourseCounter(counterDraft.courseId, counterDraft.preferredShift, counterDraft.preferredDays, counterDraft.couponCode, counterDraft.acceptedCourses);
       setRegistered(previous => previous.includes(courseId) ? previous : [...previous, courseId]);
       setCounterDraft(null);
       openPayment(checkout);
@@ -233,30 +300,31 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     {orderNotice && <StatusToast onClose={() => setOrderNotice('')}>{orderNotice}</StatusToast>}
     {checkedOrder && !paymentOpen && <StatusToast centered onClose={() => setCheckedOrderCode(null)}>
       <strong>{checkedOrder.transferReported ? 'Đã báo chuyển khoản – Chờ ghi nhận' : 'Kết quả kiểm tra thanh toán'}</strong>
-      <p>Đơn <code>{checkedOrder.orderCode}</code> · {money(checkedOrder.amount)}</p>
+      <p>Đơn <code>{checkedOrder.displayOrderCode ?? checkedOrder.orderCode}</code> · {money(checkedOrder.amount)}</p>
       {checkedOrder.status === 'PENDING' ? <p>Hệ thống sẽ tiếp tục kiểm tra. Nếu bạn đã chuyển tiền, vui lòng chờ và đừng chuyển lại.</p>
         : <StatusBadge status={checkedOrder.status} />}
     </StatusToast>}
     {paymentNotice && <StatusToast centered onClose={() => setPaymentNotice(null)}>
       <strong>Thanh toán thành công</strong>
-      <p>{demo && paymentNotice.provider === 'SEPAY' && !paymentNotice.qrUrl ? 'Đã mô phỏng nhận' : 'Đã ghi nhận'} {money(paymentNotice.amount)} cho đơn <code>{paymentNotice.orderCode}</code>.</p>
+      <p>Số tiền {money(paymentNotice.amount)} · <code>{paymentNotice.invoiceCode?.replace(/^HD-?/, 'HD-') ?? 'Chưa cấp hóa đơn'}</code>.</p>
       <p>{paymentNotice.status === 'ENROLLED' ? 'Bạn đã được xếp lớp.' : 'Đăng ký đang chờ Đào tạo xếp lớp.'}</p>
     </StatusToast>}
     <h1>Đăng ký khóa học</h1>
-    <SearchableSelect label="Khóa học" value={courseId} placeholder="Gõ tên hoặc mã khóa" disabled={busy}
+    {catalogLoadError && <div className="notice" role="alert"><p>{catalogLoadError}</p>
+      <button type="button" disabled={busy} onClick={refreshCatalog}>{busy ? 'Đang tải…' : 'Thử tải lại'}</button></div>}
+    <div className="registration-picker"><SearchableSelect label="Khóa học" value={courseId} placeholder="Gõ tên hoặc mã khóa" disabled={busy || !registrationReady}
       onChange={chooseCourse} options={availableCourses.map(course => ({
         value: course.id, search: course.id,
         label: (/^[A-Z]+-\d+$/.test(course.id) ? course.id + ' · ' : '') + course.name,
-      }))} />
+      }))} /></div>
     {!selectedCourse && !busy && <section className="detail-section">
-      {availableCourses.length === 0 ? <p>Không có khóa học mới để đăng ký.</p> : <div className="course-gallery">
-        {availableCourses.slice((currentPage - 1) * 20, currentPage * 20).map(item => <article className="course-tile" key={item.id}>
+      {availableCourses.length === 0 ? catalogLoadError ? null : <p>Không có khóa học mới để đăng ký.</p> : <div className="course-gallery">
+        {availableCourses.slice((currentPage - 1) * 20, currentPage * 20).map(item => <article className="course-tile registration-card" key={item.id}>
           <CourseCover src={item.imageUrl} />
           <div className="course-tile-body">
-            <h2>{item.name}</h2>
+            <h2><button type="button" className="registration-card-link" onClick={() => chooseCourse(item.id)}>{item.name}</button></h2>
             {item.description && <p>{item.description}</p>}
             <strong>{item.tuition == null ? 'Chưa công bố học phí' : money(item.tuition)}</strong>
-            <button className="outline" aria-label={'Xem lớp của ' + item.name} onClick={() => chooseCourse(item.id)}>Xem lớp</button>
           </div>
         </article>)}
       </div>}
@@ -267,24 +335,59 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
           onClick={() => setCoursePage(currentPage + 1)}>Trang sau</button>
       </div>}
     </section>}
+    {selectedCourse && <div className="registration-options">
     {selectedCourse?.description && <p>{selectedCourse.description}</p>}
     {selectedCourse && <p>{selectedCourse.tuition == null ? 'Đào tạo chưa thiết lập học phí.' :
       'Học phí trọn khóa ' + money(selectedCourse.tuition)}</p>}
-    {selectedCourse && <label>Ca học mong muốn<select required value={preferredShift} onChange={event => setPreferredShift(event.target.value)}>
+    {selectedCourse && selectedCoupon && <p>{selectedCoupon.name} · Mã {selectedCoupon.code}: giảm {money(selectedCoupon.discountAmount)} · Còn phải trả {money(dueAfterDiscount)}</p>}
+    {selectedCourse && <label>Ca học mong muốn<select required disabled={busy} value={preferredShift} onChange={event => setPreferredShift(event.target.value)}>
       <option value="">Chọn ca học</option>{Object.entries(studyShifts).map(([code, shift]) => <option key={code} value={code}>{shift.label}</option>)}
     </select></label>}
-    {selectedCourse && <label>Mã giảm giá (không bắt buộc)<input value={couponCode} disabled={busy} maxLength={30} onChange={event => setCouponCode(event.target.value)} /></label>}
-    {selectedCourse && preferredShift && <div className="action-row detail-section">
-      <button disabled={busy || !(Number(selectedCourse.tuition) > 0)} onClick={payForCourse}>Thanh toán học phí</button>
-      <button className="outline" disabled={busy || !(Number(selectedCourse.tuition) > 0)}
-        onClick={prepareCounterInvoice}>Lấy hóa đơn thu tại quầy</button>
+    {selectedCourse && <label>Mã giảm giá (không bắt buộc)
+      <select value={couponCode} disabled={busy || couponLoading} onChange={event => setCouponCode(event.target.value)}>
+        <option value="">Không áp dụng mã giảm giá</option>
+        {couponOptions.map(option => <option key={option.code} value={option.code}>
+          {option.name} · {option.code} · giảm {money(option.discountAmount)}
+        </option>)}
+      </select>
+      <small>{couponLoading ? 'Đang tải mã còn hiệu lực…' :
+        couponOptions.length ? 'Chỉ hiện mã còn hạn, áp dụng cho khóa này và học viên chưa dùng.' : 'Hiện không có mã giảm giá phù hợp.'}</small>
+    </label>}
+    {selectedCourse && <fieldset className="detail-section"><legend>Lịch học mong muốn</legend>
+      <div className="student-schedules">
+      {scheduleGroups.map(group => <label className="schedule-radio" key={group.id}>
+        <input type="radio" name="preferredSchedule" disabled={busy} value={group.id} checked={preferredSchedule === group.id}
+          onChange={() => setPreferredSchedule(group.id)} />{group.label}
+      </label>)}
+      </div>
+    </fieldset>}
+    {selectedCourse && (!preferredShift || !preferredSchedule) && <small>Chọn { [!preferredShift && 'ca học', !preferredSchedule && 'lịch học'].filter(Boolean).join(' và ') } để thanh toán.</small>}
+    {selectedCourse && <div className="action-row detail-section">
+      <button disabled={busy || !registrationReady || !preferredShift || !preferredSchedule || !(Number(selectedCourse.tuition) > 0)} onClick={() => beginRegistration('online')}>Thanh toán học phí</button>
+      <button className="outline" disabled={busy || !registrationReady || !preferredShift || !preferredSchedule || !(Number(selectedCourse.tuition) > 0)}
+        onClick={() => beginRegistration('counter')}>Đã thanh toán tại quầy</button>
     </div>}
+    </div>}
+    {schedulePrompt && <ActionDialog title="Trùng lịch học" onClose={() => setSchedulePrompt(null)}>
+      <p>Ca và ngày đã chọn trùng với {schedulePrompt.conflicts.map(item => item.name).join(', ')}.</p>
+      {schedulePrompt.queuedCourse
+        ? <p>Bạn đã có một khóa chờ học sau: <strong>{schedulePrompt.queuedCourse}</strong>. Hãy chọn lịch khác.</p>
+        : <p>Bạn có muốn đăng ký {selectedCourse?.name} để học sau khi kết thúc khóa trùng lịch không?</p>}
+      <div className="action-row">
+        {!schedulePrompt.queuedCourse && <button type="button" disabled={busy} onClick={() => {
+          const { method, conflicts } = schedulePrompt;
+          setSchedulePrompt(null);
+          load(() => proceedWithRegistration(method, conflicts.map(item => item.id)));
+        }}>Đồng ý chờ học sau</button>}
+        <button type="button" className="outline" onClick={() => setSchedulePrompt(null)}>Chọn lại lịch</button>
+      </div>
+    </ActionDialog>}
     {counterDraft && <CounterCheckoutDialog draft={counterDraft} busy={busy} error={paymentError}
       onConfirm={requestCounterInvoice} onClose={() => {
         setCounterDraft(null);
         setOrderNotice('Đã hủy yêu cầu thu tại quầy.');
       }} />}
-    {paymentOpen && order && !isPaid(order.status) && <ActionDialog title="Thanh toán học phí" busy={busy}
+    {paymentOpen && order && !isPaid(order.status) && <ActionDialog title={order.cashReported ? 'Học phí tại quầy' : 'Thanh toán học phí'} busy={busy}
       className={showQr ? 'qr-payment-dialog' : ''} onClose={() => closePayment()}>
     {showQr ? <div className="qr-payment">
       {qrFailed ? <div role="status">Chưa tải được ảnh QR.
@@ -295,7 +398,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
       <div className="qr-payment-details">
         <StatusBadge status="CHECKOUT_OPEN" />
         <strong className="qr-payment-amount">{money(order.amount)}</strong>
-        {demoQr ? <p><strong>Thanh toán thử nghiệm.</strong> Quét QR để xem mã đơn và số tiền. Sau đó bấm Đã thanh toán để hoàn tất lượt thử.</p> : <>
+        {demoQr ? <p><strong>Thanh toán thử nghiệm.</strong> QR này không chuyển tiền. Quản trị viên ghi nhận giả lập trong mục Trình diễn đồ án.</p> : <>
           <small>Tài khoản nhận · <strong>{order.receivingAccount}</strong></small>
           <label>Nội dung chuyển khoản<input value={order.paymentCode} readOnly onFocus={event => event.currentTarget.select()} /></label>
           <p>Giữ nguyên số tiền và nội dung khi chuyển khoản.</p>
@@ -307,13 +410,14 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
         </div>
         {paymentError && <p role="alert">{paymentError}</p>}
       </div>
-    </div> : <div aria-live="polite">
+    </div> : order.cashReported && order.status === 'PENDING' ? <div aria-live="polite"><h3>Đã đóng học phí tại quầy</h3><p>Số tiền đã báo đóng <strong>{money(order.amount)}</strong></p>{order.invoiceCode && <small>Mã hóa đơn {order.invoiceCode.replace(/^HD-?/, 'HD-')}</small>}</div> : <div aria-live="polite">
       {paymentError && <p role="alert" className="notice">{paymentError}</p>}
       <h3>{order.provider === 'COUNTER' ? 'Đơn thu tại quầy' : order.qrUrl ? 'Đơn SePay' :
-        order.provider === 'SEPAY' && order.amount > 0 ? 'Đơn thanh toán demo' : 'Đơn học phí'} <code>{order.orderCode}</code></h3>
+        order.provider === 'SEPAY' && order.amount > 0 ? 'Đơn thanh toán demo' : 'Đơn học phí'} <code>{order.displayOrderCode ?? order.orderCode}</code></h3>
       <StatusBadge status={order.status !== 'PENDING' ? order.status :
         order.transferReported ? 'TRANSFER_REPORTED' : order.provider === 'COUNTER' ? 'COUNTER_COLLECTION' : 'CHECKOUT_OPEN'} />
       <p>Học phí gốc {money(order.tuitionAmount ?? order.amount)} · Giảm {money(order.discountAmount ?? 0)}</p>
+      {Number(order.retentionCreditApplied ?? 0) > 0 && <p>Đối trừ bảo lưu {money(order.retentionCreditApplied)}</p>}
       {order.couponCode && <p>Mã áp dụng <strong>{order.couponCode}</strong></p>}
       <p>{unconfirmed ? 'Cần thanh toán' : 'Giá trị đơn'} <strong>{money(order.amount)}</strong></p>
       {order.transferReported && order.status === 'PENDING' && selfConfirm && <button type="button" disabled={busy} onClick={confirmPayment}>Đã thanh toán</button>}
@@ -323,7 +427,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
         onExpire={() => closePayment({ expired: true })} />}
       {unconfirmed && order.provider !== 'COUNTER' && <button className="danger" disabled={busy}
         onClick={() => closePayment({ cancel: true })}>Hủy đơn chưa thanh toán</button>}
-      {order.status === 'PENDING' && order.provider === 'COUNTER' && <p>Mở hóa đơn để lấy mã và đưa cho kế toán tại quầy.</p>}
+      {order.status === 'PENDING' && order.provider === 'COUNTER' && <p>Đã báo thanh toán. Vui lòng chờ nhân viên Đào tạo xác nhận nhận tiền.</p>}
       {unconfirmed && order.provider !== 'COUNTER' && !order.expired && <>
         <p>Sau khi xác nhận đủ tiền, đăng ký sẽ chuyển sang chờ Đào tạo xếp lớp.</p>
         {order.amount === 0 ? <button disabled={busy} onClick={() => load(async () => {
@@ -336,7 +440,8 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
         <p>Đào tạo đã xếp lớp.</p>
       </>}
       {order.status === 'PAID_PENDING_ASSIGNMENT' && <p>Đã thanh toán đủ. Đào tạo sẽ chọn lớp còn chỗ.</p>}
-      {order.invoiceId && <button onClick={() => onInvoice(order.invoiceId)}>Xem hóa đơn</button>}
+      {order.invoiceId && ['PAID', 'PAID_PENDING_ASSIGNMENT', 'ENROLLED'].includes(order.status) &&
+        <button onClick={() => onInvoice(order.invoiceId)}>Xem hóa đơn</button>}
       {order.provider === "PAYOS" && order.status === "PENDING" && <p>Đơn cũ từ payOS. Hãy chọn lớp để tạo đơn SePay mới.</p>}
       {order.status === 'REFUNDED' && <p>Đã ghi nhận hoàn tiền demo.</p>}
       {order.status === 'REVIEW' && <p>Kế toán đang đối soát khoản chuyển này. Lớp chưa được ghi danh.</p>}

@@ -1,15 +1,15 @@
 import PasswordField from "../components/PasswordField.jsx";
 import React, { useState } from 'react';
 import { api } from '../services/api.js';
-import { passwordError } from '../services/passwordRules.js';
+import { passwordErrors } from '../services/passwordRules.js';
 
 export default function PasswordPage({ onChanged, onError, embedded = false }) {
   const [busy, setBusy] = useState(false);
   async function submit(event) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    const invalid = passwordError(data.newPassword, data.confirmPassword);
-    if (invalid) { onError(new Error(invalid)); return; }
+    const invalid = passwordErrors(data.newPassword, data.confirmPassword, data.currentPassword);
+    if (invalid.length) { onError(new Error(invalid.join(' '))); return; }
     setBusy(true);
     onError(null);
     try { await api.changePassword(data); onChanged(); }
@@ -18,7 +18,7 @@ export default function PasswordPage({ onChanged, onError, embedded = false }) {
   }
   return <section className={embedded ? undefined : 'panel'}>
     {!embedded && <h1>Đổi mật khẩu</h1>}
-    <p>Mật khẩu mới cần ít nhất 8 ký tự, có chữ hoa, chữ thường và chữ số. Đổi thành công sẽ yêu cầu đăng nhập lại trên các thiết bị.</p>
+    <p>Điều kiện mật khẩu mới: ít nhất 8 ký tự; tối đa 72 byte UTF-8; có ít nhất một chữ hoa, một chữ thường và một chữ số; xác nhận phải trùng khớp; mật khẩu mới phải khác mật khẩu hiện tại. Đổi thành công sẽ yêu cầu đăng nhập lại trên các thiết bị.</p>
     <form onSubmit={submit}><fieldset disabled={busy}>
       <PasswordField label="Mật khẩu hiện tại" name="currentPassword" required maxLength={72} autoComplete="current-password" />
       <PasswordField label="Mật khẩu mới" name="newPassword" required minLength={8} maxLength={72} autoComplete="new-password" />

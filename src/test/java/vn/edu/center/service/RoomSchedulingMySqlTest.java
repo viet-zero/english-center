@@ -30,10 +30,10 @@ class RoomSchedulingMySqlTest {
     void checksEveryFutureMeetingAndSerializesCompetingBookings() throws Exception {
         String server = "jdbc:mysql://127.0.0.1:" + System.getProperty("room.test.port") + "/";
         String schema = "room_test_" + UUID.randomUUID().toString().replace("-", "");
-        var control = new JdbcTemplate(new DriverManagerDataSource(server, "root", ""));
+        var control = new JdbcTemplate(new DriverManagerDataSource(server, "root", System.getenv().getOrDefault("LOCAL_QA_MYSQL_PASSWORD", "")));
         control.execute("CREATE DATABASE " + schema);
         try {
-            var source = new DriverManagerDataSource(server + schema, "root", "");
+            var source = new DriverManagerDataSource(server + schema, "root", System.getenv().getOrDefault("LOCAL_QA_MYSQL_PASSWORD", ""));
             var sql = new JdbcTemplate(source);
             sql.execute("CREATE TABLE khoa_hoc(id VARCHAR(36) PRIMARY KEY,status VARCHAR(20))");
             sql.execute("CREATE TABLE hoc_phan(id VARCHAR(36) PRIMARY KEY,course_id VARCHAR(36))");
@@ -55,6 +55,8 @@ class RoomSchedulingMySqlTest {
             sql.update("INSERT INTO lop_hoc VALUES ('class1','module1','teacher1',20,?,?,'OPEN',NULL), ('class2','module2','teacher2',20,?,?,'OPEN',NULL)",
                     first, first.plusWeeks(4), first, first.plusWeeks(4));
 
+            sql.execute("CREATE TABLE demo_member(entity_type VARCHAR(16),entity_id VARCHAR(36),dataset_id VARCHAR(36))");
+            sql.execute("CREATE VIEW class_business_time AS SELECT id AS class_id,UTC_TIMESTAMP()+INTERVAL 7 HOUR AS business_now FROM lop_hoc");
             var service = new RoomSchedulingService(sql, event -> {});
             var tx = new TransactionTemplate(new DataSourceTransactionManager(source));
             tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);

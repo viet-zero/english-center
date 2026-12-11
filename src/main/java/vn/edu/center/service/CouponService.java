@@ -21,7 +21,7 @@ public class CouponService {
                 """).forEach(row -> courseNames.computeIfAbsent((String)row.get("coupon_id"), id -> new ArrayList<>())
                         .add((String)row.get("name")));
         var coupons = sql.queryForList("""
-                SELECT v.id,v.code,v.course_id AS courseId,k.name AS courseName,v.amount,v.discount_type AS discountType,v.max_discount AS maxDiscount,v.starts_at AS startsAt,
+                SELECT v.id,v.name,v.code,v.course_id AS courseId,k.name AS courseName,v.amount,v.discount_type AS discountType,v.starts_at AS startsAt,
                     v.expires_at AS expiresAt,v.max_uses AS maxUses,v.status,v.all_courses AS allCourses,
                     (SELECT COUNT(*) FROM luot_dung_ma u WHERE u.coupon_id=v.id) AS usedCount
                 FROM ma_giam_gia v LEFT JOIN khoa_hoc k ON k.id=v.course_id ORDER BY v.starts_at DESC,v.code
@@ -34,30 +34,82 @@ public class CouponService {
         return coupons;
     }
 
+    public List<Map<String,Object>> eligibleForStudent(String studentId,String courseId) {
+        if(new DemoScopeService(sql).dataset("STUDENT",studentId)!=null)return List.of();
+        Integer activeStudent=sql.queryForObject(
+                "SELECT COUNT(*) FROM hoc_vien WHERE id=? AND status='ACTIVE'",Integer.class,studentId);
+        if (activeStudent==null || activeStudent==0) return List.of();
+        var courseRows=sql.queryForList(
+                "SELECT tuition FROM khoa_hoc WHERE id=? AND status='ACTIVE' AND catalog_listed=TRUE",courseId);
+        if (courseRows.isEmpty() || !(courseRows.getFirst().get("tuition") instanceof Number tuitionValue)) return List.of();
+        int tuition=tuitionValue.intValue();
+        if (tuition<=0) return List.of();
+        var rows=sql.queryForList("""
+                SELECT v.name,v.code,v.amount,v.discount_type AS discountType,
+                       v.starts_at AS startsAt,v.expires_at AS expiresAt
+                FROM ma_giam_gia v
+                WHERE v.status='ACTIVE' AND v.starts_at<=CURRENT_TIMESTAMP(6) AND v.expires_at>CURRENT_TIMESTAMP(6)
+                  AND (v.all_courses=TRUE OR v.course_id=? OR EXISTS (
+                       SELECT 1 FROM ma_giam_gia_khoa_hoc l WHERE l.coupon_id=v.id AND l.course_id=?))
+                  AND (v.max_uses IS NULL OR
+                       (SELECT COUNT(*) FROM luot_dung_ma u WHERE u.coupon_id=v.id)<v.max_uses)
+                  AND NOT EXISTS (SELECT 1 FROM luot_dung_ma u WHERE u.coupon_id=v.id AND u.student_id=?)
+                ORDER BY v.expires_at,v.code
+                """,courseId,courseId,studentId);
+        var eligible=new ArrayList<Map<String,Object>>();
+        for (var row:rows) {
+            int amount=((Number)row.get("amount")).intValue();
+            int discount=amount;
+            if ("PERCENTAGE".equals(row.get("discountType"))) {
+                discount=(int)((long)tuition*amount/100);
+            }
+            if (discount>tuition) continue;
+            var option=new LinkedHashMap<String,Object>();
+            option.put("name",row.get("name"));
+            option.put("code",row.get("code"));
+            option.put("amount",amount);
+            option.put("discountType",row.get("discountType"));
+            option.put("discountAmount",discount);
+            option.put("startsAt",row.get("startsAt"));
+            option.put("expiresAt",row.get("expiresAt"));
+            eligible.add(option);
+        }
+        return eligible;
+    }
+
     @Transactional
-    public String create(String code,String course,Set<String> courses,boolean allCourses,int amount,String type,
-            Integer cap,LocalDateTime starts,LocalDateTime expires,Integer maximum,String status) {
-        boolean hasLegacyCourse = course!=null && !course.isBlank();
+    public CreatedCoupon create(String name,Set<String> courses,boolean allCourses,int amount,String type,
+            LocalDateTime starts,LocalDateTime expires,Integer maximum,String status) {
+        if(name==null || name.isBlank() || name.strip().length()>100)
+            throw new IllegalArgumentException("Tên mã giảm giá không được để trống và tối đa 100 ký tự.");
         boolean hasSelectedCourses = courses!=null && !courses.isEmpty();
-        if ((allCourses?1:0)+(hasLegacyCourse?1:0)+(hasSelectedCourses?1:0)!=1) {
+        if ((allCourses?1:0)+(hasSelectedCourses?1:0)!=1) {
             throw new IllegalArgumentException("Chọn tất cả khóa học hoặc ít nhất một khóa cụ thể.");
         }
         if (!expires.isAfter(starts)) throw new IllegalArgumentException("Hạn dùng phải sau ngày bắt đầu.");
         if (type == null) type = "FIXED_AMOUNT";
         if ("PERCENTAGE".equals(type)) {
-            if (amount < 1 || amount > 100 || (cap != null && cap < 1)) throw new IllegalArgumentException("Phần trăm phải từ 1 đến 100 và mức trần phải dương.");
-        } else if (!"FIXED_AMOUNT".equals(type) || amount < 1 || cap != null) throw new IllegalArgumentException("Mức giảm cố định không hợp lệ.");
+            if (amount < 1 || amount > 100) throw new IllegalArgumentException("Phần trăm phải từ 1 đến 100.");
+        } else if (!"FIXED_AMOUNT".equals(type) || amount < 1) throw new IllegalArgumentException("Mức giảm cố định không hợp lệ.");
         String id=UUID.randomUUID().toString();
+        String code=nextCode();
         sql.update("""
-                INSERT INTO ma_giam_gia(id,code,course_id,all_courses,amount,discount_type,max_discount,starts_at,expires_at,max_uses,status)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """,id,code.strip().toUpperCase(Locale.ROOT),hasLegacyCourse ? course : null,allCourses,
-                amount,type,cap,starts,expires,maximum,status);
+                INSERT INTO ma_giam_gia(id,name,code,course_id,all_courses,amount,discount_type,max_discount,starts_at,expires_at,max_uses,status)
+                VALUES (?,?,?,NULL,?,?,?,NULL,?,?,?,?)
+                """,id,name.strip(),code,allCourses,amount,type,starts,expires,maximum,status);
         if (hasSelectedCourses) {
             sql.batchUpdate("INSERT INTO ma_giam_gia_khoa_hoc(coupon_id,course_id) VALUES (?,?)",
                     courses.stream().sorted().map(courseId -> new Object[]{id,courseId}).toList());
         }
-        return id;
+        return new CreatedCoupon(id,code);
+    }
+
+    private String nextCode() {
+        int updated=sql.update("UPDATE ma_giam_gia_code_sequence SET last_code_number=LAST_INSERT_ID(last_code_number+1) WHERE sequence_id=1");
+        if (updated!=1) throw new IllegalStateException("Chưa khởi tạo bộ đếm mã giảm giá.");
+        Long number=sql.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+        if (number==null || number<1) throw new IllegalStateException("Không cấp được mã giảm giá.");
+        return "GD_"+String.format(Locale.ROOT,"%02d",number);
     }
 
     @Transactional
@@ -73,6 +125,7 @@ public class CouponService {
 
     // Called inside the enrollment transaction. Lock is held until registration and usage commit together.
     public Pricing price(String student,String course,int tuition,String code) {
+        if(code!=null&&!code.isBlank()&&new DemoScopeService(sql).dataset("STUDENT",student)!=null)throw new IllegalStateException("Dữ liệu demo không sử dụng mã giảm giá thật.");
         if (code==null || code.isBlank()) return new Pricing(tuition,0,null,null);
         var rows=sql.queryForList("""
                 SELECT *,starts_at<=CURRENT_TIMESTAMP(6) AND expires_at>CURRENT_TIMESTAMP(6) AS valid
@@ -93,10 +146,7 @@ public class CouponService {
         if (coupon.get("max_uses") instanceof Number limit
                 && sql.queryForObject("SELECT COUNT(*) FROM luot_dung_ma WHERE coupon_id=?",Long.class,id)>=limit.longValue()) throw new IllegalStateException("Mã giảm giá đã hết lượt sử dụng.");
         int discount=((Number)coupon.get("amount")).intValue();
-        if ("PERCENTAGE".equals(coupon.get("discount_type"))) {
-            discount = (int) ((long) tuition * discount / 100);
-            if (coupon.get("max_discount") instanceof Number cap) discount = Math.min(discount, cap.intValue());
-        }
+        if ("PERCENTAGE".equals(coupon.get("discount_type"))) discount = (int) ((long) tuition * discount / 100);
         if (discount>tuition) throw new IllegalStateException("Mức giảm vượt học phí lớp đã chọn.");
         return new Pricing(tuition,discount,id,(String)coupon.get("code"));
     }
@@ -118,6 +168,7 @@ public class CouponService {
                 pricing.couponId(),student,order,invoice);
     }
 
+    public record CreatedCoupon(String id,String code) {}
     public record Pricing(int tuition,int discount,String couponId,String code) {
         public int due() { return tuition-discount; }
     }

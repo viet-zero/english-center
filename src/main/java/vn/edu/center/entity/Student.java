@@ -18,6 +18,10 @@ public class Student {
     private String studentCode;
 
     private BigDecimal entranceScore;
+    @jakarta.persistence.Column(length=12)
+    private String entranceGradingModel="GENERAL_10";
+    public String getEntranceGradingModel() { return entranceGradingModel; }
+    public void setEntranceGradingModel(String model) { entranceGradingModel=model; }
 
     private LocalDate enrollmentDate;
 

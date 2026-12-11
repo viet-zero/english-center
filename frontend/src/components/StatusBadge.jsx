@@ -4,6 +4,7 @@ const labels = {
   PENDING: ['Chờ thanh toán', 'warning'],
   UNVERIFIED_TRANSFER: ['Chưa xác minh giao dịch', 'warning'],
   TRANSFER_REPORTED: ['Đã báo chuyển khoản – Chờ ghi nhận', 'info'],
+  CASH_REPORTED: ['Đã đóng tại quầy', 'info'],
   COUNTER_COLLECTION: ['Chờ thanh toán', 'warning'],
   CHECKOUT_OPEN: ['Đang thanh toán', 'warning'],
   PAID_PENDING_ASSIGNMENT: ['Đã thanh toán – Chờ xếp lớp', 'info'],
@@ -11,6 +12,10 @@ const labels = {
   ASSIGNED: ['Đã xếp lớp', 'success'],
   STUDYING: ['Đang học', 'success'],
   ON_HOLD: ['Bảo lưu', 'hold'],
+  PENDING_PAYMENT: ['Chưa thanh toán', 'warning'],
+  FAILED: ['Chưa đạt', 'error'],
+  OPEN: ['Đang mở', 'info'],
+  CLOSED: ['Đã kết thúc', 'complete'],
   CANCELLED: ['Đã hủy', 'cancelled'],
   COMPLETED: ['Hoàn thành', 'complete'],
   REVIEW: ['Cần đối soát', 'warning'],
@@ -32,7 +37,7 @@ export const attendanceLabels = Object.fromEntries(
   ['PRESENT', 'ABSENT', 'EXCUSED', 'LATE'].map(status => [status, labels[status][0]]),
 );
 
-export function examStatus(exam, now = new Date()) {
+export function examStatus(exam, now = new Date(exam.businessNow || Date.now())) {
   const start = new Date(exam.starts_at.replace(' ', 'T'));
   const end = new Date(exam.ends_at.replace(' ', 'T'));
   if (now < start) return 'UPCOMING';

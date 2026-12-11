@@ -11,18 +11,10 @@ import vn.edu.center.service.*;
 public class AccountingController {
     private final AccountingService accounting;
     private final ReceiptPdf receipts;
-    private final PaymentService payments;
-    public AccountingController(AccountingService accounting,ReceiptPdf receipts,PaymentService payments) {
+    public AccountingController(AccountingService accounting,ReceiptPdf receipts) {
         this.accounting=accounting;
         this.receipts=receipts;
-        this.payments=payments;
     }
-    @GetMapping("/counter-payments/{code}")
-    public PaymentService.CounterPayment counterStatus(@PathVariable long code) { return payments.counterStatus(code); }
-
-    @PostMapping("/counter-payments/{code}/qr")
-    public PaymentService.CounterPayment counterQr(@PathVariable long code) { return payments.counterQr(code); }
-
     @GetMapping("/tuition/yearly-summary")
     public Map<String,Object> collections(@RequestParam(required=false) Integer year, @RequestParam(defaultValue="1") int page) {
         return accounting.collections(year == null ? LocalDate.now().getYear() : year, page);

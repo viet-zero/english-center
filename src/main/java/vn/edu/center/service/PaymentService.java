@@ -40,6 +40,16 @@ public class PaymentService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Payment recordPayment(String invoiceId, String employeeId, BigDecimal amount,
             String method, String referenceCode) {
+        return recordAuthorizedPayment(invoiceId, employeeId, amount, method, referenceCode, false);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Payment recordTrainingCash(String invoiceId, String employeeId, BigDecimal amount, String referenceCode) {
+        return recordAuthorizedPayment(invoiceId, employeeId, amount, "CASH", referenceCode, true);
+    }
+
+    private Payment recordAuthorizedPayment(String invoiceId,String employeeId,BigDecimal amount,String method,String referenceCode,boolean training) {
+        new DemoScopeService(sql).actorInvoice(invoiceId);
         if (amount == null || amount.signum() <= 0
                 || referenceCode == null || referenceCode.isBlank() || referenceCode.length() > 100
                 || !Set.of("CASH", "BANK_TRANSFER").contains(method == null ? "" : method)) {
@@ -53,8 +63,14 @@ public class PaymentService {
         var counterCourseStatus = invoices.lockCounterCourseStatus(invoiceId);
         Invoice invoice = invoices.findLockedById(invoiceId)
                 .orElseThrow(() -> new IllegalArgumentException("Invoice not found"));
-        if (payments.countAccountantRole(employeeId) == 0) {
+        if (training ? payments.countTrainingRole(employeeId) == 0 : payments.countAccountantRole(employeeId) == 0) {
             throw new IllegalStateException("Active accountant role is required");
+        }
+        if (!training && sql.queryForObject("""
+                SELECT COUNT(*) FROM cash_handover c JOIN don_thanh_toan o ON o.order_code=c.order_code
+                WHERE o.invoice_id=? AND c.received_at IS NULL
+                """,Long.class,invoiceId)>0) {
+            throw new IllegalStateException("Đơn này đang chờ Đào tạo xác nhận đã nhận tiền.");
         }
         Payment previous = payments.findByReferenceCode(referenceCode).orElse(null);
         if (previous != null) {
@@ -108,7 +124,9 @@ public class PaymentService {
         try { amount = current.amount().intValueExact(); }
         catch (ArithmeticException invalid) { throw new IllegalStateException("Số tiền VietQR phải là số nguyên VND hợp lệ."); }
         if (amount<=0) throw new IllegalStateException("Hóa đơn không còn số tiền phải thu.");
-        var link = sepay.create(code,amount);
+        String student=sql.queryForObject("SELECT student_id FROM hoa_don WHERE id=?",String.class,invoiceId);
+        new DemoScopeService(sql).actorInvoice(invoiceId);
+        var link = sepay.createForOrder(code,amount,new DemoScopeService(sql).dataset("STUDENT",student)!=null);
         sql.update("""
                 UPDATE don_thanh_toan SET checkout_url=?,receiving_account=?,link_id=? WHERE order_code=?
                 """,link.checkoutUrl(),link.accountNumber(),link.paymentLinkId(),code);
@@ -117,6 +135,7 @@ public class PaymentService {
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public boolean recordCounterTransfer(long code, String invoiceId, String account, long amount, String reference) {
+        new DemoScopeService(sql).actorInvoice(invoiceId);
         invoices.lockStudentForInvoice(invoiceId);
         var courseStatus = invoices.lockCounterCourseStatus(invoiceId);
         var invoice = invoices.findLockedById(invoiceId).orElseThrow();
@@ -179,7 +198,7 @@ public class PaymentService {
         if (waiting && invoices.markCounterOrderPaid(invoiceId)>0) {
             waiting = !staff.tryCounterPlacement(invoiceId);
         }
-        String message = "Học phí đã cập nhật cho hóa đơn HD" + invoices.findNumberById(invoiceId);
+        String message = "Học phí đã cập nhật cho hóa đơn " + InvoiceCode.format(invoices.findNumberById(invoiceId));
         notifications.notifyStudent(invoice.getStudentId(),
                 waiting ? message + ". Đăng ký đang chờ xếp lớp." : message);
         return payment;

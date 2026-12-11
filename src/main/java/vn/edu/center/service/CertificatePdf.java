@@ -1,40 +1,22 @@
 package vn.edu.center.service;
 
 import java.awt.Color;
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.time.LocalDate;
-import java.util.Map;
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
-import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
-import com.google.zxing.*;
-import com.google.zxing.qrcode.QRCodeWriter;
 
 @Component
 public class CertificatePdf {
-    private final String baseUrl;
-
-    public CertificatePdf(@Value("${certificates.public-base-url:http://127.0.0.1:5175}") String baseUrl) {
-        var uri = java.net.URI.create(baseUrl);
-        if (!java.util.Set.of("http", "https").contains(uri.getScheme()) || uri.getHost() == null
-                || uri.getQuery() != null || uri.getFragment() != null || uri.getUserInfo() != null) {
-            throw new IllegalArgumentException("Invalid certificates.public-base-url");
-        }
-        this.baseUrl = baseUrl.replaceAll("/+$", "");
-    }
-
-    public String verificationUrl(String token) {
-        return baseUrl + "/api/certificates/verify/" + token;
-    }
-
-    public byte[] create(String code, String token, String name, String course, String score, String attendance) {
+    public byte[] create(String code, String studentCode, String name, String course,
+            String score, String model, LocalDate completedAt, LocalDate issuedAt) {
+        String scale = switch (model) { case "TOEIC_LR" -> "/990"; case "IELTS" -> "/9"; default -> "/10"; };
+        var date = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
         try (var document = new PDDocument();
                 var input = new ClassPathResource("fonts/NotoSans-Regular.ttf").getInputStream();
                 var output = new ByteArrayOutputStream()) {
@@ -43,36 +25,37 @@ public class CertificatePdf {
             var font = PDType0Font.load(document, input, true);
             try (var stream = new PDPageContentStream(document, page)) {
                 float width = page.getMediaBox().getWidth();
-                stream.setStrokingColor(new Color(46,49,146));
+                stream.setNonStrokingColor(new Color(255,252,244));
+                stream.addRect(0,0,width,page.getMediaBox().getHeight());
+                stream.fill();
+                stream.setStrokingColor(new Color(123,29,49));
                 stream.setLineWidth(2);
                 stream.addRect(26, 26, width - 52, page.getMediaBox().getHeight() - 52);
                 stream.stroke();
-                stream.setStrokingColor(new Color(255,69,69));
+                stream.setStrokingColor(new Color(177,134,51));
                 stream.addRect(33, 33, width - 66, page.getMediaBox().getHeight() - 66);
                 stream.stroke();
-                center(stream, font, "ENGLISH CENTER", 21, 526, width, new Color(46,49,146));
-                center(stream, font, "CHỨNG CHỈ HOÀN THÀNH KHÓA HỌC", 25, 464, width, new Color(46,49,146));
+                center(stream,font,"RED ENGLISH – TRUNG TÂM ANH NGỮ",16,522,width,new Color(123,29,49));
+                center(stream, font, "GIẤY CHỨNG NHẬN HOÀN THÀNH KHÓA HỌC", 25, 464, width, new Color(123,29,49));
+                center(stream, font, "CERTIFICATE OF COMPLETION", 13, 442, width, new Color(132,92,35));
                 center(stream, font, "Chứng nhận học viên", 14, 418, width, Color.DARK_GRAY);
-                center(stream, font, name, 27, 370, width, new Color(46,49,146));
+                center(stream, font, name, 27, 370, width, new Color(123,29,49));
                 center(stream, font, "Đã hoàn thành đầy đủ các học phần của khóa", 14, 332, width, Color.DARK_GRAY);
                 center(stream, font, course, 22, 294, width, Color.DARK_GRAY);
-                center(stream, font, "Điểm tổng kết " + score + "/10", 14, 253, width, Color.DARK_GRAY);
-                var matrix = new QRCodeWriter().encode(verificationUrl(token), BarcodeFormat.QR_CODE, 260, 260,
-                        Map.of(EncodeHintType.CHARACTER_SET, "UTF-8", EncodeHintType.MARGIN, 4));
-                var image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_INT_RGB);
-                for (int y = 0; y < image.getHeight(); y++) {
-                    for (int x = 0; x < image.getWidth(); x++) image.setRGB(x,y,matrix.get(x,y) ? 0x000000 : 0xffffff);
-                }
-                stream.drawImage(LosslessFactory.createFromImage(document, image), 74, 72, 125, 125);
-                text(stream,font,"Quét QR để tra cứu chứng chỉ",11,65,57,Color.DARK_GRAY);
-                text(stream,font,"Mã chứng chỉ " + code,14,460,177,Color.DARK_GRAY);
-                text(stream,font,"Ngày cấp " + LocalDate.now(),13,460,149,Color.DARK_GRAY);
-                text(stream,font,"Đã đáp ứng điều kiện học phí và học tập",11,460,115,Color.DARK_GRAY);
-                text(stream,font,"Xác nhận điện tử bởi English Center",11,460,90,new Color(46,49,146));
+                center(stream, font, "Kết quả đánh giá nội bộ Red English  ·  " + score + scale, 14, 253, width, Color.DARK_GRAY);
+                text(stream,font,"Mã học viên   " + studentCode,12,65,172,Color.DARK_GRAY);
+                text(stream,font,"Mã giấy chứng nhận   " + code,12,65,149,Color.DARK_GRAY);
+                text(stream,font,"Ngày hoàn thành   " + date.format(completedAt),12,65,126,Color.DARK_GRAY);
+                text(stream,font,"Ngày cấp   " + date.format(issuedAt),12,65,103,Color.DARK_GRAY);
+                text(stream,font,"ĐẠI DIỆN TRUNG TÂM",14,553,175,new Color(123,29,49));
+                text(stream,font,"Giám đốc trung tâm",12,564,151,Color.DARK_GRAY);
+                stream.moveTo(540,82);
+                stream.lineTo(730,82);
+                stream.stroke();
             }
             document.save(output);
             return output.toByteArray();
-        } catch (IOException | WriterException error) {
+        } catch (IOException error) {
             throw new IllegalStateException("Không tạo được chứng chỉ PDF.", error);
         }
     }

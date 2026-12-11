@@ -1,56 +1,96 @@
 import studyShifts from '../../../src/main/resources/study-shifts.json';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import ActionDialog from '../components/ActionDialog.jsx';
 import DateTimeField from '../components/DateTimeField.jsx';
-import NumericInput from '../components/NumericInput.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import { api } from '../services/api.js';
+import { scheduleGroups } from '../services/studySchedule.js';
 
-const weekdays = {
-  MONDAY: 'Thứ 2', TUESDAY: 'Thứ 3', WEDNESDAY: 'Thứ 4', THURSDAY: 'Thứ 5',
-  FRIDAY: 'Thứ 6', SATURDAY: 'Thứ 7', SUNDAY: 'Chủ nhật',
-};
-export default function AddClassModal({ course, shift, firstDay, teachers, preferredDays = [], onClose, onCreated }) {
+const shiftCodeFor = shift => Object.entries(studyShifts).find(([, preset]) => preset.label === shift?.label)?.[0] ?? '';
+export default function AddClassModal({ course, shift, firstDay, teachers, onClose, onCreated }) {
   const [teacherId, setTeacherId] = useState('');
+  const [shiftCode, setShiftCode] = useState(shiftCodeFor(shift));
+  const [scheduleId, setScheduleId] = useState('');
   const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
   const [startTime, setStartTime] = useState(shift?.start ?? '');
   const [endTime, setEndTime] = useState(shift?.end ?? '');
+  const gradingModel = course.gradingModel ?? "GENERAL_10";
+  const passScore = course.passScore ?? "";
   const [capacity, setCapacity] = useState('');
-  const [days, setDays] = useState(() => preferredDays.map(day => Object.keys(weekdays)[Number(day) - 2]).filter(Boolean));
+  const [capacities, setCapacities] = useState(null);
+  const [capacityError, setCapacityError] = useState('');
   const [roomId, setRoomId] = useState('');
   const [rooms, setRooms] = useState(null);
   const [roomError, setRoomError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const minimumEnd = new Date((startDate >= firstDay ? startDate : firstDay) + 'T00:00:00Z');
-  minimumEnd.setUTCDate(minimumEnd.getUTCDate() + 1);
-  const validDates = startDate >= firstDay && endDate > startDate;
-  const ready = Boolean(shift && validDates && days.length && startTime && endTime > startTime &&
-    Number.isInteger(Number(capacity)) && Number(capacity) > 0);
+  const [waiting, setWaiting] = useState([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.placementQueue(course.id, null, controller.signal)
+      .then(rows => { if (!controller.signal.aborted) setWaiting(rows); })
+      .catch(() => { if (!controller.signal.aborted) setWaiting([]); });
+    return () => controller.abort();
+  }, [course.id]);
+  const schedule = scheduleGroups.find(group => group.id === scheduleId);
+  const days = schedule?.weekdays;
+  const preset = shiftCode ? studyShifts[shiftCode] : null;
+  const timeFitsShift = Boolean(preset && startTime >= preset.start && endTime > startTime && endTime <= preset.end);
+  const endDate = useMemo(() => {
+    if (!startDate || !schedule || !preset || !(course.durationHours > 0)) return '';
+    const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+    let sessions = Math.ceil(course.durationHours * 60 / (minutes(preset.end) - minutes(preset.start)));
+    const date = new Date(startDate + 'T12:00:00Z');
+    for (let offset = 0; offset <= 366; offset++, date.setUTCDate(date.getUTCDate() + 1)) {
+      const day = (date.getUTCDay() + 6) % 7 + 2;
+      if (schedule.days.includes(day) && --sessions === 0) return date.toISOString().slice(0, 10);
+    }
+    return '';
+  }, [startDate, schedule, preset, course.durationHours]);
+  const validDates = Boolean(startDate && endDate && startDate >= firstDay);
+  const ready = Boolean(teacherId && shiftCode && schedule && validDates && timeFitsShift && capacity && Number(capacity) > 0);
 
   useEffect(() => {
-    setRooms(null);
-    setRoomId('');
-    setRoomError('');
+    const controller = new AbortController();
+    api.roomCatalog(controller.signal)
+      .then(items => {
+        if (controller.signal.aborted) return;
+        const values = [...new Set(items.filter(room => room.status === 'AVAILABLE').map(room => Number(room.capacity)))]
+          .filter(value => Number.isInteger(value) && value > 0).sort((a, b) => a - b);
+        setCapacities(values);
+        if (!values.length) setCapacityError('Chưa có phòng đang hoạt động với sức chứa hợp lệ.');
+      })
+      .catch(failure => { if (!controller.signal.aborted) setCapacityError(failure.message); });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (capacity && capacities && !capacities.includes(Number(capacity))) {
+      setCapacity(''); setRoomId('');
+    }
+  }, [capacity, capacities]);
+
+  useEffect(() => {
+    setRooms(null); setRoomId(''); setRoomError('');
     if (!ready) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       api.vacantRooms({ startDate, endDate, startTime, endTime, days: days.join(','), capacity }, controller.signal)
-        .then(items => { if (!controller.signal.aborted) setRooms(items); })
+        .then(items => { if (!controller.signal.aborted) setRooms(items.filter(room => Number(room.capacity) === Number(capacity))); })
         .catch(failure => { if (!controller.signal.aborted) setRoomError(failure.message); });
     }, 200);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [ready, startDate, endDate, startTime, endTime, days, capacity]);
+  }, [ready, startDate, endDate, startTime, endTime, scheduleId, capacity]);
 
   async function save(event) {
     event.preventDefault();
-    if (busy || !validDates || (shift && !rooms?.some(room => room.id === roomId))) return;
-    setError('');
-    setBusy(true);
+    if (busy || !ready || !rooms?.some(room => room.id === roomId)) return;
+    setError(''); setBusy(true);
     try {
-      const classroom = { teacherId, startDate, endDate, details: { maxStudents: Number(capacity), status: 'OPEN' } };
-      const created = await api.createScheduledCourseClass(course.id, { classroom, roomId, startTime, endTime, days });
+      if (passScore === '') throw new Error('Khóa học chưa có ngưỡng đạt. Hãy thiết lập trước khi tạo lớp.');
+      const classroom = { gradingModel, passScore: Number(passScore), teacherId, startDate, endDate, details: { maxStudents: Number(capacity), status: 'OPEN' } };
+      const created = await api.createScheduledCourseClass(course.id,
+        { classroom, roomId, shift: shiftCode, startTime, endTime, days });
       onCreated(created);
     } catch (failure) {
       setError(failure.name === 'TimeoutError' || failure instanceof TypeError
@@ -59,42 +99,43 @@ export default function AddClassModal({ course, shift, firstDay, teachers, prefe
     } finally { setBusy(false); }
   }
 
-  return <ActionDialog title={'Tạo lớp · ' + course.name} className="add-class-dialog"
-    busy={busy} onClose={onClose}>
+  return <ActionDialog title={'Tạo lớp · ' + course.name} className="add-class-dialog" busy={busy} onClose={onClose}>
     <form onSubmit={save}><fieldset className="compact-class-form" disabled={busy}>
       <SearchableSelect label="Giảng viên" name="teacherId" required value={teacherId} onChange={setTeacherId}
         options={teachers.map(item => ({ value: item.id, label: [item.full_name, item.employee_code].filter(Boolean).join(' · ') }))} />
-      <label>Sĩ số tối đa<NumericInput min="1" max="2147483647" required value={capacity}
-        onChange={event => setCapacity(event.target.value)} /></label>
+      <label>Ca học<select required value={shiftCode} onChange={event => {
+        const value = event.target.value; setShiftCode(value);
+        const hours = studyShifts[value]; setStartTime(hours?.start ?? ''); setEndTime(hours?.end ?? '');
+      }}><option value="">Chọn ca học</option>
+        {Object.entries(studyShifts).map(([key, value]) => <option value={key} key={key}>{value.label}</option>)}
+      </select></label>
+      <div className="class-form-policy"><strong>Quy chế</strong><span>{gradingModel === 'TOEIC_LR' ? 'TOEIC Listening & Reading' : gradingModel === 'IELTS' ? 'IELTS' : 'Tiếng Anh thông thường'} · Cuối khóa</span></div>
+      <div className="class-form-policy"><strong>Ngưỡng đạt</strong><span>{passScore === '' ? 'Chưa thiết lập' : passScore} · theo khóa học</span></div>
+      <label>Sĩ số tối đa<select required value={capacity} onChange={event => { setCapacity(event.target.value); setRoomId(''); }}>
+        <option value="">{capacities ? 'Chọn sức chứa' : 'Đang tải sức chứa phòng…'}</option>
+        {capacities?.map(value => <option value={value} key={value}>{value} học viên</option>)}
+      </select></label>
+      {capacityError && <p className="notice class-form-wide" role="alert">{capacityError}</p>}
       <DateTimeField label="Ngày bắt đầu" time={false} min={firstDay} minMessage="Ngày bắt đầu phải từ hôm nay." onChange={setStartDate} />
-      <DateTimeField label="Ngày kết thúc" time={false} min={minimumEnd.toISOString().slice(0, 10)}
-        minMessage="Ngày kết thúc phải sau ngày bắt đầu." onChange={setEndDate} />
-      {shift && <>
-        <label className="class-form-wide">Ca học<select defaultValue={Object.keys(studyShifts).find(key => studyShifts[key].label === shift.label)}
-          onChange={event => {
-            const preset = studyShifts[event.target.value];
-            setStartTime(preset.start);
-            setEndTime(preset.end);
-          }}>
-          {Object.entries(studyShifts).map(([key, preset]) => <option value={key} key={key}>{preset.label}</option>)}
-        </select></label>
-        <label>Giờ bắt đầu<input type="time" required value={startTime} onChange={event => setStartTime(event.target.value)} /></label>
-        <label>Giờ kết thúc<input type="time" required value={endTime} onChange={event => setEndTime(event.target.value)} /></label>
-        <fieldset className="class-form-wide"><legend>Ngày học trong tuần</legend>
-          <div className="action-row">{Object.entries(weekdays).map(([key, label]) => <label className="check" key={key}>
-            <input type="checkbox" checked={days.includes(key)} onChange={event => setDays(event.target.checked
-              ? [...days, key] : days.filter(day => day !== key))} />{label}
-          </label>)}</div>
-        </fieldset>
-        <label className="class-form-wide">Phòng học<select required value={roomId} disabled={!rooms?.length}
-          onChange={event => setRoomId(event.target.value)}>
-          <option value="">{!ready ? 'Chọn ngày, giờ và sĩ số trước' : roomError ? 'Không tải được phòng'
-            : !rooms ? 'Đang kiểm tra phòng…' : rooms.length ? 'Chọn phòng' : 'Không có phòng trống phù hợp'}</option>
-          {rooms?.map(room => <option key={room.id} value={room.id}>{room.name} · {room.capacity} chỗ</option>)}
-        </select></label>
-      </>}
+      <div className="class-form-policy"><strong>Ngày kết thúc</strong><span>{endDate ? endDate.split('-').reverse().join('/') : !course.durationHours ? 'Cần thiết lập thời lượng khóa học' : startDate && schedule && preset ? 'Lịch vượt giới hạn 366 ngày' : 'Chọn ngày bắt đầu và lịch học'}</span></div>
+      <div className="class-form-policy"><strong>Giờ học cố định</strong><span>{preset ? `${preset.start} – ${preset.end}` : 'Chọn ca học'}</span></div>
+      {preset && !timeFitsShift && startTime && endTime && <p className="notice class-form-wide" role="alert">Giờ học phải nằm trong {preset.label.toLowerCase()} ({preset.start}–{preset.end}).</p>}
+      <fieldset className="class-form-wide"><legend>Lịch học cố định</legend>
+        <div className="training-registration-shifts">{scheduleGroups.map(group => <label className="training-registration-choice" key={group.id}>
+          <input type="radio" name="classSchedule" value={group.id} checked={scheduleId === group.id}
+            onChange={() => setScheduleId(group.id)} /><span>{group.label}{waiting.some(row => (!row.preferredShift || row.preferredShift === shiftCode)
+              && String(row.preferredDays).split(',').map(Number).sort((a,b) => a-b).join(',') === group.days.join(',')) &&
+              <span className="class-attention" title="Có học viên chờ lịch này" aria-label="Có học viên chờ lịch này">!</span>}</span>
+        </label>)}</div>
+      </fieldset>
+      <label className="class-form-wide">Phòng học<select required value={roomId} disabled={!rooms?.length}
+        onChange={event => setRoomId(event.target.value)}>
+        <option value="">{!ready ? 'Chọn giảng viên, ca, lịch, ngày và sĩ số trước' : roomError ? 'Không tải được phòng'
+          : !rooms ? 'Đang kiểm tra phòng…' : rooms.length ? 'Chọn phòng' : 'Không có phòng trống phù hợp'}</option>
+        {rooms?.map(room => <option key={room.id} value={room.id}>{room.name} · {room.capacity} chỗ</option>)}
+      </select></label>
       {(error || roomError) && <p className="notice class-form-wide" role="alert">{error || roomError}</p>}
-      <button className="class-form-wide" disabled={!teacherId || !validDates || (shift && (!ready || !roomId))}>
+      <button className="class-form-wide" disabled={!ready || !roomId || !rooms?.some(room => room.id === roomId)}>
         {busy ? 'Đang tạo lớp…' : 'Thêm lớp'}
       </button>
     </fieldset></form>

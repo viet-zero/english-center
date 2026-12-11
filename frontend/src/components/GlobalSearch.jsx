@@ -173,7 +173,6 @@ export default function GlobalSearch({ role, user, onNavigate, onOrder, onSearch
           }
         }}
         placeholder={staff ? 'Học viên, hóa đơn, khóa học' : 'Tìm khóa học, lớp, hóa đơn…'} />
-      <kbd className="header-search-key">Ctrl K</kbd>
       {open && raw && <div className="inline-search-results">{results}</div>}
   </div>;
 }

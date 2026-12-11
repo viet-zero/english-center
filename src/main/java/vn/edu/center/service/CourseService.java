@@ -31,10 +31,11 @@ public class CourseService {
 
     private final RoomSchedulingService scheduling;
     private final StudentRequestService studentRequests;
+    private final org.springframework.jdbc.core.JdbcTemplate sql;
 
     public CourseService(CourseRepository courses, ModuleRepository modules,
             ClassroomRepository classes, EmployeeRepository employees, EnrollmentRepository enrollments, RoomSchedulingService scheduling,
-            StudentRequestService studentRequests) {
+            StudentRequestService studentRequests, org.springframework.jdbc.core.JdbcTemplate sql) {
         this.courses = courses;
         this.modules = modules;
         this.classes = classes;
@@ -42,6 +43,7 @@ public class CourseService {
         this.enrollments = enrollments;
         this.scheduling = scheduling;
         this.studentRequests = studentRequests;
+        this.sql = sql;
     }
 
     public List<Course> listCourses(boolean includeInactive) {
@@ -92,7 +94,7 @@ public class CourseService {
     }
 
     @Transactional
-    private Classroom createCourseClass(String courseId,ClassRequest request) {
+    private Classroom createCourseClass(String courseId,ClassRequest request,RoomSchedulingService.Shift shift,java.util.Set<DayOfWeek> days) {
         var course = courses.findLockedById(courseId).orElseThrow(() -> notFound("Course"));
         requireActive(course);
         var legacy = modules.findAllByCourseIdOrderBySequenceNumber(courseId);
@@ -100,17 +102,30 @@ public class CourseService {
                 .orElseGet(() -> createModule(courseId, new ModuleRequest(
                         legacy.stream().mapToInt(Module::getSequenceNumber).max().orElse(0)+1,
                         new ModuleDetails(course.getName(),BigDecimal.ZERO,course.getDurationHours() == null ? 1 : course.getDurationHours(),CatalogStatus.ACTIVE))));
-        return createClass(container.getId(),request);
+        return createClass(container.getId(),request,course,shift,days);
     }
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED, timeout = 20)
     public Classroom createScheduledCourseClass(String courseId, ScheduledClassRequest request, String employeeId) {
         ClassRequest classroom = request.classroom();
-        if (!request.endTime().isAfter(request.startTime())) {
-            throw new IllegalArgumentException("Giờ kết thúc phải sau giờ bắt đầu.");
+        var days = StudySchedule.requireClassDays(request.days());
+        RoomSchedulingService.Shift shift;
+        try { shift=RoomSchedulingService.Shift.valueOf(request.shift()); }
+        catch (RuntimeException invalid) { throw new IllegalArgumentException("Hãy chọn ca học hợp lệ."); }
+        if (!request.startTime().equals(shift.start()) || !request.endTime().equals(shift.end())) {
+            throw new IllegalArgumentException("Giờ học phải đúng khung giờ cố định của ca " + shift.name() + ".");
         }
-        var dates = RoomSchedulingService.lessonDates(classroom.startDate(), classroom.endDate(), request.days());
-        Classroom created = createCourseClass(courseId, classroom);
+        var dates = RoomSchedulingService.lessonDates(classroom.startDate(), classroom.endDate(), days);
+        var hours = findCourse(courseId).getDurationHours();
+        if (hours == null || hours <= 0) throw new IllegalStateException("Cần thiết lập thời lượng khóa học.");
+        long minutes = java.time.Duration.between(request.startTime(), request.endTime()).toMinutes();
+        long sessions = (hours * 60L + minutes - 1) / minutes;
+        if (dates.size() != sessions || !dates.getLast().equals(classroom.endDate()))
+            throw new IllegalArgumentException("Ngày kết thúc không khớp thời lượng khóa và lịch đã chọn.");
+        if (!Boolean.TRUE.equals(sql.queryForObject("SELECT EXISTS(SELECT 1 FROM phong_hoc WHERE id=? AND status='AVAILABLE' AND capacity=?)",
+                Boolean.class,request.roomId(),classroom.details().maxStudents())))
+            throw new IllegalStateException("Phòng không phù hợp sĩ số đã chọn.");
+        Classroom created = createCourseClass(courseId, classroom, shift, days);
         for (LocalDate day : dates) {
             scheduling.schedule(created.getId(), request.roomId(), day, request.startTime(), request.endTime(), employeeId);
         }
@@ -119,7 +134,8 @@ public class CourseService {
 
     public record ScheduledClassRequest(@NotNull @jakarta.validation.Valid ClassRequest classroom,
             @NotBlank @Size(max = 36) String roomId, @NotNull LocalTime startTime, @NotNull LocalTime endTime,
-            @NotEmpty java.util.Set<@NotNull DayOfWeek> days) {}
+            @NotBlank @Pattern(regexp="MORNING|AFTERNOON|EVENING") String shift,
+            @NotEmpty @Size(min=3,max=7) java.util.Set<@NotNull DayOfWeek> days) {}
 
     private List<OpenClass> openClasses(List<CourseRepository.OpenClassRow> rows) {
         if (rows.isEmpty()) {
@@ -136,9 +152,11 @@ public class CourseService {
 
     @Transactional
     public Course createCourse(CourseDetails request) {
-        if (request.tuition()==null || request.tuition().signum()<=0 || request.durationHours()==null
-                || request.entryScore()==null || request.passScore()==null) {
-            throw new IllegalStateException("Nhập thời lượng, học phí chuẩn, điểm đầu vào và ngưỡng điểm đạt.");
+        new DemoScopeService(sql).forbidDemoCreate();
+        if (request.name()==null || request.name().isBlank() || request.description()==null || request.description().isBlank()
+                || request.tuition()==null || request.tuition().signum()<=0 || request.durationHours()==null || request.durationHours()<=0
+                || request.entryScore()==null || request.passScore()==null || request.gradingModel()==null || request.gradingModel().isBlank()) {
+            throw new IllegalStateException("Vui lòng nhập đầy đủ tên, mô tả, thời lượng, học phí, điểm đầu vào, thang điểm và ngưỡng đạt.");
         }
         Course course = new Course();
         course.setId(newId());
@@ -166,8 +184,12 @@ public class CourseService {
             course.setCourseCode(request.courseCode().strip().toUpperCase(java.util.Locale.ROOT));
         }
         if (request.durationHours()!=null) course.setDurationHours(request.durationHours());
+        if (request.gradingModel()!=null) course.setGradingModel(request.gradingModel());
         if (request.entryScore()!=null) course.setEntryScore(request.entryScore());
+        if (course.getEntryScore()!=null) AssessmentScore.entrance(course.getGradingModel(),course.getEntryScore());
+        if (request.learningTarget()!=null) course.setLearningTarget(request.learningTarget().strip());
         if (request.passScore()!=null) course.setPassScore(request.passScore());
+        if(course.getPassScore()!=null) AssessmentScore.threshold(course.getGradingModel(),course.getPassScore());
         return courses.saveAndFlush(course);
     }
 
@@ -195,26 +217,37 @@ public class CourseService {
     }
 
     @Transactional
-    private Classroom createClass(String moduleId, ClassRequest request) {
-        Course course = findCourse(findModule(moduleId).getCourseId());
+    private Classroom createClass(String moduleId,ClassRequest request,Course course,RoomSchedulingService.Shift shift,java.util.Set<DayOfWeek> days) {
+        if(new DemoScopeService(sql).dataset("COURSE",course.getId())!=null)throw new IllegalStateException("Tạo lớp demo bằng chức năng Chuẩn bị bộ demo mới để giữ dữ liệu cô lập.");
+
         if (employees.countActiveTeacher(request.teacherId()) == 0) {
             throw new IllegalStateException("An active teacher is required");
         }
         if (request.startDate().isBefore(LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))) {
-            throw new IllegalArgumentException("Ngày bắt đầu phải từ hôm nay trở đi.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ngày bắt đầu phải từ hôm nay trở đi.");
         }
-        if (!request.endDate().isAfter(request.startDate())) {
-            throw new IllegalArgumentException("Ngày kết thúc phải sau ngày bắt đầu.");
+        if (request.endDate().isBefore(request.startDate())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ngày kết thúc không được trước ngày bắt đầu.");
         }
         Classroom classroom = new Classroom();
         classroom.setId(newId());
         classroom.setModuleId(moduleId);
         classroom.setTeacherId(request.teacherId());
-        classroom.setClassCode("LH-" + classroom.getId().replace("-", "").substring(0, 20)
-                .toUpperCase(java.util.Locale.ROOT));
+        classroom.setClassCode(nextClassCode(course,shift,days));
         classroom.setStartDate(request.startDate());
         classroom.setEndDate(request.endDate());
-        if (course.getPassScore()!=null) classroom.setCompletionPassScore(course.getPassScore());
+        String model = course.getGradingModel();
+        BigDecimal threshold = course.getPassScore();
+        if (model == null || threshold == null)
+            throw new IllegalStateException("Khóa học chưa có thang điểm hoặc ngưỡng đạt. Hãy thiết lập trước khi tạo lớp.");
+        if ((request.gradingModel()!=null && !model.equals(request.gradingModel())) ||
+                (request.passScore()!=null && threshold.compareTo(request.passScore())!=0))
+            throw new IllegalStateException("Ngưỡng đạt hoặc thang điểm khóa học đã thay đổi. Hãy tải lại và tạo lớp.");
+        classroom.setGradingModel(model);
+        classroom.setFinalOnly(true);
+        classroom.setLearningTarget(course.getLearningTarget());
+        AssessmentScore.threshold(model,threshold);
+        classroom.setCompletionPassScore(threshold);
         return saveClass(classroom, request.details());
     }
 
@@ -249,11 +282,34 @@ public class CourseService {
         return classes.saveAndFlush(classroom);
     }
 
+    private String nextClassCode(Course course,RoomSchedulingService.Shift shift,java.util.Set<DayOfWeek> days) {
+        String token=course.getCourseCode()==null ? "" : course.getCourseCode().toUpperCase(java.util.Locale.ROOT);
+        if (!token.matches("[A-Z0-9]{2,10}") || token.startsWith("KH")) token=courseShortName(course.getName());
+        String dayCode=days.equals(java.util.Set.of(DayOfWeek.MONDAY,DayOfWeek.WEDNESDAY,DayOfWeek.FRIDAY)) ? "246"
+                : days.equals(java.util.Set.of(DayOfWeek.TUESDAY,DayOfWeek.THURSDAY,DayOfWeek.SATURDAY)) ? "357" : "ALL";
+        String shiftCode=switch(shift){case MORNING->"S";case AFTERNOON->"C";case EVENING->"T";};
+        String prefix=token+"-"+shiftCode+"-"+dayCode;
+        sql.update("INSERT INTO lop_hoc_code_sequence(code_prefix,next_number) SELECT ?,COALESCE(MAX(CAST(SUBSTRING_INDEX(class_code,'-',-1) AS UNSIGNED)),0) FROM lop_hoc WHERE class_code LIKE CONCAT(? ,'-%') ON DUPLICATE KEY UPDATE next_number=next_number",prefix,prefix);
+        sql.update("UPDATE lop_hoc_code_sequence SET next_number=LAST_INSERT_ID(next_number+1) WHERE code_prefix=?",prefix);
+        long sequence=sql.queryForObject("SELECT next_number FROM lop_hoc_code_sequence WHERE code_prefix=?",Long.class,prefix);
+        return prefix+"-"+String.format(java.util.Locale.ROOT,"%02d",sequence);
+    }
+
+    private static String courseShortName(String name) {
+        String normalized=java.text.Normalizer.normalize(name,java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+","").toUpperCase(java.util.Locale.ROOT);
+        var words=java.util.Arrays.stream(normalized.split("[^A-Z0-9]+"))
+                .filter(word->!word.isBlank() && !java.util.Set.of("KHOA","HOC","LUYEN","THI","TIENG","ANH").contains(word)).toList();
+        if(words.isEmpty()) return "COURSE";
+        String code=words.size()==1 ? words.getFirst() : words.stream().map(word->word.substring(0,1)).collect(java.util.stream.Collectors.joining());
+        return code.substring(0,Math.min(10,code.length()));
+    }
     private void requireActive(Course course) {
         if (!"ACTIVE".equals(course.getStatus())) throw new IllegalStateException("Khóa học đã ngừng đăng ký.");
     }
 
     private Course findCourse(String id) {
+        new DemoScopeService(sql).actorTarget("COURSE",id);
         return courses.findById(id).orElseThrow(() -> notFound("Course"));
     }
 
@@ -276,8 +332,9 @@ public class CourseService {
             @Size(max = 5000) String description, @NotNull CatalogStatus status,
             @DecimalMin("0") @DecimalMax("2147483647") @Digits(integer=10,fraction=0) BigDecimal tuition,
             @Pattern(regexp="[A-Za-z0-9_-]{1,30}") String courseCode, @Positive Integer durationHours,
-            @DecimalMin("0") @DecimalMax("10") @Digits(integer=2,fraction=2) BigDecimal entryScore,
-            @DecimalMin("0") @DecimalMax("10") @Digits(integer=2,fraction=2) BigDecimal passScore) {}
+            @DecimalMin("0") @DecimalMax("990") @Digits(integer=3,fraction=2) BigDecimal entryScore,
+            @DecimalMin("0") @DecimalMax("990") @Digits(integer=3,fraction=2) BigDecimal passScore,
+            @Pattern(regexp="GENERAL_10|TOEIC_LR|IELTS") String gradingModel,@Size(max=200) String learningTarget) {}
 
     public record ModuleDetails(@NotBlank @Size(max = 150) String name,
             @NotNull @DecimalMin("0") @Digits(integer = 13, fraction = 2) BigDecimal tuition,
@@ -290,7 +347,12 @@ public class CourseService {
 
     public record ClassRequest(@NotBlank @Size(max = 36) String teacherId,
             @Size(max = 30) String classCode, @NotNull LocalDate startDate,
-            @NotNull LocalDate endDate, @NotNull @jakarta.validation.Valid ClassDetails details) {}
+            @NotNull LocalDate endDate, @NotNull @jakarta.validation.Valid ClassDetails details,
+            @jakarta.validation.constraints.Pattern(regexp="GENERAL_10|TOEIC_LR|IELTS") String gradingModel, BigDecimal passScore, BigDecimal midtermWeight) {
+        public ClassRequest(String teacherId,String classCode,LocalDate startDate,LocalDate endDate,ClassDetails details) {
+            this(teacherId,classCode,startDate,endDate,details,null,null,null);
+        }
+    }
 
     public record OpenClass(String id, String classCode, String teacherName, LocalDate startDate,
             LocalDate endDate, BigDecimal tuition, long remainingSeats, List<Lesson> lessons) {}

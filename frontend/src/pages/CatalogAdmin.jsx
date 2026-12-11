@@ -1,9 +1,11 @@
+import { entranceRule } from '../services/scoreRules.js';
 import NumericInput from '../components/NumericInput.jsx';
 import studyShifts from '../../../src/main/resources/study-shifts.json';
 import React, { useEffect, useState } from 'react';
 import PaginatedTable from '../components/PaginatedTable.jsx';
 import AddClassModal from './AddClassModal.jsx';
-import DirectPlacementModal from './DirectPlacementModal.jsx';
+import CourseCover from '../components/CourseCover.jsx';
+import EligibleStudents from './EligibleStudents.jsx';
 import StatusToast from '../components/StatusToast.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import { api } from '../services/api.js';
@@ -12,22 +14,32 @@ import { money } from './TuitionPage.jsx';
 const shifts = studyShifts;
 const classStatuses = { OPEN: 'Mở đăng ký', IN_PROGRESS: 'Đang học', CLOSED: 'Đóng đăng ký', CANCELLED: 'Đã hủy' };
 const courseStatus = course => course.status === 'ACTIVE' ? 'Đang mở' : 'Khóa học đã ngừng đăng ký';
+const requireText = event => {
+  const input = event.currentTarget;
+  input.setCustomValidity(input.value.trim() ? '' : 'Vui lòng nhập nội dung, không chỉ dùng khoảng trắng.');
+};
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 function CourseFields({ course }) {
+  const [model,setModel]=useState(course?.gradingModel ?? 'GENERAL_10');
+  const rule=entranceRule(model);
   return <>
     <div className="fields">
-      <label>Mã khóa học<input name="courseCode" maxLength={30}
-        defaultValue={course?.courseCode ?? ''} placeholder="Bỏ trống để cấp mã tự động khi tạo" /></label>
       <label>Thời lượng (giờ)<NumericInput name="durationHours" min="1" max="2147483647"
-        required={!course} defaultValue={course?.durationHours ?? ''} /></label>
-      <label>Điểm đầu vào (0–10)<NumericInput name="entryScore" max="10" step="0.01"
-        required={!course} defaultValue={course?.entryScore ?? ''} /></label>
-      <label>Ngưỡng điểm đạt (0–10)<NumericInput name="passScore" max="10" step="0.01"
-        required={!course} defaultValue={course?.passScore ?? ''} /></label>
+        required defaultValue={course?.durationHours ?? ''} /></label>
+      <label>Điểm đầu vào ({rule.min}–{rule.max})<NumericInput key={'entry-'+model} name="entryScore" min={rule.min} max={rule.max} step={rule.step}
+        required defaultValue={model===course?.gradingModel ? course.entryScore ?? '' : ''} /></label>
+      <label>Thang điểm<select required name="gradingModel" value={model} onChange={e=>{
+        const next=e.target.value;
+        setModel(next);
+      }}>
+        <option value="GENERAL_10">Thang 10</option><option value="TOEIC_LR">TOEIC L&amp;R</option><option value="IELTS">IELTS</option></select></label>
+      <label>Ngưỡng điểm đạt<NumericInput key={'pass-'+model} name="passScore" min={rule.min} max={rule.max} step={rule.step}
+        required defaultValue={model===course?.gradingModel ? course.passScore ?? '' : ''} />
+        <small>{model==='TOEIC_LR' ? '10–990, bước 5' : model==='IELTS' ? '0–9, bước 0,5' : '0–10, tối đa 2 chữ số thập phân'}</small></label>
     </div>
-    <label>Tên khóa học<input name="name" required maxLength={150} defaultValue={course?.name} /></label>
-    <label>Mô tả<textarea name="description" maxLength={5000} defaultValue={course?.description ?? ''} /></label>
+    <label>Tên khóa học<input name="name" required onInput={requireText} maxLength={150} defaultValue={course?.name} /></label>
+    <label>Mô tả<textarea name="description" required onInput={requireText} maxLength={5000} defaultValue={course?.description ?? ''} /></label>
     <label>Học phí trọn khóa (₫)<NumericInput name="tuition" min="1" max="2147483647" step="1"
       required defaultValue={course?.tuition ?? ''} /></label>
   </>;
@@ -38,13 +50,13 @@ function coursePayload(values) {
     value !== '' || !['courseCode','durationHours','entryScore','passScore'].includes(key)));
 }
 
-export default function CatalogAdmin({ onError, training = false, initialCourse }) {
-  const [roster, setRoster] = useState(null);
+export default function CatalogAdmin({ onError, training = false, initialCourse, onCompletion }) {
+  const [selectedClass, setSelectedClass] = useState(null);
+  const [rosterVersion, setRosterVersion] = useState(0);
   const [courses, setCourses] = useState([]);
   const [counts, setCounts] = useState({});
   const [summary, setSummary] = useState([]);
   const [classShift, setClassShift] = useState(null);
-  const [placement, setPlacement] = useState(null);
   const [createdMessage, setCreatedMessage] = useState('');
   const [classes, setClasses] = useState([]);
   const [teachers, setTeachers] = useState([]);
@@ -53,22 +65,37 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
   const [editor, setEditor] = useState(null);
   const [cancelClass, setCancelClass] = useState(null);
   const [cancelError, setCancelError] = useState('');
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [message, setMessage] = useState('');
   const course = courses.find(item => item.id === courseId);
   const readOnly = course?.status === 'INACTIVE';
   const editCourse = editor?.type === 'course' ? courses.find(item => item.id === editor.id) : null;
   const editClass = editor?.type === 'class' ? classes.find(item => item.id === editor.id) : null;
 
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [catalogError, setCatalogError] = useState('');
   useEffect(() => {
     let active = true;
-    Promise.all([api.trainingCourses(), api.invigilators(true), training ? api.placementCounts() : [],
-      initialCourse ? api.managedCourseClasses(initialCourse) : []]).then(([catalog, staff, placement, initialClasses]) => {
-      if (active) { setCourses(catalog); setTeachers(staff); setClasses(initialClasses); setCounts(Object.fromEntries(placement.map(item => [item.courseId, item.pending]))); }
-    }).catch(error => { if (active) onError(error); }).finally(() => { if (active) setBusy(false); });
-    return () => { active = false; };
-  }, [onError, training, initialCourse]);
-
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    const signal = controller.signal;
+    function report(error) {
+      if (active) onError(signal.aborted ? new Error('Tải dữ liệu quá thời gian chờ.') : error);
+    }
+    setLoadingCatalog(true);
+    setCatalogError('');
+    api.trainingCourses(signal).then(rows => { if (active) setCourses(current => [...rows, ...current.filter(course => !rows.some(row => row.id === course.id))]); })
+      .catch(error => { if (active) setCatalogError(signal.aborted ? 'Tải danh sách khóa học quá thời gian chờ.' : error.message); })
+      .finally(() => { if (active) setLoadingCatalog(false); });
+    api.invigilators(true, signal).then(rows => { if (active) setTeachers(rows); }).catch(report);
+    if (training) api.placementCounts(signal).then(rows => {
+      if (active) setCounts(Object.fromEntries(rows.map(item => [item.courseId, item.pending])));
+    }).catch(report);
+    if (initialCourse) api.managedCourseClasses(initialCourse, signal)
+      .then(rows => { if (active) setClasses(rows); }).catch(report);
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [onError, training, initialCourse, catalogAttempt]);
   async function run(action, confirmation = '') {
     setBusy(true);
     setMessage('');
@@ -138,18 +165,45 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
     onError(null);
   }
 
+  const canAdd = item => training && !readOnly && item.startDate > today() && item.status === 'OPEN'
+    && !item.finalizedAt && (item.enrolledCount ?? 0) < item.maxStudents;
+  const [eligibleClasses, setEligibleClasses] = useState(new Set());
+  useEffect(() => {
+    const controller = new AbortController();
+    setEligibleClasses(new Set());
+    if (training && courseId && !readOnly && !selectedClass) {
+      for (const row of classes.filter(canAdd)) {
+        api.placementQueue(courseId, row.id, controller.signal).then(items => {
+          if (!controller.signal.aborted && items.length) setEligibleClasses(previous => new Set([...previous, row.id]));
+        }).catch(() => {});
+      }
+    }
+    return () => controller.abort();
+  }, [classes, courseId, training, readOnly, selectedClass]);
+  if (selectedClass) return <>
+    <ClassDetailPage key={selectedClass.id + ':' + rosterVersion} classroom={selectedClass}
+      course={course} teacherName={teachers.find(teacher => teacher.id === selectedClass.teacherId)?.full_name ?? '—'}
+      canAdd={canAdd(selectedClass)} onCompletion={() => onCompletion(selectedClass.id)}
+      training={training} onBack={() => setSelectedClass(null)} onPlaced={() => {
+        refreshClasses();
+        setSelectedClass(current => current ? { ...current, enrolledCount: (current.enrolledCount ?? 0) + 1 } : current);
+        setRosterVersion(version => version + 1);
+      }} />
+  </>;
+
   return <section className="panel">
-    <h1>Quản lý khóa học và lớp</h1>
-    {busy && <p role="status">Đang xử lý…</p>}
+    <h1>{courseId ? 'Quản lý lớp' : 'Quản lý khóa học'}</h1>
+    {(loadingCatalog || busy) && <p role="status">{busy ? 'Đang xử lý…' : 'Đang tải danh sách khóa học…'}</p>}
+    {catalogError && <div role="alert">{catalogError} <button type="button" onClick={() => setCatalogAttempt(value => value + 1)}>Thử lại</button></div>}
+    {!loadingCatalog && !busy && !catalogError && !courses.length && <p>Chưa có khóa học.</p>}
     {message && <p role="status">{message}</p>}
-    {roster && <ClassRoster classroom={roster} onClose={() => setRoster(null)} />}
-    {editCourse && <ActionDialog key={editCourse.id} title={'Sửa khóa học ' + editCourse.name} busy={busy} onClose={() => setEditor(null)}>
+    {editCourse && <ActionDialog key={editCourse.id} title={'Sửa khóa học ' + editCourse.name} className="course-editor-dialog" busy={busy} onClose={() => setEditor(null)}>
     <form onSubmit={submit(async fields => {
       try { await api.updateCourse(editCourse.id, coursePayload(fields)); }
       catch (error) { setCourseGuard({ id: editCourse.id, error: error.message }); throw error; }
       setCourses(await api.trainingCourses());
       setEditor(null);
-    }, 'Đã cập nhật khóa học.')}><fieldset disabled={busy}>
+    }, 'Đã cập nhật khóa học.')}><fieldset className="course-editor-form" disabled={busy}>
       <CourseFields course={editCourse} />
       {guard?.count > 0 && <div className="notice" role="alert">🔴 Không thể ngừng đăng ký. Khóa học đang có {guard.count} lớp đang mở đăng ký hoặc đang học.</div>}
       {guard?.error && <div className="notice" role="alert">{guard.error}</div>}
@@ -199,22 +253,23 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
         <button type="button" className="secondary" disabled={busy} onClick={() => setCancelClass(null)}>Quay lại</button>
       </div>
     </ActionDialog>}
-    <button type="button" onClick={() => setCreating('course')}>Thêm khóa học</button>
-    {creating === 'course' && <ActionDialog title="Thêm khóa học" busy={busy} onClose={() => setCreating(null)}>
+    {!courseId && <button type="button" onClick={() => setCreating('course')}>Thêm khóa học</button>}
+    {!courseId && creating === 'course' && <ActionDialog title="Thêm khóa học" className="course-editor-dialog" busy={busy} onClose={() => setCreating(null)}>
       <form onSubmit={submit(async fields => {
         const created = await api.createCourse({ ...coursePayload(fields), status: 'ACTIVE' });
-        setCourses(await api.trainingCourses());
+        setCourses(current => [...current.filter(course => course.id !== created.id), created]);
         setCourseId(created.id);
         setEditor(null);
             setClasses([]);
         setCreating(null);
-      }, 'Đã thêm khóa học.')}><fieldset disabled={busy}><CourseFields /><button>Thêm khóa học</button></fieldset></form>
+      }, 'Đã thêm khóa học.')}><fieldset className="course-editor-form" disabled={busy}><CourseFields /><button>Thêm khóa học</button></fieldset></form>
     </ActionDialog>}
 
     {!course && <div className="course-gallery detail-section">
       {[...courses].sort((a,b) => Number(Boolean(counts[b.id])) - Number(Boolean(counts[a.id])) || a.name.localeCompare(b.name, 'vi')).map(item => <article className="course-tile" key={item.id}>
+        <CourseCover src={item.imageUrl} />
         <div className="course-tile-body">
-          <h2>{item.name}</h2>{item.courseCode && <small>{item.courseCode}</small>}{counts[item.id] > 0 && <span className="placement-pending">Chờ xếp {counts[item.id]} HV</span>}
+          <h2>{item.name}</h2>{counts[item.id] > 0 && <span className="placement-pending">Chờ xếp {counts[item.id]} HV</span>}
           <p>{courseStatus(item)} · {item.tuition == null ? 'Chưa thiết lập học phí' : money(item.tuition)}</p>
           <button type="button" className="secondary" disabled={busy} onClick={() => chooseCourse(item.id)}>Xem lớp &amp; Thao tác</button>
           <button type="button" className="outline" disabled={busy} onClick={() => showEditor('course', item.id)}>Sửa khóa học</button>
@@ -231,10 +286,9 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
       {training && <div className="course-gallery detail-section">
         {Object.entries(shifts).map(([shift, { label, start, end }]) => {
           const stat = summary.find(item => item.shift === shift);
-          return <article key={shift} className="course-tile"><div className="course-tile-body">
-            <h3>{label} · {start}–{end}</h3><p>{stat?.enrolled ?? 0} đã xếp · {stat?.pending ?? 0} chờ xếp</p>
-            <button type="button" className="outline" disabled={busy || readOnly} aria-label={'Tạo lớp ' + label.toLocaleLowerCase('vi')} onClick={() => openClassForm('quick', shift)}>Tạo lớp</button>
-          </div></article>;
+          return <button key={shift} type="button" className="secondary class-shift-card" disabled={busy || readOnly} aria-label={'Tạo lớp · ' + label} onClick={() => openClassForm('quick', shift)}>
+            <strong>{label} · {start}–{end}</strong><span>{stat?.enrolled ?? 0} đã xếp · {stat?.pending ?? 0} chờ xếp</span>
+          </button>;
         })}
       </div>}
       {creating === 'quick' && !readOnly && <AddClassModal course={course} shift={shifts[classShift]}
@@ -245,15 +299,14 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
           setCreatedMessage('Tạo lớp học thành công!');
           refreshClasses();
         }} />}
-      {placement && !readOnly && <DirectPlacementModal course={course} classroom={placement}
-        onClose={() => setPlacement(null)} onPlaced={refreshClasses} />}
       {createdMessage && <StatusToast onClose={() => setCreatedMessage('')}>{createdMessage}</StatusToast>}
       {(!busy || classes.length > 0) && <PaginatedTable key={courseId} label={'Lớp của ' + course.name} rows={classes} empty="Khóa học chưa có lớp."
         columns={['Mã lớp', 'Giảng viên', 'Ngày học', 'Học viên đã ghi danh', 'Trạng thái', 'Thao tác']}
-        renderRow={item => <tr key={item.id} className="class-roster-row" onClick={event => {
-          if (!event.target.closest('button')) setRoster(item);
-        }}>
-          <td><code>{item.classCode}</code></td>
+        renderRow={item => <tr key={item.id} className="class-roster-row" tabIndex={0}
+          aria-label={'Mở danh sách học viên lớp ' + item.classCode}
+          onClick={event => { if (!event.target.closest('button')) setSelectedClass(item); }}
+          onKeyDown={event => { if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('button')) { event.preventDefault(); setSelectedClass(item); } }}>
+          <td><code>{item.classCode}</code>{canAdd(item) && eligibleClasses.has(item.id) && <span className="class-attention" title="Có học viên đủ điều kiện để thêm" aria-label="Có học viên đủ điều kiện để thêm">!</span>}</td>
           <td>{teachers.find(teacher => teacher.id === item.teacherId)?.full_name ?? '—'}</td>
           <td>{item.startDate} – {item.endDate}</td>
                     <td>{item.enrolledCount ?? 0} học viên đã ghi danh</td><td>{classStatuses[item.status]}
@@ -261,16 +314,42 @@ export default function CatalogAdmin({ onError, training = false, initialCourse 
               <p>Lớp đã bắt đầu · Không thể thêm học viên</p>}
           </td>
           <td><div className="action-row">
-            <button className="outline" type="button" onClick={() => setRoster(item)}>Xem danh sách học viên</button>
-            {training && <button type="button" className="outline"
-              disabled={readOnly || item.startDate <= today() || Boolean(item.finalizedAt) || item.status !== 'OPEN' || item.enrolledCount >= item.maxStudents}
-              onClick={() => setPlacement(item)}>{item.startDate <= today() ? '🔒 Lớp đã bắt đầu' : '+ Thêm học viên'}</button>}
             {readOnly || item.finalizedAt || item.status === 'CANCELLED' ? <span>Đã khóa</span>
-              : <button className="outline" disabled={busy} onClick={() => showEditor('class', item.id)}>Sửa</button>}
+              : <button className="outline" type="button" disabled={busy} onClick={() => showEditor('class', item.id)}>Sửa</button>}
           </div></td>
         </tr>} />}
     </section>}
 
+  </section>;
+}
+
+function ClassDetailPage({ classroom, course, teacherName, canAdd, training, onCompletion, onBack, onPlaced }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    api.classRoster(classroom.id).then(result => { if (active) setRows(result); })
+      .catch(failure => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [classroom.id]);
+  return <section className="panel class-detail-page">
+    <div className="action-row class-detail-actions">
+      {training && <button type="button" onClick={onCompletion}>Hoàn thành lớp và cấp chứng chỉ</button>}
+      <button type="button" className="secondary" onClick={onBack}>← Quay lại danh sách lớp</button>
+
+    </div>
+    <h1>Danh sách học viên · {classroom.classCode}</h1>
+    <p>{course?.name ?? classroom.courseName} · {teacherName} · {classroom.startDate} – {classroom.endDate}</p>
+    <p>Học viên: {rows?.length ?? classroom.enrolledCount ?? 0}/{classroom.maxStudents} · {classStatuses[classroom.status]}</p>
+    {error && <p className="notice" role="alert">{error}</p>}
+    {!rows && !error && <p role="status">Đang tải danh sách học viên…</p>}
+    {rows && <PaginatedTable label={'Học viên lớp ' + classroom.classCode} rows={rows}
+      columns={['Mã học viên', 'Họ và tên', 'Trạng thái']} empty="Lớp chưa có học viên ghi danh."
+      renderRow={item => <tr key={item.studentCode}>
+        <td>{item.studentCode}</td><td>{item.fullName}</td>
+        <td>{item.status === 'COMPLETED' ? 'Hoàn thành' : 'Đã ghi danh'}</td>
+      </tr>} />}
+    {training && <EligibleStudents course={course} classroom={classroom} canAdd={canAdd} onPlaced={onPlaced} />}
   </section>;
 }
 

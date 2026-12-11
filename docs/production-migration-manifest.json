@@ -1,0 +1,83 @@
+{
+  "productionBaselineCommit": "f6ca2f8eef73cfdd74dabfe47b4b4e96a282514f",
+  "rehearsalBackupSha256": "E555E06EBBF0087C03E48F2D40D27B7D34E22F1614CC20B455CEE437719A166F",
+  "migrations": [
+    {
+      "file": "39-course-level-enrollment-schedule.sql",
+      "sha256": "85f4cea7ed6a66b1101eef97d707d7234c8e9800d8827729358d6c1f8d6dda61"
+    },
+    {
+      "file": "40-class-code-sequence.sql",
+      "sha256": "16f64ea57c678986fc30aad0a8bc46aa8fa6c8ba1978c026842c72ed9afa310d"
+    },
+    {
+      "file": "41-generated-discount-codes.sql",
+      "sha256": "5c75342566fe7503c368e5f6e9ce85ec6ced56fbd308422203d81b7097630e5d"
+    },
+    {
+      "file": "42-class-assessments.sql",
+      "sha256": "4251b16ddec7aee8a02a43d3a5882d677511738b93fcaa951c9247924452e56e"
+    },
+    {
+      "file": "43-course-mock-exams.sql",
+      "sha256": "df252bba7eec31d39c3f4b26ba1afe090b653cce8512dd9139fca4cd68c97625"
+    },
+    {
+      "file": "44-grade-review.sql",
+      "sha256": "636f939634b0712fa29d420f4cde5d24a00162693e2c21aa1d6ffaef05187245"
+    },
+    {
+      "file": "45-course-grading-defaults.sql",
+      "sha256": "b9ce5aecd59f3c15be4d11ad6270a792d0da0581734901b372654796f463ca55"
+    },
+    {
+      "file": "46-class-weights.sql",
+      "sha256": "13460e2a04dae46e8da267ba8a08362750f98c89254818e787d410c2bff1cae8"
+    },
+    {
+      "file": "47-cash-handover.sql",
+      "sha256": "612c8962eebf79ac6656c0375bfdb7deb8bb237f2c8eca1538627e2bdb8c5a39"
+    },
+    {
+      "file": "48-final-only.sql",
+      "sha256": "f2a10baa54c0dafeff6b951190736b812b6953e8731a3cf33e72b18d12960937"
+    },
+    {
+      "file": "49-deferred-course-order.sql",
+      "sha256": "6b87b4161f9f2ef7a582642f94281334a6fb923929aa2d5741de68be171e37c0"
+    },
+    {
+      "file": "49-short-order-codes.sql",
+      "sha256": "c6ba4ef03fa2810f47bb93e4b29a7df47e9ab896ff00e672f16a01acd6379a5e"
+    },
+    {
+      "file": "50-cash-handover-batches.sql",
+      "sha256": "ab9650dab9bf402c0a136380777a316847fa63c8446ee5e95dd9f7406adfb795"
+    },
+    {
+      "file": "51-completion-test-mode.sql",
+      "sha256": "20e76da3b488891a34af1c19e26143cad703aee61a01aaedf39928da57fb5888"
+    },
+    {
+      "file": "52-coupon-display-name.sql",
+      "sha256": "0a0c148fc34ca1d02f576bcb9f37980367365ee42672c6b6c1bd8b030fbaaa56"
+    },
+    {
+      "file": "53-portal-notifications.sql",
+      "sha256": "833afa8ab5c057eb826ee5b9b5b6e1dfbae16f044188fc7ff7265f0660b41a20"
+    },
+    {
+      "file": "54-course-retention-credit.sql",
+      "sha256": "ce0fb0e121fafa1d466f815a9d2c185ad9209d94588b295e1c1e4f242cc0afca"
+    },
+    {
+      "file": "55-entrance-score-scales.sql",
+      "sha256": "59473b75ebb5e66e3abd584b03516354e0d9d0e1ea44394e08d1b99741299094"
+    },
+    {
+      "file": "56-demo-business-time.sql",
+      "sha256": "af6f59afcb84fb0b7f6aa0a6f81ccdc6e20c72777fa9d996e57b4704a1d76d39"
+    }
+  ],
+  "productionApplied": false
+}

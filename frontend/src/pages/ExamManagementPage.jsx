@@ -77,15 +77,14 @@ export default function ExamManagementPage({ onError }) {
     <div className="action-row">
       <button type="button" className={past ? 'secondary' : ''} aria-pressed={!past} onClick={() => setPast(false)}>Lịch thi hiện tại và sắp tới</button>
       <button type="button" className={past ? '' : 'secondary'} aria-pressed={past} onClick={() => setPast(true)}>Lịch thi đã diễn ra (Chỉ xem)</button>
-      {!past && <button type="button" className="outline" disabled={!data} onClick={() => { setSaved(false); setJoint([]); }}>Tạo lịch thi ghép</button>}
     </div>
     <div className="class-grid detail-section">
       {exams.map(group => <article key={group[0].id}>
         <h3>{examTitle(group[0].title)}</h3>
         <p>{weekday(group[0].starts_at)} · {group[0].starts_at} · {group[0].room}</p>
         <p>Gồm {group.length} lớp: {group.map(item => item.class_code).join(', ')}</p>
-        {!past && group.length > 1 && <button type="button" className="outline" onClick={() => setJoint(group)}>Sửa lịch cả nhóm</button>}
-        {!past && group.length === 1 && <button type="button" className="outline" onClick={() => {
+        {!past && group.every(x=>x.gradingModel==='LEGACY') && group.length > 1 && <button type="button" className="outline" onClick={() => setJoint(group)}>Sửa lịch cả nhóm</button>}
+        {!past && group.every(x=>x.gradingModel==='LEGACY') && group.length === 1 && <button type="button" className="outline" onClick={() => {
           setSelected(group[0].id);
           setInvigilatorIds(group[0].invigilator_ids?.split(',') ?? []);
           setSaved(false);

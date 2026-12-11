@@ -1,14 +1,19 @@
+import MockSessions from './pages/MockSessions.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import StudentDashboard, { StudentNotifications, StudentProfile } from './pages/StudentDashboard.jsx';
+import StudentDashboard, { StudentProfile } from './pages/StudentDashboard.jsx';
 import ActionDialog from './components/ActionDialog.jsx';
 import HeaderIdentity from './components/HeaderIdentity.jsx';
 import NotificationBell from './components/NotificationBell.jsx';
+import NotificationsPage from './pages/NotificationsPage.jsx';
 import GlobalSearch from './components/GlobalSearch.jsx';
 import AcademicsPage from './pages/AcademicsPage.jsx';
+import TeacherClassPage from './pages/TeacherClassPage.jsx';
 import AccountsPage from './pages/AccountsPage.jsx';
 import AccountingInvoicesPage from './pages/AccountingInvoicesPage.jsx';
 import StudentRequestsPage from './pages/StudentRequestsPage.jsx';
+import StudentRequestsWorkspace from './pages/StudentRequestsWorkspace.jsx';
+import AccountantRefundsPage from './pages/AccountantRefundsPage.jsx';
 import CompletionPage from './pages/CompletionPage.jsx';
 import CollectionsPage from './pages/CollectionsPage.jsx';
 const RevenuePage = React.lazy(() => import('./pages/RevenuePage.jsx'));
@@ -16,6 +21,7 @@ import PasswordRecoveryPage from './pages/PasswordRecoveryPage.jsx';
 import CouponsPage from './pages/CouponsPage.jsx';
 import PasswordPage from './pages/PasswordPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
+import DemonstrationPage from './pages/DemonstrationPage.jsx';
 import ManagementCatalogPage from './pages/ManagementCatalogPage.jsx';
 import CoursesPage from './pages/CoursesPage.jsx';
 import StudentOrdersPage from './pages/StudentOrdersPage.jsx';
@@ -29,27 +35,23 @@ import OnlineReconciliationPage from './pages/OnlineReconciliationPage.jsx';
 import WeekPage from './pages/WeekPage.jsx';
 import WorkSchedulePage from './pages/WorkSchedulePage.jsx';
 import { api } from './services/api.js';
+import { parseTeacherClassRoute, teacherClassHref } from './services/teacherClassRoutes.js';
 
 const menus = {
   STUDENT: ['Học viên', [['overview', 'Tổng quan'], ['orders', 'Khóa học của tôi'], ['courses', 'Đăng ký khóa học'], ['week', 'Lịch học & Lớp của tôi'],
     
     ['history', 'Lịch sử thanh toán'], ['paid', 'Đã thanh toán'],
-    ['notifications', 'Thông báo'], ['tuition', 'Học phí'], ['requests', 'Hủy / Bảo lưu'], ['study', 'Lớp của tôi'], ['results', 'Kết quả và chứng chỉ']]],
-  TEACHER: ['Giảng viên', [['week', 'Thời khóa biểu'], ['teach', 'Lớp giảng dạy'], ['results', 'Điểm tổng kết']]],
-  TRAINING_STAFF: ['Đào tạo', [['my-work', 'Lịch làm việc của tôi'], ['week', 'Lịch giảng dạy'], ['catalog', 'Danh mục đào tạo'], ['rooms', 'Xếp phòng'], ['exams', 'Lịch thi'], ['registrations', 'Đăng ký khóa học'], ['placement', 'Xếp lớp theo ca'], ['requests', 'Duyệt yêu cầu học viên'], ['results', 'Chốt kết quả cuối khóa'], ['create-student', 'Tạo tài khoản học viên']]],
-  ACCOUNTANT: ['Kế toán', [['payment', 'Ghi nhận học phí'], ['requests', 'Hoàn tiền yêu cầu hủy'], ['revenue', 'Báo cáo doanh thu và tài chính'], ['invoice-lookup', 'Tra cứu hóa đơn'], ['online', 'Giao dịch và đối soát online'], ['profile', 'Hồ sơ']]],
-  ADMIN: ['Quản trị viên', [['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['admin-catalog', 'Tra cứu khóa học và lớp'], ['revenue', 'Báo cáo tài chính'], ['coupons', 'Mã giảm giá']]],
+    ['notifications', 'Thông báo'], ['tuition', 'Học phí'], ['requests', 'Yêu cầu học vụ'], ['study', 'Lớp của tôi'], ['results', 'Kết quả và chứng chỉ'], ['mock-sessions', 'Thi thử theo khóa']]],
+  TEACHER: ['Giảng viên', [['week', 'Thời khóa biểu'], ['teach', 'Lớp giảng dạy'], ['results', 'Kết quả'], ['mock-sessions', 'Thi thử theo khóa'], ['notifications', 'Thông báo']]],
+  TRAINING_STAFF: ['Đào tạo', [['my-work', 'Lịch làm việc của tôi'], ['week', 'Lịch giảng dạy'], ['catalog', 'Danh mục đào tạo'], ['rooms', 'Xếp phòng'], ['exams', 'Lịch thi'], ['registrations', 'Đăng ký khóa học'], ['placement', 'Xếp lớp theo ca'], ['requests', 'Duyệt yêu cầu học viên'], ['results', 'Chốt kết quả cuối khóa'], ['create-student', 'Tạo tài khoản học viên'], ['mock-sessions', 'Thi thử theo khóa'], ['notifications', 'Thông báo']]],
+  ACCOUNTANT: ['Kế toán', [['payment', 'Ghi nhận học phí'], ['requests', 'Hoàn tiền & bảo lưu'], ['revenue', 'Báo cáo doanh thu và tài chính'], ['invoice-lookup', 'Tra cứu hóa đơn'], ['online', 'Giao dịch và đối soát online'], ['notifications', 'Thông báo'], ['profile', 'Hồ sơ']]],
+  ADMIN: ['Quản trị viên', [['demonstration','Trình diễn đồ án'], ['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['admin-catalog', 'Tra cứu khóa học và lớp'], ['revenue', 'Báo cáo tài chính'], ['coupons', 'Mã giảm giá'], ['notifications', 'Thông báo']]],
 };
 const scopes = { STUDENT: 'student', TEACHER: 'teacher', TRAINING_STAFF: 'training' };
-const groups = {
-  STUDENT: [['', ['overview', 'orders', 'courses', 'week', 'results', 'history']]],
-  TRAINING_STAFF: [['Lịch và lớp', ['my-work', 'week', 'catalog', 'rooms', 'exams']], ['Học viên', ['registrations', 'placement', 'requests', 'results', 'create-student']]],
-  ACCOUNTANT: [['Thu và hoàn tiền', ['payment', 'requests']], ['Quản lý quỹ và báo cáo', ['revenue']], ['Tra cứu và chứng từ', ['invoice-lookup', 'online']]],
-};
 const ClassPlacementPage = React.lazy(() => import('./pages/ClassPlacementPage.jsx'));
 const routePrefixes = { STUDENT: 'tai-khoan', TEACHER: 'giang-vien', TRAINING_STAFF: 'dao-tao',
   ACCOUNTANT: 'ke-toan', ADMIN: 'quan-tri' };
-const studentPaths = { overview: 'tong-quan', orders: 'khoa-hoc', courses: 'dang-ky-khoa-hoc',
+const studentPaths = { 'mock-sessions':'thi-thu', overview: 'tong-quan', orders: 'khoa-hoc', courses: 'dang-ky-khoa-hoc',
   week: 'lich-hoc', study: 'lop-hoc', chat: 'chat', mock: 'thi-thu-offline', practice: 'ket-qua-luyen-tap',
   international: 'bang-diem-quoc-te', rewards: 'doi-qua', results: 'ket-qua-va-chung-chi',
   history: 'lich-su-thanh-toan', paid: 'lich-su-thanh-toan/da-thanh-toan',
@@ -57,16 +59,21 @@ const studentPaths = { overview: 'tong-quan', orders: 'khoa-hoc', courses: 'dang
 const studentIcons = { overview: '⌂', orders: '▤', courses: '+', week: '▦', study: '▣', chat: '◌',
   mock: '✎', practice: '✓', international: '◎', results: '◆', rewards: '☆',
   history: '◷', notifications: '♧', tuition: '₫', requests: '↻', password: '⚿' };
+const menuIcons = { overview:'⌂',orders:'▤',courses:'+',week:'▦',study:'▣',notifications:'♧',tuition:'₫',history:'◷',paid:'✓',requests:'↻',results:'◆',
+  'mock-sessions':'✎',teach:'▣','my-work':'◷',catalog:'▤',rooms:'▦',exams:'◇',registrations:'＋',placement:'⇢','create-student':'＋',payment:'₫',revenue:'▥',
+  'invoice-lookup':'⌕',online:'⇄',profile:'◉',accounts:'♙',admin:'＋',work:'◷','admin-catalog':'▤',coupons:'％',password:'⚿'};
 const orderPages = ['orders', 'history', 'paid'];
 const plannedPages = ['chat', 'mock', 'practice', 'international', 'rewards'];
 const slug = (role, key) => role === 'STUDENT' ? studentPaths[key] : key;
 const routeFor = (role, key) => '/' + routePrefixes[role] + '/' + slug(role, key);
+
 
 export default function App() {
   const content = useRef(null);
   const location = useLocation();
   const go = useNavigate();
   const menuButton = useRef(null);
+  const accountMenu = useRef(null);
   const [mobile, setMobile] = useState(() => matchMedia('(width < 768px)').matches);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [desktopMenu, setDesktopMenu] = useState(true);
@@ -109,14 +116,77 @@ export default function App() {
   useEffect(() => {
     setMobileMenu(false);
   }, [location.key, user?.username]);
+  useEffect(() => {
+    function closeOutside(event) {
+      if (accountMenu.current && !accountMenu.current.contains(event.target)) accountMenu.current.open = false;
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape' && accountMenu.current?.open) {
+        accountMenu.current.open = false;
+        accountMenu.current.querySelector('summary')?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [invoiceId, setInvoiceId] = useState('');
   const [error, setError] = useState('');
+  const [workCounts,setWorkCounts]=useState({});
+  const [teacherClassDirty, setTeacherClassDirty] = useState(false);
+  const classHistoryRef = useRef({ href: window.location.pathname + window.location.search + window.location.hash, state: window.history.state, idx: window.history.state?.idx });
+  const skipClassHistoryPop = useRef(false);
+  useEffect(() => {
+    classHistoryRef.current = { href: window.location.pathname + window.location.search + window.location.hash,
+      state: window.history.state, idx: window.history.state?.idx };
+  }, [location.key, location.pathname, location.search, location.hash]);
+  useEffect(() => {
+    if (!teacherClassDirty || !location.pathname.startsWith('/giang-vien/lop-hoc/')) return;
+    const guardClassHistory = event => {
+      if (skipClassHistoryPop.current) { skipClassHistoryPop.current = false; return; }
+      if (window.confirm('Bạn có thay đổi chưa lưu. Rời trang sẽ bỏ các thay đổi này. Tiếp tục?')) {
+        setTeacherClassDirty(false);
+        return;
+      }
+      event.stopImmediatePropagation();
+      const from = classHistoryRef.current.idx;
+      const to = event.state?.idx;
+      if (Number.isInteger(from) && Number.isInteger(to) && from !== to) {
+        skipClassHistoryPop.current = true;
+        window.history.go(from - to);
+      } else {
+        window.history.pushState(classHistoryRef.current.state, '', classHistoryRef.current.href);
+      }
+    };
+    window.addEventListener('popstate', guardClassHistory, true);
+    return () => window.removeEventListener('popstate', guardClassHistory, true);
+  }, [teacherClassDirty, location.pathname]);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const context = location.state?.context;
   const backToOrder = location.state?.backToOrder;
   const [dark, setDark] = useState(() => localStorage.getItem('ec-theme') === 'dark');
+  const roles = user?.roles.filter(role => menus[role]) ?? [];
+  const [, prefix, ...segments] = location.pathname.split('/');
+  const role = roles.find(value => routePrefixes[value] === prefix) ?? roles[0];
+  const [completionTestMode, setCompletionTestMode] = useState(null);
+  const [completionTestAvailable, setCompletionTestAvailable] = useState(null);
+  const [savingCompletionTestMode, setSavingCompletionTestMode] = useState(false);
+
+  useEffect(()=>{
+    if(!user||!role){setWorkCounts({});return;}
+    const controller=new AbortController();
+    const refresh=()=>api.workQueueCounts(role,controller.signal).then(counts=>{if(!controller.signal.aborted)setWorkCounts(counts);}).catch(()=>{});
+    refresh();
+    const timer=setInterval(refresh,15000);
+    window.addEventListener('work-queue-refresh',refresh);
+    return()=>{controller.abort();clearInterval(timer);window.removeEventListener('work-queue-refresh',refresh);};
+  },[user?.username,role,location.pathname]);
+  const [completionTestModeError, setCompletionTestModeError] = useState('');
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -136,6 +206,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (role !== 'ADMIN') { setCompletionTestMode(null); setCompletionTestAvailable(null); setCompletionTestModeError(''); return; }
+    let active = true;
+    setCompletionTestMode(null);
+    setCompletionTestAvailable(null);
+    setCompletionTestModeError('');
+    api.completionTestMode().then(data => { if (active) { setCompletionTestAvailable(Boolean(data.available)); setCompletionTestMode(Boolean(data.enabled)); } })
+      .catch(failure => {
+        if (!active) return;
+        setCompletionTestModeError(failure?.message ?? 'Không tải được trạng thái Test.');
+        onError(failure);
+      });
+    return () => { active = false; };
+  }, [role, user?.username, onError]);
+
+  useEffect(() => {
     let active = true;
     api.me().then(session => { if (active) setUser(session); })
       .catch(failure => { if (active && failure.status !== 401) onError(failure); })
@@ -144,6 +229,8 @@ export default function App() {
   }, [onError]);
 
   async function logout() {
+    if (teacherClassDirty && !window.confirm('Bạn có thay đổi chưa lưu. Đăng xuất sẽ bỏ các thay đổi này. Tiếp tục?')) return;
+    setTeacherClassDirty(false);
     setLoggingOut(true);
     try {
       await api.logout();
@@ -179,18 +266,57 @@ export default function App() {
     <button type="button" className="outline" onClick={logout} disabled={loggingOut}>Đăng xuất</button>
   </ActionDialog>;
 
-  const roles = user?.roles.filter(role => menus[role]) ?? [];
-  const [, prefix, ...segments] = location.pathname.split('/');
-  const role = roles.find(value => routePrefixes[value] === prefix) ?? roles[0];
+  async function toggleCompletionTestMode() {
+    if (savingCompletionTestMode) return;
+    if (completionTestMode === null) {
+      setSavingCompletionTestMode(true);
+      setCompletionTestModeError('');
+      try {
+        const result = await api.completionTestMode();
+        setCompletionTestAvailable(Boolean(result.available));
+        setCompletionTestMode(Boolean(result.enabled));
+        setError('');
+      } catch (failure) {
+        setCompletionTestModeError(failure?.message ?? 'Không tải được trạng thái Test.');
+        onError(failure);
+      } finally { setSavingCompletionTestMode(false); }
+      return;
+    }
+    const enabled = !completionTestMode;
+    const prompt = enabled
+      ? 'Bật Test cho toàn hệ thống? Khi chốt lớp, mọi học viên sẽ được điểm tối đa và nhận chứng chỉ.'
+      : 'Tắt Test? Kết quả và chứng chỉ đã tạo sẽ không bị xóa.';
+    if (!window.confirm(prompt)) return;
+    setSavingCompletionTestMode(true);
+    setError('');
+    try {
+      const result = await api.setCompletionTestMode(enabled);
+      setCompletionTestAvailable(Boolean(result.available));
+      setCompletionTestMode(Boolean(result.enabled));
+      setCompletionTestModeError('');
+    } catch (failure) { setCompletionTestModeError(failure?.message ?? 'Không đổi được chế độ Test.'); onError(failure); }
+    finally { setSavingCompletionTestMode(false); }
+  }
   const links = role ? [...menus[role][1], ['password', role === 'STUDENT' ? 'Hồ sơ & Đổi mật khẩu' : 'Đổi mật khẩu']] : [];
   const path = segments.filter(Boolean).join('/');
   const currentPath = role === 'STUDENT' && path === 'lich-su-thanh-toan/cho-thanh-toan' ? studentPaths.history : path;
-  const page = role && currentPath === 'search' ? 'search' : links.find(([key]) => slug(role, key) === currentPath)?.[0] ?? links[0]?.[0];
-  const sections = groups[role] ?? [['Chức năng', links.map(([key]) => key).filter(key => key !== 'password')]];
+  const teacherClassRoute = role === 'TEACHER' ? parseTeacherClassRoute(location.pathname) : null;
+  const teacherClassId = teacherClassRoute?.classId ?? null;
+  const teacherClassTab = teacherClassRoute?.tab ?? null;
+  const page = teacherClassId ? 'teach-detail' : role && currentPath === 'search' ? 'search' : links.find(([key]) => slug(role, key) === currentPath)?.[0] ?? links[0]?.[0];
+  const functionLinks=links.filter(([key])=>!['password','profile'].includes(key));
+  const accountLinks=role==='ACCOUNTANT'?['profile','password']:['password'];
   const orderPage = orderPages.includes(page);
+
+  function canLeaveTeacherClass() {
+    return !(role === 'TEACHER' && teacherClassId && teacherClassDirty)
+      || window.confirm('Bạn có thay đổi chưa lưu. Rời trang sẽ bỏ các thay đổi này. Tiếp tục?');
+  }
 
   function navigate(key, id, keepOrder = false) {
     if (!links.some(([value]) => value === key)) return;
+    if (!canLeaveTeacherClass()) return;
+    setTeacherClassDirty(false);
     if (mobileMenu) closeMobileMenu();
     content.current?.scrollTo(0, 0);
     setError('');
@@ -201,6 +327,8 @@ export default function App() {
   }
 
   function showSearchResults(query) {
+    if (!canLeaveTeacherClass()) return;
+    setTeacherClassDirty(false);
     content.current?.scrollTo(0, 0);
     go('/' + routePrefixes[role] + '/search?' + new URLSearchParams({ q: query }));
   }
@@ -223,54 +351,69 @@ export default function App() {
         </button>}
         <div className="brand"><img className="brand-logo" src="/red-english-logo.png?v=2" alt="Red English" width="1254" height="1254" /></div>
       </div>
-      <div className="session">
+      <div className="session">{user?.demoDatasetId && <span className="status-badge status-warning">DEMO</span>}
         {role && <GlobalSearch key={user.username + role} role={role} user={user}
           onNavigate={navigate} onOrder={openSearchOrder} onSearch={showSearchResults} />}
-        <button type="button" className="header-theme" onClick={() => setDark(!dark)}
-          title={dark ? 'Chế độ sáng' : 'Chế độ tối'} aria-label={dark ? 'Chế độ sáng' : 'Chế độ tối'}>
-          <span className="header-action-icon" aria-hidden="true">{dark ? '☀' : '☾'}</span>
-          <span className="header-action-label">{dark ? 'Chế độ sáng' : 'Chế độ tối'}</span>
-        </button>
         {user && <>
-          {role === 'STUDENT' && <NotificationBell key={user.username} onViewAll={() => navigate("notifications")} />}
-          <HeaderIdentity key={user.username + role} user={user} label={menus[role]?.[0]} />
-          <button type="button" className="header-logout" onClick={logout} disabled={loggingOut}
-            title="Đăng xuất" aria-label="Đăng xuất">
-            <svg className="header-action-icon" width="18" height="18" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-              strokeLinejoin="round" aria-hidden="true">
-              <path d="M10 17l5-5-5-5m5 5H3m12-9h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-            </svg>
-            <span className="header-action-label">Đăng xuất</span>
-          </button>
+          <NotificationBell key={user.username+role} onViewAll={() => navigate('notifications')}
+            onNavigate={key=>{if(links.some(([value])=>value===key))navigate(key);}} />
+          <details ref={accountMenu} className="account-menu">
+            <summary aria-label="Mở menu tài khoản"><HeaderIdentity key={user.username + role} user={user} label={menus[role]?.[0]} /><span aria-hidden="true">⌄</span></summary>
+            <div className="account-menu-panel">
+              <button type="button" className="secondary" onClick={() => navigate('password')}>Hồ sơ & đổi mật khẩu</button>
+              <button type="button" className="secondary" onClick={() => setDark(!dark)}>{dark ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}</button>
+              <button type="button" className="danger" onClick={logout} disabled={loggingOut}>Đăng xuất</button>
+            </div>
+          </details>
         </>}
       </div>
     </div></header>
     <div className={user ? (menuOpen ? 'portal' : 'portal sidebar-collapsed') : ''}>
       {user && mobile && mobileMenu && <div className="sidebar-backdrop" aria-hidden="true" onClick={closeMobileMenu} />}
       {user && <aside id="portal-sidebar" className="sidebar" hidden={!menuOpen}>
-        {role === 'STUDENT' && <StudentProfile user={user} compact />}
-        {roles.length > 1 ? <label>Vai trò<select value={role} onChange={event => {
+        {role && <label className="sidebar-role-picker"><span>Vai trò</span><select aria-label="Vai trò" value={role} disabled={roles.length<2} onChange={event => {
           const nextRole = event.target.value;
+          if (!canLeaveTeacherClass()) { event.target.value = role; return; }
+          setTeacherClassDirty(false);
           if (mobileMenu) closeMobileMenu();
           setSelectedOrder(null);
           go(routeFor(nextRole, menus[nextRole][1][0][0]));
           setError('');
         }}>
           {roles.map(value => <option key={value} value={value}>{menus[value][0]}</option>)}
-        </select></label> : role !== 'STUDENT' && <strong>{menus[role]?.[0]}</strong>}
-        <nav aria-label="Chức năng">{[...sections, ['Tài khoản', role === 'ACCOUNTANT' ? ['profile', 'password'] : ['password']]].map(([heading, keys]) =>
-          <div className="nav-group" key={heading}>{heading && <span>{heading}</span>}{keys.map(key =>
-            key === 'history' && role === 'STUDENT'
-            ? <details className="payment-nav" key={key} open={['history', 'paid'].includes(page)}>
-                <summary><span className="student-nav-icon" aria-hidden="true">◷</span>Lịch sử thanh toán</summary>
-                {[['history', 'Tất cả giao dịch'], ['paid', 'Đã thanh toán']].map(([sub, label]) =>
-                  <button type="button" key={sub} aria-current={page === sub ? 'page' : undefined} onClick={() => navigate(sub)}>{label}</button>)}
-              </details>
-            : <button key={key} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>
-              {role === 'STUDENT' && <span className="student-nav-icon" aria-hidden="true">{studentIcons[key]}</span>}
-              {links.find(([id]) => id === key)?.[1]}
-            </button>)}</div>)}</nav>
+        </select></label>}
+        {role === 'ADMIN' && <button type="button" className="sidebar-test-toggle" aria-pressed={Boolean(completionTestMode)}
+          disabled={savingCompletionTestMode || completionTestAvailable === false || (completionTestMode === null && !completionTestModeError)}
+          onClick={toggleCompletionTestMode}
+          title={completionTestModeError || (completionTestAvailable === false
+            ? 'Chế độ Test chỉ khả dụng khi kết nối cơ sở dữ liệu QA cục bộ.'
+            : completionTestMode === null ? 'Đang kiểm tra trạng thái Test' : 'Bật hoặc tắt chế độ Test')}>
+          {savingCompletionTestMode ? 'Test · Đang xử lý…' : completionTestAvailable === false
+            ? 'Test · Chỉ dùng trên QA cục bộ'
+            : completionTestMode === null
+              ? completionTestModeError ? 'Test · Lỗi tải · Thử lại' : 'Test · Đang kiểm tra…'
+              : completionTestMode ? '✓ Test · Đang bật' : '○ Test · Đang tắt'}
+        </button>}
+        {role === 'STUDENT' && <StudentProfile user={user} compact />}
+        <nav aria-label="Chức năng" className="sidebar-navigation"><div className="nav-group">
+          {functionLinks.map(([key,label])=>{
+            const count=Number(workCounts[key]??0);
+            return <button className="sidebar-nav-item" key={key}
+              aria-current={(page===key||key==='history'&&page==='paid'||page==='teach-detail'&&key==='teach')?'page':undefined}
+              aria-label={count>0?`${label}, ${count} việc cần xử lý`:label} onClick={()=>navigate(key)}>
+              <span className="sidebar-nav-icon" aria-hidden="true">{menuIcons[key]??'•'}</span>
+              <span className="sidebar-nav-label">{label}</span>
+              {count>0&&<span className="work-alert" title={`${count} việc cần xử lý`}><span aria-hidden="true">!</span><span>{count>99?'99+':count}</span></span>}
+            </button>;
+          })}
+          <div className="sidebar-account-title">Tài khoản</div>
+          {accountLinks.map(key=>{
+            const label=links.find(([id])=>id===key)?.[1]??key;
+            return <button className="sidebar-nav-item" key={key} aria-current={page===key?'page':undefined} onClick={()=>navigate(key)}>
+              <span className="sidebar-nav-icon" aria-hidden="true">{menuIcons[key]??'•'}</span><span className="sidebar-nav-label">{label}</span>
+            </button>;
+          })}
+        </div></nav>
       </aside>}
       <main ref={content} inert={Boolean(user && mobile && mobileMenu)}>
         {error && <p className="notice" role="alert">{error}</p>}
@@ -285,7 +428,7 @@ export default function App() {
         {page === 'work' && <WorkSchedulePage admin onError={onError} />}
         {page === 'my-work' && <WorkSchedulePage onError={onError} />}
         {page === 'overview' && <StudentDashboard key={user.username} user={user} onNavigate={navigate} />}
-        {page === 'notifications' && <StudentNotifications />}
+        {page === 'notifications' && <NotificationsPage onNavigate={key=>{if(links.some(([value])=>value===key))navigate(key);}} />}
         {plannedPages.includes(page) && <section className="panel">
           <h1>{links.find(([key]) => key === page)?.[1]}</h1><p>Chức năng này chưa được tích hợp.</p>
         </section>}
@@ -305,8 +448,13 @@ export default function App() {
         </ActionDialog>}
         {page === 'tuition' && <TuitionPage invoiceId={invoiceId || (context?.key === 'tuition' ? context.id : '')} onInvoice={setInvoiceId} onError={onError} />}
         {page === 'study' && <AcademicsPage key="student" openedClass={context?.key === 'study' ? context.id : null} onRegister={() => navigate('courses')} onError={onError} />}
-        {page === 'teach' && <AcademicsPage key="teacher" openedClass={context?.key === 'teach' ? context.id : null} teacher onError={onError} />}
-        {page === 'payment' && <CollectionsPage key={context?.id?.courseId ?? 'collections'} course={context?.key === 'payment' ? context.id : null} onError={onError} />}
+        {page === 'teach' && <AcademicsPage key="teacher" openedClass={context?.key === 'teach' ? context.id : null} teacher onOpenClass={(id, tab) => go(teacherClassHref(id, tab))} onError={onError} />}
+        {page === 'teach-detail' && teacherClassTab === 'results' && <CompletionPage key={'teacher-results-'+teacherClassId} initialClass={teacherClassId} scope="teacher"
+          onBackToClass={()=>go(teacherClassHref(teacherClassId))} onError={onError} />}
+        {page === 'teach-detail' && teacherClassTab !== 'results' && <TeacherClassPage classId={teacherClassId} activeTab={teacherClassTab} onTabChange={tab => go(teacherClassHref(teacherClassId, tab))}
+          onOpenResults={id=>{if(!canLeaveTeacherClass())return;setTeacherClassDirty(false);go(routeFor('TEACHER','results'),{state:{context:{key:'results',id,returnTo:teacherClassHref(id)}}});}}
+          onDirtyChange={setTeacherClassDirty} onBack={() => { setTeacherClassDirty(false); go(routeFor('TEACHER', 'teach')); }} onError={onError} />}
+        {page === 'payment' && <CollectionsPage key="collections" onError={onError} />}
         {page === 'online' && <OnlineReconciliationPage onError={onError} />}
         {page === 'invoice-lookup' && <AccountingInvoicesPage key={context?.id ?? "invoice"} initialCode={context?.key === "invoice-lookup" ? context.id : null} onError={onError} />}
         {page === 'profile' && <section className="panel"><h1>Hồ sơ kế toán</h1>
@@ -316,21 +464,27 @@ export default function App() {
         {page === 'admin-catalog' && <ManagementCatalogPage key={context?.id ?? 'catalog'} initialCourse={context?.key === 'admin-catalog' ? context.id : null} onError={onError} />}
         {page === 'coupons' && <CouponsPage onError={onError} />}
         {page === 'revenue' && <React.Suspense fallback={<p role="status">Đang tải báo cáo…</p>}><RevenuePage onError={onError} /></React.Suspense>}
-        {page === 'results' && <CompletionPage key={role} scope={role === 'STUDENT' ? 'student' : role === 'TEACHER' ? 'teacher' : 'training'} onError={onError} />}
+        {page === 'results' && <CompletionPage key={role} initialClass={context?.key === 'results' ? context.id : null} scope={role === 'STUDENT' ? 'student' : role === 'TEACHER' ? 'teacher' : 'training'}
+          onBackToClass={context?.returnTo?()=>go(context.returnTo):undefined} onNavigate={(key,id) => navigate(key,id)} onError={onError} />}
         {page === 'placement' && <React.Suspense fallback={<p role="status">Đang tải trang xếp lớp…</p>}>
           <ClassPlacementPage onError={onError} />
         </React.Suspense>}
         {page === 'registrations' && <TrainingRegistrationsPage key={context?.id?.id ?? context?.id?.courseId ?? 'all'} initialCourse={context?.key === 'registrations' ? context.id?.courseId : null}
           student={context?.key === 'registrations' && context.id?.id ? context.id : null}
-          onPlacementPage={() => navigate('placement')} onError={onError} />}
-        {page === 'requests' && <StudentRequestsPage key={role + (context?.id?.id ?? '')}
-          scope={role === 'STUDENT' ? 'student' : role === 'ACCOUNTANT' ? 'accountant' : 'training'} onError={onError}
-          student={role === 'ACCOUNTANT' && context?.key === 'requests' ? context.id : null}
-          onClearStudent={() => navigate('requests')} />}
+          onError={onError} />}
+        {page === 'requests' && (role === 'ACCOUNTANT'
+          ? <AccountantRefundsPage key={user.username} onError={onError} />
+          : role === 'STUDENT'
+            ? <StudentRequestsWorkspace key={user.username} onError={onError} />
+            : <StudentRequestsPage key={role + (context?.id?.id ?? '')}
+            scope={role === 'ACCOUNTANT' ? 'accountant' : 'training'} onError={onError}
+            student={role === 'ACCOUNTANT' && context?.key === 'requests' ? context.id : null}
+            onClearStudent={() => navigate('requests')} />)}
+        {page === 'demonstration' && role === 'ADMIN' && <DemonstrationPage />}
         {page === 'accounts' && <AccountsPage key={context?.id ?? 'accounts'} initialId={context?.key === 'accounts' ? context.id : null} onError={onError} />}
         {page === 'password' && role === 'STUDENT' && <section className="panel">
           <StudentProfile user={user} />
-          <button className="secondary" onClick={() => navigate('requests')}>Yêu cầu hủy / bảo lưu</button>
+          <button className="secondary" onClick={() => navigate('requests')}>Yêu cầu học vụ</button>
         </section>}
         {page === 'password' && <PasswordPage onError={onError} onChanged={() => {
           setUser(null); setInvoiceId('');
@@ -338,10 +492,11 @@ export default function App() {
         }} />}
         {page === 'admin' && <AdminPage key="employee" employee onError={onError} />}
         {page === 'create-student' && <AdminPage key="student" onError={onError} />}
+        {page === 'mock-sessions' && <MockSessions scope={scopes[role]} onError={onError} />}
         {page === 'exams' && <ExamManagementPage onError={onError} />}
         {page === 'rooms' && <RoomSchedulingPage onError={onError} />}
         {page === 'catalog' && <TrainingPage key={context?.key === 'catalog' ? context.id : 'catalog'} training
-          initialCourse={context?.key === 'catalog' ? context.id : null} onError={onError} />}
+          onCompletion={id => navigate('results', id)} initialCourse={context?.key === 'catalog' ? context.id : null} onError={onError} />}
         {user && !role && <p>Tài khoản chưa được cấp vai trò.</p>}
       </main>
     </div>

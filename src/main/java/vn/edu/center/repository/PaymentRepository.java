@@ -21,4 +21,11 @@ public interface PaymentRepository extends JpaRepository<Payment, String> {
         + "AND nv.deleted = FALSE AND tk.status = 'ACTIVE' AND tr.role_id = 'ACCOUNTANT'",
         nativeQuery = true)
     long countAccountantRole(@Param("employeeId") String employeeId);
+    @Query(value = "SELECT COUNT(*) FROM tai_khoan tk "
+        + "JOIN tai_khoan_vai_tro tr ON tr.account_id = tk.id "
+        + "JOIN nhan_vien nv ON nv.user_id = tk.user_id "
+        + "WHERE nv.id = :employeeId AND nv.status = 'ACTIVE' "
+        + "AND nv.deleted = FALSE AND tk.status = 'ACTIVE' AND tr.role_id = 'TRAINING_STAFF'",
+        nativeQuery = true)
+    long countTrainingRole(@Param("employeeId") String employeeId);
 }

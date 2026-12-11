@@ -23,17 +23,19 @@ public class InvoiceService {
         var invoice = invoices.findById(invoices.resolveId(invoiceId))
                 .filter(value -> studentId.equals(value.getStudentId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found"));
-        return new InvoiceResponse(invoice.getId(), "HD" + invoices.findNumberById(invoice.getId()), invoice.getCreatedAt(),
+        BigDecimal retentionApplied=sql.queryForObject("SELECT retention_credit_applied FROM hoa_don WHERE id=?",BigDecimal.class,invoice.getId());
+        return new InvoiceResponse(invoice.getId(), InvoiceCode.format(invoices.findNumberById(invoice.getId())), invoice.getCreatedAt(),
                 invoice.getTotalDue(), invoice.getTotalPaid(),
                 invoice.getTotalDue().subtract(invoice.getTotalPaid()), invoice.getStatus(),
                 sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM hoan_tien_demo WHERE invoice_id=?",
                         BigDecimal.class, invoice.getId()),
                 sql.queryForObject("""
-                        SELECT COALESCE(SUM(r.remaining_value),0) FROM yeu_cau_hoc_vien r
-                        JOIN chi_tiet_hoa_don d ON d.enrollment_id=r.enrollment_id
-                        WHERE d.invoice_id=? AND r.kind='HOLD' AND r.status='APPROVED'
+                        SELECT COALESCE(SUM(CASE WHEN g.expires_at>CURRENT_TIMESTAMP THEN g.remaining_value ELSE 0 END),0)
+                        FROM gia_tri_bao_luu g JOIN chi_tiet_hoa_don d ON d.enrollment_id=g.source_enrollment_id
+                        WHERE d.invoice_id=?
                         """, BigDecimal.class, invoice.getId()),
-                invoice.getTotalDue().add(invoice.getDiscount()),invoice.getDiscount(),
+                invoice.getTotalDue().add(invoice.getDiscount()).add(retentionApplied),
+                invoice.getDiscount(),retentionApplied,
                 invoice.getVoucherId()==null ? null : sql.queryForObject("SELECT code FROM ma_giam_gia WHERE id=?",String.class,invoice.getVoucherId()));
     }
 
@@ -42,5 +44,5 @@ public class InvoiceService {
     }
 
     public record InvoiceResponse(String id, String invoiceCode, LocalDateTime createdAt, BigDecimal totalDue,
-            BigDecimal totalPaid, BigDecimal remainingAmount, String status, BigDecimal refundedAmount, BigDecimal reservedAmount, BigDecimal tuitionAmount, BigDecimal discount, String couponCode) {}
+            BigDecimal totalPaid, BigDecimal remainingAmount, String status, BigDecimal refundedAmount, BigDecimal reservedAmount, BigDecimal tuitionAmount, BigDecimal discount, BigDecimal retentionCreditApplied, String couponCode) {}
 }

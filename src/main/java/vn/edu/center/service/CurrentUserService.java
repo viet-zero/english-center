@@ -25,6 +25,14 @@ public class CurrentUserService {
         return resolve(principal, "Employee");
     }
 
+    public String userId(Principal principal) {
+        if (principal==null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Authentication required");
+        List<String> ids=entityManager.createQuery("select a.userId from Account a where a.username=:username and a.status='ACTIVE'",String.class)
+                .setParameter("username",principal.getName()).setMaxResults(2).getResultList();
+        if(ids.size()!=1) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Active user account required");
+        return ids.getFirst();
+    }
+
     private String resolve(Principal principal, String entity) {
         if (principal == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");

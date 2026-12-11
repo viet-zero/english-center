@@ -16,6 +16,18 @@ public class Classroom {
 
     private String teacherId;
 
+    private String learningTarget;
+    public String getLearningTarget(){return learningTarget;}
+    public void setLearningTarget(String value){learningTarget=value;}
+    @jakarta.persistence.Column(precision=5, scale=2, nullable=false)
+    private java.math.BigDecimal midtermWeight = new java.math.BigDecimal("30.00");
+    public void setMidtermWeight(java.math.BigDecimal weight) { midtermWeight = weight; }
+    @jakarta.persistence.Column(nullable=false)
+    private boolean finalOnly = true;
+    public void setFinalOnly(boolean value) { finalOnly = value; }
+    private String gradingModel = "GENERAL_10";
+    public String getGradingModel() { return gradingModel; }
+    public void setGradingModel(String value) { gradingModel = value; }
     private String classCode;
 
     private LocalDate startDate;
@@ -101,7 +113,7 @@ public class Classroom {
 
     public Long getEnrolledCount() { return enrolledCount; }
     public void setEnrolledCount(long enrolledCount) { this.enrolledCount = enrolledCount; }
-    @jakarta.persistence.Column(precision = 4, scale = 2, nullable = false)
+    @jakarta.persistence.Column(precision = 5, scale = 2, nullable = false)
     private java.math.BigDecimal completionPassScore = java.math.BigDecimal.valueOf(5);
     public void setCompletionPassScore(java.math.BigDecimal value) { completionPassScore = value; }
 }

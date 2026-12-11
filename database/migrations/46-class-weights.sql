@@ -1,0 +1,1 @@
+ALTER TABLE lop_hoc ADD midterm_weight DECIMAL(5,2) NOT NULL DEFAULT 30.00, ADD CHECK (midterm_weight BETWEEN 0 AND 100);

@@ -230,7 +230,7 @@ function PersonalWorkSchedule({ onError }) {
   const active = result?.weekStart === weekStart ? result : null;
   return <section className="panel">
     <h1>Lịch làm việc của tôi</h1>
-    <div className="action-row">
+    <div className="action-row week-controls">
       <button type="button" className="outline" onClick={() => move(-7)}>Tuần trước</button>
       <label>Chọn tuần<input type="date" value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} /></label>
       <button type="button" className="outline" onClick={() => move(7)}>Tuần sau</button>
@@ -239,7 +239,7 @@ function PersonalWorkSchedule({ onError }) {
     {!active && <p role="status">Đang tải lịch làm việc…</p>}
     {active?.error && <p className="notice" role="alert">{active.error}</p>}
     {active?.rows && <div className="table-scroll detail-section" tabIndex={0} aria-label="Lịch làm việc theo tuần">
-      <table className="room-grid"><thead><tr><th scope="col">Ca làm việc</th>
+      <table className="room-grid work-week-grid"><thead><tr><th scope="col">Ca làm việc</th>
         {dates.map((date, index) => <th key={date} scope="col">{weekdayLabels[index]}
           <small>{date.split('-').reverse().join('/')}</small></th>)}
       </tr></thead><tbody>

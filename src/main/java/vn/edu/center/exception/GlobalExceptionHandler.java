@@ -15,6 +15,12 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "Invalid request data");
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<ProblemDetail> explicitRequestError(org.springframework.web.server.ResponseStatusException exception) {
+        return ResponseEntity.status(exception.getStatusCode()).body(ProblemDetail.forStatusAndDetail(
+                exception.getStatusCode(), exception.getReason() == null ? "Không thể xử lý yêu cầu." : exception.getReason()));
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ProblemDetail> businessConflict(IllegalStateException exception) {
         return problem(HttpStatus.CONFLICT, exception.getMessage());

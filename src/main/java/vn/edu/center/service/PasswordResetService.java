@@ -14,6 +14,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 @Service
 public class PasswordResetService {
+    public record ResetIdentity(String username, String phone) {}
     public static final String MESSAGE="Nếu tài khoản đủ điều kiện khôi phục, mật khẩu tạm sẽ được gửi đến email đã đăng ký.";
     private final JdbcTemplate sql;
     private final AccountManagementService accounts;
@@ -134,12 +135,12 @@ public class PasswordResetService {
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
-    public String reset(String token,String next,String confirm) {
+    public ResetIdentity reset(String token,String next,String confirm) {
         String digest=hash(token);
         var ids=sql.queryForList("SELECT account_id FROM password_reset WHERE token_hash=?",String.class,digest);
         if (ids.isEmpty()) throw invalid();
         String id=ids.getFirst();
-        var account=sql.queryForMap("SELECT username,password_hash,status,lock_reason FROM tai_khoan WHERE id=? FOR UPDATE",id);
+        var account=sql.queryForMap("SELECT username,user_id AS userId,password_hash,status,lock_reason FROM tai_khoan WHERE id=? FOR UPDATE",id);
         var reset=sql.queryForMap("""
                 SELECT token_hash,used_at,expires_at>CURRENT_TIMESTAMP(6) AS active FROM password_reset WHERE account_id=? FOR UPDATE
                 """,id);
@@ -153,7 +154,8 @@ public class PasswordResetService {
                     is_first_login=FALSE,auth_version=auth_version+1 WHERE id=?
                 """,encoded,id);
         sql.update("UPDATE password_reset SET used_at=CURRENT_TIMESTAMP WHERE account_id=?",id);
-        return (String)account.get("username");
+        String phone=sql.queryForObject("SELECT phone FROM nguoi_dung WHERE id=?",String.class,account.get("userId"));
+        return new ResetIdentity((String)account.get("username"),phone);
     }
 
     private String hash(String token) {

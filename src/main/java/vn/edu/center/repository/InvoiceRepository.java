@@ -50,6 +50,7 @@ public interface InvoiceRepository extends JpaRepository<Invoice, String> {
             JOIN chi_tiet_hoa_don other_item ON other_item.enrollment_id=other_enrollment.id
             JOIN hoa_don other_invoice ON other_invoice.id=other_item.invoice_id
             WHERE current_item.invoice_id=:id AND other_item.invoice_id<>:id AND other_invoice.status='PAID'
+              AND other_enrollment.status NOT IN ('ON_HOLD','CANCELLED')
               AND COALESCE(other_enrollment.course_id,other_module.course_id)=COALESCE(current_enrollment.course_id,current_module.course_id)
             """,nativeQuery=true)
     long countOtherPaidCourseInvoices(@Param("id") String id);

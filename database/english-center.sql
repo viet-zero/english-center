@@ -135,6 +135,7 @@ CREATE TABLE `chi_tiet_hoa_don` (
   `enrollment_id` varchar(36) NOT NULL,
   `amount` decimal(15,2) NOT NULL,
   `discount` decimal(15,2) NOT NULL DEFAULT '0.00',
+  `retention_credit_applied` decimal(15,2) NOT NULL DEFAULT '0.00',
   `total` decimal(15,2) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `enrollment_id` (`enrollment_id`),
@@ -142,8 +143,8 @@ CREATE TABLE `chi_tiet_hoa_don` (
   CONSTRAINT `chi_tiet_hoa_don_ibfk_1` FOREIGN KEY (`invoice_id`) REFERENCES `hoa_don` (`id`),
   CONSTRAINT `chi_tiet_hoa_don_ibfk_2` FOREIGN KEY (`enrollment_id`) REFERENCES `dang_ky_hoc_phan` (`id`),
   CONSTRAINT `chi_tiet_hoa_don_chk_1` CHECK ((`amount` >= 0)),
-  CONSTRAINT `chi_tiet_hoa_don_chk_2` CHECK (((`discount` >= 0) and (`discount` <= `amount`))),
-  CONSTRAINT `chi_tiet_hoa_don_chk_3` CHECK ((`total` = (`amount` - `discount`)))
+  CONSTRAINT `chi_tiet_hoa_don_chk_2` CHECK (((`discount` >= 0) and (`retention_credit_applied` >= 0) and (`discount` + `retention_credit_applied` <= `amount`))),
+  CONSTRAINT `chi_tiet_hoa_don_chk_3` CHECK ((`total` = (`amount` - `discount` - `retention_credit_applied`)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -290,6 +291,7 @@ CREATE TABLE `don_thanh_toan` (
   `receiving_account` varchar(50) DEFAULT NULL,
   `tuition_amount` int NOT NULL,
   `discount_amount` int NOT NULL DEFAULT '0',
+  `retention_credit_applied` int NOT NULL DEFAULT '0',
   `coupon_id` varchar(36) DEFAULT NULL,
   `coupon_code` varchar(30) DEFAULT NULL,
   `preferred_shift` varchar(10) DEFAULT NULL,
@@ -314,7 +316,7 @@ CREATE TABLE `don_thanh_toan` (
   CONSTRAINT `fk_cash_order_creator` FOREIGN KEY (`created_by_staff_id`) REFERENCES `nhan_vien` (`id`),
   CONSTRAINT `fk_payment_order_course` FOREIGN KEY (`course_id`) REFERENCES `khoa_hoc` (`id`),
   CONSTRAINT `chk_payment_order_class_or_counter_course` CHECK (((`class_id` is not null) or ((`provider` = _utf8mb4'COUNTER') and (`course_id` is not null)))),
-  CONSTRAINT `don_thanh_toan_chk_1` CHECK (((`amount` >= 0) and (`discount_amount` >= 0) and (`tuition_amount` >= `discount_amount`) and (`amount` = (`tuition_amount` - `discount_amount`)))),
+  CONSTRAINT `don_thanh_toan_chk_1` CHECK (((`amount` >= 0) and (`discount_amount` >= 0) and (`retention_credit_applied` >= 0) and (`tuition_amount` >= (`discount_amount` + `retention_credit_applied`)) and (`amount` = (`tuition_amount` - `discount_amount` - `retention_credit_applied`)))),
   CONSTRAINT `don_thanh_toan_chk_2` CHECK ((`preferred_shift` in (_utf8mb4'MORNING',_utf8mb4'AFTERNOON',_utf8mb4'EVENING')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -373,6 +375,7 @@ CREATE TABLE `hoa_don` (
   `student_id` varchar(36) NOT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `discount` decimal(15,2) NOT NULL DEFAULT '0.00',
+  `retention_credit_applied` decimal(15,2) NOT NULL DEFAULT '0.00',
   `total_due` decimal(15,2) NOT NULL,
   `total_paid` decimal(15,2) NOT NULL DEFAULT '0.00',
   `status` varchar(20) NOT NULL DEFAULT 'UNPAID',
@@ -384,7 +387,7 @@ CREATE TABLE `hoa_don` (
   KEY `voucher_id` (`voucher_id`),
   CONSTRAINT `hoa_don_ibfk_1` FOREIGN KEY (`student_id`) REFERENCES `hoc_vien` (`id`),
   CONSTRAINT `hoa_don_ibfk_2` FOREIGN KEY (`voucher_id`) REFERENCES `ma_giam_gia` (`id`),
-  CONSTRAINT `hoa_don_chk_1` CHECK ((`discount` >= 0)),
+  CONSTRAINT `hoa_don_chk_1` CHECK ((`discount` >= 0 and `retention_credit_applied` >= 0)),
   CONSTRAINT `hoa_don_chk_2` CHECK ((`total_due` >= 0)),
   CONSTRAINT `hoa_don_chk_3` CHECK (((`total_paid` >= 0) and (`total_paid` <= `total_due`))),
   CONSTRAINT `hoa_don_chk_4` CHECK ((((`status` = _utf8mb4'UNPAID') and (`total_paid` = 0) and (`total_due` > 0)) or ((`status` = _utf8mb4'PARTIAL') and (`total_paid` > 0) and (`total_paid` < `total_due`)) or ((`status` = _utf8mb4'PAID') and (`total_paid` = `total_due`))))
@@ -645,6 +648,7 @@ CREATE TABLE `luot_dung_ma` (
 CREATE TABLE `ma_giam_gia` (
   `id` varchar(36) NOT NULL,
   `code` varchar(30) NOT NULL,
+  `name` varchar(100) NOT NULL,
   `course_id` varchar(36) DEFAULT NULL,
   `amount` int NOT NULL,
   `starts_at` datetime NOT NULL,
@@ -881,6 +885,22 @@ CREATE TABLE `thong_bao` (
 ) ENGINE=InnoDB AUTO_INCREMENT=120 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
+CREATE TABLE `app_notification` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `recipient_user_id` varchar(36) NOT NULL,
+  `event_key` varchar(64) NOT NULL,
+  `type` varchar(32) NOT NULL DEFAULT 'ACTIVITY',
+  `message` varchar(500) NOT NULL,
+  `href` varchar(80) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `read_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_app_notification_event` (`recipient_user_id`,`event_key`),
+  KEY `idx_app_notification_inbox` (`recipient_user_id`,`created_at`,`id`),
+  KEY `idx_app_notification_unread` (`recipient_user_id`,`read_at`),
+  CONSTRAINT `fk_app_notification_user` FOREIGN KEY (`recipient_user_id`) REFERENCES `nguoi_dung` (`id`)
+) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 --
 -- Table structure for table `vai_tro`
 --
@@ -919,6 +939,8 @@ CREATE TABLE `yeu_cau_hoc_vien` (
   `pending_enrollment` varchar(36) GENERATED ALWAYS AS ((case when (`status` = _utf8mb4'PENDING') then `enrollment_id` else NULL end)) STORED,
   `source_class_id` varchar(36) DEFAULT NULL,
   `target_class_id` varchar(36) DEFAULT NULL,
+  `retention_id` varchar(36) DEFAULT NULL,
+  `target_course_id` varchar(36) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `pending_enrollment` (`pending_enrollment`),
   KEY `enrollment_id` (`enrollment_id`),
@@ -926,14 +948,72 @@ CREATE TABLE `yeu_cau_hoc_vien` (
   KEY `status` (`status`,`created_at`),
   KEY `fk_student_request_source` (`source_class_id`),
   KEY `fk_student_request_target` (`target_class_id`),
+  KEY `idx_student_request_retention` (`retention_id`),
+  KEY `idx_student_request_target_course` (`target_course_id`),
   CONSTRAINT `fk_student_request_source` FOREIGN KEY (`source_class_id`) REFERENCES `lop_hoc` (`id`),
   CONSTRAINT `fk_student_request_target` FOREIGN KEY (`target_class_id`) REFERENCES `lop_hoc` (`id`),
+  CONSTRAINT `fk_student_request_course` FOREIGN KEY (`target_course_id`) REFERENCES `khoa_hoc` (`id`),
   CONSTRAINT `yeu_cau_hoc_vien_ibfk_1` FOREIGN KEY (`enrollment_id`) REFERENCES `dang_ky_hoc_phan` (`id`),
   CONSTRAINT `yeu_cau_hoc_vien_ibfk_2` FOREIGN KEY (`reviewed_by`) REFERENCES `nhan_vien` (`id`),
-  CONSTRAINT `chk_student_request_kind` CHECK ((`kind` in (_utf8mb4'CANCEL',_utf8mb4'HOLD',_utf8mb4'TRANSFER'))),
+  CONSTRAINT `chk_student_request_kind` CHECK ((`kind` in (_utf8mb4'CANCEL',_utf8mb4'HOLD',_utf8mb4'TRANSFER',_utf8mb4'RESUME'))),
   CONSTRAINT `yeu_cau_hoc_vien_chk_2` CHECK ((`status` in (_utf8mb4'PENDING',_utf8mb4'APPROVED',_utf8mb4'REJECTED',_utf8mb4'REFUNDED')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+
+CREATE TABLE `cau_hinh_bao_luu` (
+  `id` tinyint NOT NULL,
+  `max_elapsed_percent` tinyint NOT NULL DEFAULT '50',
+  `validity_months` smallint NOT NULL DEFAULT '6',
+  `max_holds_per_enrollment` tinyint NOT NULL DEFAULT '1',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `chk_retention_policy_id` CHECK (`id`=1),
+  CONSTRAINT `chk_retention_policy_values` CHECK (`max_elapsed_percent` BETWEEN 1 AND 50 AND `validity_months` BETWEEN 1 AND 36 AND `max_holds_per_enrollment`=1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `gia_tri_bao_luu` (
+  `id` varchar(36) NOT NULL,
+  `source_enrollment_id` varchar(36) NOT NULL,
+  `source_request_id` varchar(36) NOT NULL,
+  `student_id` varchar(36) NOT NULL,
+  `original_paid` decimal(15,2) NOT NULL,
+  `original_value` decimal(15,2) NOT NULL,
+  `remaining_value` decimal(15,2) NOT NULL,
+  `expires_at` datetime NOT NULL,
+  `status` varchar(16) NOT NULL DEFAULT 'AVAILABLE',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_retention_source_enrollment` (`source_enrollment_id`),
+  UNIQUE KEY `uq_retention_source_request` (`source_request_id`),
+  KEY `idx_retention_student_status` (`student_id`,`status`,`expires_at`),
+  CONSTRAINT `fk_retention_enrollment` FOREIGN KEY (`source_enrollment_id`) REFERENCES `dang_ky_hoc_phan` (`id`),
+  CONSTRAINT `fk_retention_request` FOREIGN KEY (`source_request_id`) REFERENCES `yeu_cau_hoc_vien` (`id`),
+  CONSTRAINT `fk_retention_student` FOREIGN KEY (`student_id`) REFERENCES `hoc_vien` (`id`),
+  CONSTRAINT `chk_retention_amounts` CHECK (`original_paid`>=0 AND `original_value`>=0 AND `remaining_value`>=0 AND `remaining_value`<=`original_value`),
+  CONSTRAINT `chk_retention_status` CHECK (`status` IN ('AVAILABLE','PARTIAL','EXHAUSTED','EXPIRED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `su_dung_bao_luu` (
+  `id` varchar(36) NOT NULL,
+  `retention_id` varchar(36) NOT NULL,
+  `request_id` varchar(36) NOT NULL,
+  `target_enrollment_id` varchar(36) NOT NULL,
+  `target_invoice_id` varchar(36) NOT NULL,
+  `amount` decimal(15,2) NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_retention_use_request` (`request_id`),
+  UNIQUE KEY `uq_retention_use_enrollment` (`target_enrollment_id`),
+  KEY `idx_retention_use_account` (`retention_id`,`created_at`),
+  CONSTRAINT `fk_retention_use_account` FOREIGN KEY (`retention_id`) REFERENCES `gia_tri_bao_luu` (`id`),
+  CONSTRAINT `fk_retention_use_request` FOREIGN KEY (`request_id`) REFERENCES `yeu_cau_hoc_vien` (`id`),
+  CONSTRAINT `fk_retention_use_enrollment` FOREIGN KEY (`target_enrollment_id`) REFERENCES `dang_ky_hoc_phan` (`id`),
+  CONSTRAINT `fk_retention_use_invoice` FOREIGN KEY (`target_invoice_id`) REFERENCES `hoa_don` (`id`),
+  CONSTRAINT `chk_retention_use_amount` CHECK (`amount`>0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+INSERT INTO `cau_hinh_bao_luu` (`id`,`max_elapsed_percent`,`validity_months`,`max_holds_per_enrollment`) VALUES (1,50,6,1);
+ALTER TABLE `yeu_cau_hoc_vien` ADD CONSTRAINT `fk_student_request_retention`
+  FOREIGN KEY (`retention_id`) REFERENCES `gia_tri_bao_luu` (`id`);
 
 --
 -- Dumping events for database 'english_center_verify_20261207001305'
@@ -1012,3 +1092,10 @@ CREATE TABLE lich_su_xep_lop (
     FOREIGN KEY (to_class_id) REFERENCES lop_hoc(id),
     FOREIGN KEY (employee_id) REFERENCES nhan_vien(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS deferred_course_order (
+  order_code BIGINT NOT NULL,
+  prerequisite_course_id VARCHAR(36) NOT NULL,
+  PRIMARY KEY (order_code, prerequisite_course_id),
+  FOREIGN KEY (order_code) REFERENCES don_thanh_toan(order_code) ON DELETE CASCADE
+) ENGINE=InnoDB;
