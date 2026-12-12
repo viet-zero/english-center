@@ -1,0 +1,65 @@
+﻿<svg xmlns='http://www.w3.org/2000/svg' width='1124' height='686' viewBox='0 0 1124 686'>
+<rect width='100%' height='100%' fill='#fff8f8'/><text x='28' y='28' font-family='Segoe UI' font-size='20' font-weight='700' fill='#7f1730'>Red English · finance</text>
+<line x1='185' y1='246' x2='185' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='901' y1='246' x2='185' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='246' x2='543' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='543' y1='395' x2='901' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='543' y1='395' x2='185' y2='246' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='901' y1='246' x2='185' y2='246' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='544' x2='185' y2='246' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='901' y1='246' x2='543' y2='246' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='901' y1='97' x2='901' y2='246' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='543' y1='395' x2='901' y2='246' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='544' x2='901' y2='246' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='901' y1='246' x2='185' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='544' x2='901' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='543' y1='395' x2='901' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='246' x2='901' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='901' y1='246' x2='901' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<rect x='35' y='45' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='35' y='45' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='47' y='65' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>bien_nhan_thanh_toan</text>
+<text x='47' y='94' font-family='Segoe UI' font-size='10' fill='#263746'>PK reference</text>
+<text x='47' y='109' font-family='Segoe UI' font-size='10' fill='#263746'>FK order_code → don_thanh_toan</text>
+<text x='47' y='124' font-family='Segoe UI' font-size='10' fill='#263746'>FK resolved_by → nhan_vien</text>
+<text x='47' y='139' font-family='Segoe UI' font-size='10' fill='#263746'>FK target_class_id → lop_hoc</text>
+<rect x='393' y='45' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='393' y='45' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='405' y='65' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>cash_handover</text>
+<text x='405' y='94' font-family='Segoe UI' font-size='10' fill='#263746'>PK order_code</text>
+<text x='405' y='109' font-family='Segoe UI' font-size='10' fill='#263746'>FK order_code → don_thanh_toan</text>
+<text x='405' y='124' font-family='Segoe UI' font-size='10' fill='#263746'>FK received_by → nhan_vien</text>
+<text x='405' y='139' font-family='Segoe UI' font-size='10' fill='#263746'>FK handed_to → nhan_vien</text>
+<rect x='751' y='45' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='751' y='45' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='763' y='65' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>dang_ky_hoc</text>
+<text x='763' y='94' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='763' y='109' font-family='Segoe UI' font-size='10' fill='#263746'>FK student_id → hoc_vien</text>
+<text x='763' y='124' font-family='Segoe UI' font-size='10' fill='#263746'>FK class_id → lop_hoc</text>
+<text x='763' y='139' font-family='Segoe UI' font-size='10' fill='#263746'>FK course_id → khoa_hoc</text>
+<rect x='35' y='194' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='35' y='194' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='47' y='214' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>don_thanh_toan</text>
+<text x='47' y='243' font-family='Segoe UI' font-size='10' fill='#263746'>PK order_code</text>
+<text x='47' y='258' font-family='Segoe UI' font-size='10' fill='#263746'>FK student_id → hoc_vien</text>
+<text x='47' y='273' font-family='Segoe UI' font-size='10' fill='#263746'>FK class_id → lop_hoc</text>
+<text x='47' y='288' font-family='Segoe UI' font-size='10' fill='#263746'>FK invoice_id → hoa_don</text>
+<rect x='393' y='194' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='393' y='194' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='405' y='214' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>giao_dich</text>
+<text x='405' y='243' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='405' y='258' font-family='Segoe UI' font-size='10' fill='#263746'>FK invoice_id → hoa_don</text>
+<text x='405' y='273' font-family='Segoe UI' font-size='10' fill='#263746'>FK collected_by → nhan_vien</text>
+<rect x='751' y='194' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='751' y='194' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='763' y='214' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>hoa_don</text>
+<text x='763' y='243' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='763' y='258' font-family='Segoe UI' font-size='10' fill='#263746'>FK enrollment_id → dang_ky_hoc</text>
+<text x='763' y='273' font-family='Segoe UI' font-size='10' fill='#263746'>FK student_id → hoc_vien</text>
+<text x='763' y='288' font-family='Segoe UI' font-size='10' fill='#263746'>FK voucher_id → ma_giam_gia</text>
+<rect x='35' y='343' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='35' y='343' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='47' y='363' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>hoan_tien</text>
+<text x='47' y='392' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='47' y='407' font-family='Segoe UI' font-size='10' fill='#263746'>FK request_id → yeu_cau_hoc_vien</text>
+<text x='47' y='422' font-family='Segoe UI' font-size='10' fill='#263746'>FK invoice_id → hoa_don</text>
+<text x='47' y='437' font-family='Segoe UI' font-size='10' fill='#263746'>FK employee_id → nhan_vien</text>
+<rect x='393' y='343' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='393' y='343' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='405' y='363' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>hoc_vien</text>
+<text x='405' y='392' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='405' y='407' font-family='Segoe UI' font-size='10' fill='#263746'>FK user_id → nguoi_dung</text>
+<rect x='751' y='343' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='751' y='343' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='763' y='363' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>luot_dung_ma</text>
+<text x='763' y='392' font-family='Segoe UI' font-size='10' fill='#263746'>PK coupon_id,student_id</text>
+<text x='763' y='407' font-family='Segoe UI' font-size='10' fill='#263746'>FK coupon_id → ma_giam_gia</text>
+<text x='763' y='422' font-family='Segoe UI' font-size='10' fill='#263746'>FK student_id → hoc_vien</text>
+<text x='763' y='437' font-family='Segoe UI' font-size='10' fill='#263746'>FK order_code → don_thanh_toan</text>
+<rect x='35' y='492' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='35' y='492' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='47' y='512' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>ma_giam_gia</text>
+<text x='47' y='541' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<rect x='393' y='492' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='393' y='492' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='405' y='512' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>sepay_su_kien</text>
+<text x='405' y='541' font-family='Segoe UI' font-size='10' fill='#263746'>PK reference</text>
+</svg>

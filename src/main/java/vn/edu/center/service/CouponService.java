@@ -14,24 +14,12 @@ public class CouponService {
     public CouponService(JdbcTemplate sql) { this.sql=sql; }
 
     public List<Map<String,Object>> list() {
-        var courseNames = new HashMap<String,List<String>>();
-        sql.queryForList("""
-                SELECT l.coupon_id,k.name FROM ma_giam_gia_khoa_hoc l JOIN khoa_hoc k ON k.id=l.course_id
-                ORDER BY k.name,k.id
-                """).forEach(row -> courseNames.computeIfAbsent((String)row.get("coupon_id"), id -> new ArrayList<>())
-                        .add((String)row.get("name")));
-        var coupons = sql.queryForList("""
-                SELECT v.id,v.name,v.code,v.course_id AS courseId,k.name AS courseName,v.amount,v.discount_type AS discountType,v.starts_at AS startsAt,
-                    v.expires_at AS expiresAt,v.max_uses AS maxUses,v.status,v.all_courses AS allCourses,
+        return sql.queryForList("""
+                SELECT v.id,v.name,v.code,v.amount,v.discount_type AS discountType,v.starts_at AS startsAt,
+                    v.expires_at AS expiresAt,v.max_uses AS maxUses,v.status,
                     (SELECT COUNT(*) FROM luot_dung_ma u WHERE u.coupon_id=v.id) AS usedCount
-                FROM ma_giam_gia v LEFT JOIN khoa_hoc k ON k.id=v.course_id ORDER BY v.starts_at DESC,v.code
+                FROM ma_giam_gia v ORDER BY v.starts_at DESC,v.code
                 """);
-        coupons.forEach(row -> {
-            var names = courseNames.get(row.get("id"));
-            if (isTrue(row.get("allCourses"))) row.put("courseName","Tất cả khóa học");
-            else if (names!=null) row.put("courseName",String.join(", ",names));
-        });
-        return coupons;
     }
 
     public List<Map<String,Object>> eligibleForStudent(String studentId,String courseId) {
@@ -49,13 +37,11 @@ public class CouponService {
                        v.starts_at AS startsAt,v.expires_at AS expiresAt
                 FROM ma_giam_gia v
                 WHERE v.status='ACTIVE' AND v.starts_at<=CURRENT_TIMESTAMP(6) AND v.expires_at>CURRENT_TIMESTAMP(6)
-                  AND (v.all_courses=TRUE OR v.course_id=? OR EXISTS (
-                       SELECT 1 FROM ma_giam_gia_khoa_hoc l WHERE l.coupon_id=v.id AND l.course_id=?))
                   AND (v.max_uses IS NULL OR
                        (SELECT COUNT(*) FROM luot_dung_ma u WHERE u.coupon_id=v.id)<v.max_uses)
                   AND NOT EXISTS (SELECT 1 FROM luot_dung_ma u WHERE u.coupon_id=v.id AND u.student_id=?)
                 ORDER BY v.expires_at,v.code
-                """,courseId,courseId,studentId);
+                """,studentId);
         var eligible=new ArrayList<Map<String,Object>>();
         for (var row:rows) {
             int amount=((Number)row.get("amount")).intValue();
@@ -78,14 +64,10 @@ public class CouponService {
     }
 
     @Transactional
-    public CreatedCoupon create(String name,Set<String> courses,boolean allCourses,int amount,String type,
+    public CreatedCoupon create(String name,int amount,String type,
             LocalDateTime starts,LocalDateTime expires,Integer maximum,String status) {
         if(name==null || name.isBlank() || name.strip().length()>100)
             throw new IllegalArgumentException("Tên mã giảm giá không được để trống và tối đa 100 ký tự.");
-        boolean hasSelectedCourses = courses!=null && !courses.isEmpty();
-        if ((allCourses?1:0)+(hasSelectedCourses?1:0)!=1) {
-            throw new IllegalArgumentException("Chọn tất cả khóa học hoặc ít nhất một khóa cụ thể.");
-        }
         if (!expires.isAfter(starts)) throw new IllegalArgumentException("Hạn dùng phải sau ngày bắt đầu.");
         if (type == null) type = "FIXED_AMOUNT";
         if ("PERCENTAGE".equals(type)) {
@@ -94,13 +76,9 @@ public class CouponService {
         String id=UUID.randomUUID().toString();
         String code=nextCode();
         sql.update("""
-                INSERT INTO ma_giam_gia(id,name,code,course_id,all_courses,amount,discount_type,max_discount,starts_at,expires_at,max_uses,status)
-                VALUES (?,?,?,NULL,?,?,?,NULL,?,?,?,?)
-                """,id,name.strip(),code,allCourses,amount,type,starts,expires,maximum,status);
-        if (hasSelectedCourses) {
-            sql.batchUpdate("INSERT INTO ma_giam_gia_khoa_hoc(coupon_id,course_id) VALUES (?,?)",
-                    courses.stream().sorted().map(courseId -> new Object[]{id,courseId}).toList());
-        }
+                INSERT INTO ma_giam_gia(id,name,code,amount,discount_type,max_discount,starts_at,expires_at,max_uses,status)
+                VALUES (?,?,?,?,?,NULL,?,?,?,?)
+                """,id,name.strip(),code,amount,type,starts,expires,maximum,status);
         return new CreatedCoupon(id,code);
     }
 
@@ -135,11 +113,6 @@ public class CouponService {
         var coupon=rows.getFirst();
         if (!"ACTIVE".equals(coupon.get("status")) || !isTrue(coupon.get("valid"))) throw new IllegalStateException("Mã giảm giá chưa có hiệu lực hoặc đã hết hạn.");
         String id=(String)coupon.get("id");
-        if (!isTrue(coupon.get("all_courses")) && !course.equals(coupon.get("course_id"))
-                && (coupon.get("course_id")!=null || sql.queryForObject(
-                    "SELECT COUNT(*) FROM ma_giam_gia_khoa_hoc WHERE coupon_id=? AND course_id=?",Long.class,id,course)==0)) {
-            throw new IllegalStateException("Mã giảm giá không áp dụng cho khóa học này.");
-        }
         if (sql.queryForObject("SELECT COUNT(*) FROM luot_dung_ma WHERE coupon_id=? AND student_id=?",Long.class,id,student)>0) {
             throw new IllegalStateException("Bạn đã sử dụng mã giảm giá này.");
         }

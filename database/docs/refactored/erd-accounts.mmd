@@ -1,0 +1,32 @@
+﻿erDiagram
+  hoc_vien {
+    varchar id PK
+    varchar user_id FK
+  }
+  nguoi_dung {
+    varchar id PK
+  }
+  nhan_vien {
+    varchar id PK
+    varchar user_id FK
+  }
+  password_reset {
+    varchar account_id PK
+  }
+  tai_khoan {
+    varchar id PK
+    varchar user_id FK
+  }
+  tai_khoan_vai_tro {
+    varchar account_id PK
+    varchar role_id PK
+  }
+  vai_tro {
+    varchar id PK
+  }
+  nguoi_dung ||--o{ hoc_vien : "user_id"
+  nguoi_dung ||--o{ nhan_vien : "user_id"
+  tai_khoan ||--o{ password_reset : "account_id"
+  nguoi_dung ||--o{ tai_khoan : "user_id"
+  tai_khoan ||--o{ tai_khoan_vai_tro : "account_id"
+  vai_tro ||--o{ tai_khoan_vai_tro : "role_id"

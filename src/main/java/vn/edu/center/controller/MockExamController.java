@@ -38,20 +38,20 @@ public class MockExamController {
         JOIN nhan_vien t ON t.id=x.teacher_id JOIN nguoi_dung u ON u.id=t.user_id
         """;
     private static final String ELIGIBLE = """
-        EXISTS(SELECT 1 FROM dang_ky_hoc_phan e JOIN lop_hoc c ON c.id=e.class_id JOIN hoc_phan m ON m.id=c.module_id
-        JOIN khoa_hoc k ON k.id=m.course_id JOIN hoc_vien s ON s.id=e.student_id
-        WHERE e.student_id=? AND m.course_id=x.course_id AND e.status='CONFIRMED'
-          AND c.status IN ('OPEN','IN_PROGRESS') AND m.status='ACTIVE' AND k.status='ACTIVE' AND s.status='ACTIVE')
+        EXISTS(SELECT 1 FROM dang_ky_hoc e JOIN lop_hoc c ON c.id=e.class_id
+        JOIN khoa_hoc k ON k.id=c.course_id JOIN hoc_vien s ON s.id=e.student_id
+        WHERE e.student_id=? AND c.course_id=x.course_id AND e.status='CONFIRMED'
+          AND c.status IN ('OPEN','IN_PROGRESS')  AND k.status='ACTIVE' AND s.status='ACTIVE')
         """;
     @GetMapping("/api/training/mock-exams")
     public List<Map<String,Object>> all() { return sql.queryForList(LIST+" ORDER BY starts_at DESC"); }
     @GetMapping("/api/training/mock-exams/options")
     public Map<String,Object> options() { return Map.of("courses",sql.queryForList("""
-            SELECT k.id,k.name,(SELECT COUNT(DISTINCT e.student_id) FROM dang_ky_hoc_phan e
-                JOIN lop_hoc c ON c.id=e.class_id JOIN hoc_phan m ON m.id=c.module_id
+            SELECT k.id,k.name,(SELECT COUNT(DISTINCT e.student_id) FROM dang_ky_hoc e
+                JOIN lop_hoc c ON c.id=e.class_id
                 JOIN hoc_vien s ON s.id=e.student_id
-                WHERE m.course_id=k.id AND e.status='CONFIRMED' AND c.status IN ('OPEN','IN_PROGRESS')
-                  AND m.status='ACTIVE' AND s.status='ACTIVE') AS activeStudents
+                WHERE c.course_id=k.id AND e.status='CONFIRMED' AND c.status IN ('OPEN','IN_PROGRESS')
+                   AND s.status='ACTIVE') AS activeStudents
             FROM khoa_hoc k WHERE k.status='ACTIVE' ORDER BY k.name
             """),
         "rooms",sql.queryForList("SELECT id,name,capacity FROM phong_hoc WHERE status='AVAILABLE' ORDER BY name"),
@@ -84,10 +84,9 @@ public class MockExamController {
         if(!s.opens().isBefore(s.closes()) || !s.closes().isBefore(s.starts()) || !s.starts().isBefore(s.ends()) || !s.closes().isAfter(databaseNow))
             throw new IllegalArgumentException("Thời hạn đăng ký phải còn hiệu lực; giờ thi phải bắt đầu sau khi đăng ký đóng và kết thúc sau giờ bắt đầu.");
         long activeStudents=sql.queryForObject("""
-            SELECT COUNT(DISTINCT e.student_id) FROM dang_ky_hoc_phan e JOIN lop_hoc c ON c.id=e.class_id
-            JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id JOIN hoc_vien s ON s.id=e.student_id
-            WHERE m.course_id=? AND e.status='CONFIRMED' AND c.status IN ('OPEN','IN_PROGRESS')
-              AND m.status='ACTIVE' AND k.status='ACTIVE' AND s.status='ACTIVE'
+            SELECT COUNT(DISTINCT e.student_id) FROM dang_ky_hoc e JOIN lop_hoc c ON c.id=e.class_id JOIN khoa_hoc k ON k.id=c.course_id JOIN hoc_vien s ON s.id=e.student_id
+            WHERE c.course_id=? AND e.status='CONFIRMED' AND c.status IN ('OPEN','IN_PROGRESS')
+               AND k.status='ACTIVE' AND s.status='ACTIVE'
             """,Long.class,s.courseId());
         if(activeStudents==0) throw new IllegalStateException("Khóa học hiện chưa có học viên đang học.");
         if(s.capacity()>activeStudents) throw new IllegalArgumentException("Số chỗ không được vượt quá "+activeStudents+" học viên đang học trong khóa.");
@@ -97,15 +96,14 @@ public class MockExamController {
             throw new IllegalArgumentException("Giảng viên không khả dụng.");
         if(exists("SELECT id FROM dot_thi_thu WHERE (room_id=? OR teacher_id=?) AND starts_at<? AND ends_at>?",s.roomId(),s.teacherId(),s.ends(),s.starts())
           ||exists("SELECT l.id FROM lich_hoc l JOIN lop_hoc c ON c.id=l.class_id WHERE l.status<>'CANCELLED' AND (l.room_id=? OR c.teacher_id=?) AND TIMESTAMP(l.lesson_date,l.start_time)<? AND TIMESTAMP(l.lesson_date,l.end_time)>?",s.roomId(),s.teacherId(),s.ends(),s.starts())
-          ||exists("SELECT l.id FROM lich_thi l JOIN lop_hoc c ON c.id=l.class_id WHERE (l.room=? OR c.teacher_id=? OR EXISTS(SELECT 1 FROM giam_thi_ky_thi g WHERE g.exam_id=l.id AND g.employee_id=?)) AND l.starts_at<? AND l.ends_at>?",rooms.getFirst().get("name"),s.teacherId(),s.teacherId(),s.ends(),s.starts()))
+          ||exists("SELECT l.id FROM lich_thi l JOIN lop_hoc c ON c.id=l.class_id WHERE (l.room=? OR c.teacher_id=? OR l.invigilator_id=?) AND l.starts_at<? AND l.ends_at>?",rooms.getFirst().get("name"),s.teacherId(),s.teacherId(),s.ends(),s.starts()))
             throw new IllegalStateException("Trùng lịch phòng hoặc giảng viên.");
         String id=UUID.randomUUID().toString();
         sql.update("INSERT INTO dot_thi_thu(id,course_id,teacher_id,room_id,title,capacity,grading_model,opens_at,closes_at,starts_at,ends_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",id,s.courseId(),s.teacherId(),s.roomId(),s.title().strip(),s.capacity(),s.model(),s.opens(),s.closes(),s.starts(),s.ends());
         sql.queryForList("""
-            SELECT DISTINCT e.student_id FROM dang_ky_hoc_phan e JOIN lop_hoc c ON c.id=e.class_id
-            JOIN hoc_phan m ON m.id=c.module_id JOIN hoc_vien h ON h.id=e.student_id
-            WHERE m.course_id=? AND e.status='CONFIRMED' AND c.status IN ('OPEN','IN_PROGRESS')
-              AND m.status='ACTIVE' AND h.status='ACTIVE'
+            SELECT DISTINCT e.student_id FROM dang_ky_hoc e JOIN lop_hoc c ON c.id=e.class_id JOIN hoc_vien h ON h.id=e.student_id
+            WHERE c.course_id=? AND e.status='CONFIRMED' AND c.status IN ('OPEN','IN_PROGRESS')
+               AND h.status='ACTIVE'
             """,String.class,s.courseId()).forEach(studentId->notifications.notifyStudent(studentId,
                 "mock-exam-created:"+id,"EXAM","Đợt thi thử " + s.title().strip() + " đã mở đăng ký. Xem mục Thi thử theo khóa.","mock-sessions"));
         return Map.of("id",id);
@@ -130,8 +128,8 @@ public class MockExamController {
         if(exists("SELECT student_id FROM dang_ky_thi_thu WHERE exam_id=? AND student_id=?",id,student)) throw new IllegalStateException("Bạn đã đăng ký.");
         if(sql.queryForObject("SELECT COUNT(*) FROM dang_ky_thi_thu WHERE exam_id=?",Long.class,id)>=((Number)x.get("capacity")).longValue()) throw new IllegalStateException("Đợt thi đã hết chỗ.");
         if(exists("SELECT r.student_id FROM dang_ky_thi_thu r JOIN dot_thi_thu m ON m.id=r.exam_id WHERE student_id=? AND starts_at<? AND ends_at>?",student,x.get("ends_at"),x.get("starts_at"))
-          ||exists("SELECT e.id FROM dang_ky_hoc_phan e JOIN lich_thi t ON t.class_id=e.class_id WHERE e.student_id=? AND e.status='CONFIRMED' AND t.starts_at<? AND t.ends_at>?",student,x.get("ends_at"),x.get("starts_at"))
-          ||exists("SELECT e.id FROM dang_ky_hoc_phan e JOIN lich_hoc l ON l.class_id=e.class_id WHERE e.student_id=? AND e.status='CONFIRMED' AND l.status<>'CANCELLED' AND TIMESTAMP(l.lesson_date,l.start_time)<? AND TIMESTAMP(l.lesson_date,l.end_time)>?",student,x.get("ends_at"),x.get("starts_at"))) throw new IllegalStateException("Trùng lịch học hoặc lịch thi.");
+          ||exists("SELECT e.id FROM dang_ky_hoc e JOIN lich_thi t ON t.class_id=e.class_id WHERE e.student_id=? AND e.status='CONFIRMED' AND t.starts_at<? AND t.ends_at>?",student,x.get("ends_at"),x.get("starts_at"))
+          ||exists("SELECT e.id FROM dang_ky_hoc e JOIN lich_hoc l ON l.class_id=e.class_id WHERE e.student_id=? AND e.status='CONFIRMED' AND l.status<>'CANCELLED' AND TIMESTAMP(l.lesson_date,l.start_time)<? AND TIMESTAMP(l.lesson_date,l.end_time)>?",student,x.get("ends_at"),x.get("starts_at"))) throw new IllegalStateException("Trùng lịch học hoặc lịch thi.");
         sql.update("INSERT INTO dang_ky_thi_thu(exam_id,student_id) VALUES(?,?)",id,student);
     }
     private List<Map<String,Object>> roster(String id) {

@@ -11,7 +11,7 @@ import org.springframework.data.repository.query.Param;
 import vn.edu.center.entity.Course;
 
 public interface CourseRepository extends JpaRepository<Course, String> {
-    @Query(value = "SELECT COUNT(*) FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id WHERE m.course_id=:id AND c.status IN ('OPEN','IN_PROGRESS')", nativeQuery = true)
+    @Query(value = "SELECT COUNT(*) FROM lop_hoc c WHERE c.course_id=:id AND c.status IN ('OPEN','IN_PROGRESS')", nativeQuery = true)
     long activeClassCount(@Param("id") String id);
 
     List<Course> findAllByStatusAndCatalogListedTrueOrderByName(String status);
@@ -25,22 +25,20 @@ public interface CourseRepository extends JpaRepository<Course, String> {
                    c.start_date AS startDate, c.end_date AS endDate, k.tuition,
                    c.max_students - COUNT(e.id) AS remainingSeats
             FROM lop_hoc c
-            JOIN hoc_phan m ON m.id = c.module_id
-            JOIN khoa_hoc k ON k.id = m.course_id
+            JOIN khoa_hoc k ON k.id = c.course_id
             JOIN nhan_vien t ON t.id = c.teacher_id
             JOIN nguoi_dung u ON u.id = t.user_id
-            LEFT JOIN dang_ky_hoc_phan e ON e.class_id = c.id
+            LEFT JOIN dang_ky_hoc e ON e.class_id = c.id
                  AND e.status IN ('CONFIRMED', 'COMPLETED')
-            WHERE (:moduleId IS NULL OR c.module_id=:moduleId)
-              AND (:courseId IS NULL OR k.id=:courseId)
+            WHERE (:courseId IS NULL OR k.id=:courseId)
               AND c.status = 'OPEN'
-              AND m.status = 'ACTIVE' AND k.status = 'ACTIVE'
+              AND k.status = 'ACTIVE'
               AND t.status = 'ACTIVE' AND t.deleted = FALSE
             GROUP BY c.id, c.class_code, u.full_name, c.start_date, c.end_date,
                      k.tuition, c.max_students
             ORDER BY c.start_date, c.class_code
             """, nativeQuery = true)
-    List<OpenClassRow> findOpenClasses(@Param("moduleId") String moduleId,@Param("courseId") String courseId);
+    List<OpenClassRow> findOpenClasses(@Param("courseId") String courseId);
 
     @Query(value = """
             SELECT l.class_id AS classId, l.lesson_date AS lessonDate,

@@ -26,7 +26,7 @@ public class DemoScopeService {
  }
  public void actorEnrollment(String id){
   String actor=actorDataset();if(actor==null)return;
-  var students=sql.queryForList("SELECT student_id FROM dang_ky_hoc_phan WHERE id=?",String.class,id);
+  var students=sql.queryForList("SELECT student_id FROM dang_ky_hoc WHERE id=?",String.class,id);
   if(students.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
   actorTarget("STUDENT",students.getFirst());
  }
@@ -45,7 +45,7 @@ public class DemoScopeService {
   String actor=actorDataset();if(actor==null&&!financialReport)return query;
   if(actor!=null&&!actor.matches("[0-9a-fA-F-]{36}"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
   var entity=Map.of("hoc_vien","STUDENT","khoa_hoc","COURSE","lop_hoc","CLASS","phong_hoc","ROOM","nhan_vien","EMPLOYEE","tai_khoan","ACCOUNT");
-  var matcher=java.util.regex.Pattern.compile("(?i)\\b(FROM|JOIN)\\s+(report_giao_dich|report_bien_nhan|report_hoan_tien|report_sepay|hoc_vien|khoa_hoc|lop_hoc|phong_hoc|nhan_vien|tai_khoan|dang_ky_hoc_phan|don_thanh_toan|hoa_don|gia_tri_bao_luu)\\b").matcher(query);
+  var matcher=java.util.regex.Pattern.compile("(?i)\\b(FROM|JOIN)\\s+(report_giao_dich|report_bien_nhan|report_hoan_tien|report_sepay|hoc_vien|khoa_hoc|lop_hoc|phong_hoc|nhan_vien|tai_khoan|dang_ky_hoc|don_thanh_toan|hoa_don|gia_tri_bao_luu)\\b").matcher(query);
   var result=new StringBuffer();
   while(matcher.find()){
    String table=matcher.group(2),type=entity.getOrDefault(table,"STUDENT"),column=entity.containsKey(table)?"id":"student_id";
@@ -55,7 +55,7 @@ public class DemoScopeService {
     if(actor==null)continue;
     if(table.equals("report_sepay"))source="SELECT * FROM sepay_su_kien WHERE 1=0";
     else {
-     String base=table.equals("report_giao_dich")?"giao_dich":table.equals("report_bien_nhan")?"bien_nhan_thanh_toan":"hoan_tien_demo";
+     String base=table.equals("report_giao_dich")?"giao_dich":table.equals("report_bien_nhan")?"bien_nhan_thanh_toan":"hoan_tien";
      String owner=table.equals("report_bien_nhan")?"don_thanh_toan":"hoa_don";
      String link=table.equals("report_bien_nhan")?"scope_owner.order_code=scope_base.order_code":"scope_owner.id=scope_base.invoice_id";
      source="SELECT scope_base.* FROM "+base+" scope_base JOIN "+owner+" scope_owner ON "+link+" WHERE EXISTS(SELECT 1 FROM demo_member sm WHERE sm.entity_type='STUDENT' AND sm.entity_id=scope_owner.student_id AND sm.dataset_id='"+actor+"')";

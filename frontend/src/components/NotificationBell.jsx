@@ -17,7 +17,9 @@ export default function NotificationBell({onViewAll,onNavigate}) {
     const controller=new AbortController();
     refresh(controller.signal);
     const timer=setInterval(()=>refresh(controller.signal),15000);
-    return()=>{controller.abort();clearInterval(timer);};
+    const update=()=>refresh(controller.signal);
+    window.addEventListener('red-english:notifications-updated',update);
+    return()=>{controller.abort();clearInterval(timer);window.removeEventListener('red-english:notifications-updated',update);};
   },[refresh]);
   useEffect(()=>{
     function close(event){if(bellRef.current?.open&&!bellRef.current.contains(event.target))bellRef.current.open=false;}

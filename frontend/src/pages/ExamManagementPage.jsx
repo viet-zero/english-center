@@ -6,16 +6,11 @@ import SearchableSelect from '../components/SearchableSelect.jsx';
 import StatusBadge, { examStatus } from '../components/StatusBadge.jsx';
 import { api } from '../services/api.js';
 
-function Invigilators({ people, selected, onChange }) {
-  return <>
-    <SearchableSelect label="Giám thị (Giảng viên / Nhân viên đào tạo)" value=""
-      placeholder="Gõ tên hoặc mã nhân viên" options={people.filter(person => !selected.includes(person.id))
-        .map(person => ({ value: person.id, label: [person.full_name, person.employee_code].filter(Boolean).join(' · ') }))}
-      onChange={value => { if (value) onChange([...selected, value]); }} />
-    <div className="action-row">{selected.map(id => <button key={id} type="button" className="secondary"
-      onClick={() => onChange(selected.filter(value => value !== id))}>
-      {people.find(person => person.id === id)?.full_name ?? 'Giám thị'} ×</button>)}</div>
-  </>;
+function Invigilator({ people, selected, onChange }) {
+  return <SearchableSelect label="Giám thị" value={selected ?? ""}
+    placeholder="Gõ tên hoặc mã nhân viên" options={people
+      .map(person => ({ value: person.id, label: [person.full_name, person.employee_code].filter(Boolean).join(' · ') }))}
+    onChange={onChange} />;
 }
 
 const examTime = value => Date.parse(value.replace(' ', 'T') + '+07:00');
@@ -28,7 +23,7 @@ export default function ExamManagementPage({ onError }) {
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [invigilatorIds, setInvigilatorIds] = useState([]);
+  const [invigilatorId, setInvigilatorId] = useState('');
   const [past, setPast] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -60,7 +55,7 @@ export default function ExamManagementPage({ onError }) {
       await api.updateExam(exam.id, {
         room: fields.get('room'),
         format: fields.get('format'),
-        invigilatorIds, startsAt: fields.get('startsAt'), endsAt: fields.get('endsAt'),
+        invigilatorId, startsAt: fields.get('startsAt'), endsAt: fields.get('endsAt'),
       });
       setData({ ...data, exams: await api.trainingExams() });
       setSaved(true);
@@ -86,7 +81,7 @@ export default function ExamManagementPage({ onError }) {
         {!past && group.every(x=>x.gradingModel==='LEGACY') && group.length > 1 && <button type="button" className="outline" onClick={() => setJoint(group)}>Sửa lịch cả nhóm</button>}
         {!past && group.every(x=>x.gradingModel==='LEGACY') && group.length === 1 && <button type="button" className="outline" onClick={() => {
           setSelected(group[0].id);
-          setInvigilatorIds(group[0].invigilator_ids?.split(',') ?? []);
+          setInvigilatorId(group[0].invigilator_id ?? '');
           setSaved(false);
         }}>Sửa lịch thi</button>}
       </article>)}
@@ -106,7 +101,7 @@ export default function ExamManagementPage({ onError }) {
         <label>Hình thức thi<select name="format" defaultValue={exam.exam_format}>
           <option value="ONSITE">Trực tiếp</option><option value="ONLINE">Trực tuyến</option>
         </select></label>
-        <Invigilators people={data.people} selected={invigilatorIds} onChange={setInvigilatorIds} />
+        <Invigilator people={data.people} selected={invigilatorId} onChange={setInvigilatorId} />
         <button>Lưu lịch thi</button>
       </fieldset>
     </form></ActionDialog>}
@@ -117,7 +112,7 @@ export default function ExamManagementPage({ onError }) {
 
 function JointExam({ group, people, now, onClose, onSaved }) {
   const original = group[0];
-  const [proctors, setProctors] = useState(() => original?.invigilator_ids?.split(',') ?? []);
+  const [proctor, setProctor] = useState(() => original?.invigilator_id ?? '');
   const [options, setOptions] = useState(null);
   const [course, setCourse] = useState(original?.courseId ?? '');
   const [classes, setClasses] = useState(() => group.map(item => item.classId));
@@ -148,7 +143,7 @@ function JointExam({ group, people, now, onClose, onSaved }) {
     setError('');
     try {
       const exam = { title: examTitle(form.get('title')).trim(), courseId: course, classIds: classes, roomId: room,
-        startsAt: form.get('start'), endsAt: form.get('end'), invigilatorIds: proctors };
+        startsAt: form.get('start'), endsAt: form.get('end'), invigilatorId: proctor };
       if (original) {
         await api.updateJointExam({ exam, examIds: group.map(item => item.id), expectedTitle: original.title,
           expectedRoom: original.room, expectedStart: original.starts_at.replace(' ', 'T'), expectedEnd: original.ends_at.replace(' ', 'T') });
@@ -186,8 +181,8 @@ function JointExam({ group, people, now, onClose, onSaved }) {
         <option value="">Chọn phòng đủ chỗ</option>
         {options?.rooms.filter(item => item.capacity >= seats).map(item => <option key={item.id} value={item.id}>{item.name} · {item.capacity} chỗ</option>)}
       </select></label>
-      <Invigilators people={people} selected={proctors} onChange={setProctors} />
-      <button disabled={!classes.length || !proctors.length}>{original ? "Lưu lịch cả nhóm" : "Tạo lịch thi"}</button>
+      <Invigilator people={people} selected={proctor} onChange={setProctor} />
+      <button disabled={!classes.length || !proctor}>{original ? "Lưu lịch cả nhóm" : "Tạo lịch thi"}</button>
     </fieldset></form>
     {error && <p role="alert">{error}</p>}
   </ActionDialog>;

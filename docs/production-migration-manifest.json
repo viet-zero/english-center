@@ -1,6 +1,6 @@
 {
   "productionBaselineCommit": "f6ca2f8eef73cfdd74dabfe47b4b4e96a282514f",
-  "rehearsalBackupSha256": "E555E06EBBF0087C03E48F2D40D27B7D34E22F1614CC20B455CEE437719A166F",
+  "rehearsalBackupSha256": "05323bc5717efa968cdfbd0564411b792968245365b3f5998124cb90d50a5a57",
   "migrations": [
     {
       "file": "39-course-level-enrollment-schedule.sql",
@@ -77,6 +77,10 @@
     {
       "file": "56-demo-business-time.sql",
       "sha256": "af6f59afcb84fb0b7f6aa0a6f81ccdc6e20c72777fa9d996e57b4704a1d76d39"
+    },
+    {
+      "file": "57-simplify-course-finance-workflows.sql",
+      "sha256": "1afff0530103e411cc258e8f5643181d55f7f3ec043cb6f953d8e4f1be121e23"
     }
   ],
   "productionApplied": false

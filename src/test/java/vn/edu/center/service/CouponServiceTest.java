@@ -53,7 +53,7 @@ class CouponServiceTest {
         when(sql.update(startsWith("UPDATE ma_giam_gia_code_sequence"))).thenReturn(1);
         when(sql.queryForObject("SELECT LAST_INSERT_ID()",Long.class)).thenReturn(1L);
         var now=java.time.LocalDateTime.now();
-        var created=new CouponService(sql).create("Ưu đãi khai giảng",java.util.Set.of(),true,1000,"FIXED_AMOUNT",
+        var created=new CouponService(sql).create("Ưu đãi khai giảng",1000,"FIXED_AMOUNT",
                 now,now.plusDays(1),null,"ACTIVE");
         assertEquals("GD_01",created.code());
         verify(sql).update(startsWith("UPDATE ma_giam_gia_code_sequence"));
@@ -69,7 +69,7 @@ class CouponServiceTest {
         coupon.put("name","Ưu đãi khai giảng"); coupon.put("code","GD_01"); coupon.put("amount",25); coupon.put("discountType","PERCENTAGE");
         coupon.put("startsAt",java.time.LocalDateTime.now());
         coupon.put("expiresAt",java.time.LocalDateTime.now().plusDays(1));
-        when(sql.queryForList(contains("FROM ma_giam_gia v"),eq("course"),eq("course"),eq("student")))
+        when(sql.queryForList(contains("FROM ma_giam_gia v"),eq("student")))
                 .thenReturn(List.of(coupon));
         var eligible=new CouponService(sql).eligibleForStudent("student","course");
         assertEquals(1,eligible.size());

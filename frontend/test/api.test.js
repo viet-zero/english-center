@@ -30,8 +30,7 @@ test('student logs in and opens checkout and reads the paid invoice', async t =>
     } },
     { path: '/auth/me', body: { roles: ['STUDENT'] } },
     { path: '/catalog/courses', body: [{ id: 'course' }] },
-    { path: '/catalog/courses/course/modules', body: [{ id: 'module' }] },
-    { path: '/catalog/modules/module/classes', body: [{ id: 'class', remainingSeats: 1 }] },
+    { path: '/catalog/courses/course/classes', body: [{ id: 'class', remainingSeats: 1 }] },
     csrf('after-login'),
     { path: '/enrollments/checkout', method: 'POST', body: { orderCode: 123, status: 'PENDING' }, check: options => {
       assert.equal(options.headers['X-CSRF-TOKEN'], 'after-login');
@@ -42,8 +41,7 @@ test('student logs in and opens checkout and reads the paid invoice', async t =>
   ]);
   assert.deepEqual((await api.login('student', 'demo')).roles, ['STUDENT']);
   const [course] = await api.courses();
-  const [module] = await api.modules(course.id);
-  const [classroom] = await api.classes(module.id);
+  const [classroom] = await api.courseClasses(course.id);
   const order = await api.openCheckout(classroom.id);
   assert.equal(order.status, "PENDING");
   const registration = await api.checkoutStatus(order.orderCode);
@@ -75,10 +73,9 @@ test('preserves forbidden and expired-session status', async t => {
   await assert.rejects(api.invoice('other'), { status: 403 });
   await assert.rejects(api.me(), { status: 401 });
 });
-test('training updates course, module and class with CSRF', async t => {
+test('training updates course and directly-owned class with CSRF', async t => {
   const updates = [
     ['/training/courses/course', { name: 'English', description: 'Updated', status: 'ACTIVE' }],
-    ['/training/modules/module', { name: 'Basics', tuition: 12000, durationHours: 36, status: 'ACTIVE' }],
     ['/training/classes/class', { maxStudents: 4, status: 'OPEN' }],
   ];
   mockApi(t, updates.flatMap(([path, data]) => [
@@ -89,8 +86,7 @@ test('training updates course, module and class with CSRF', async t => {
     } },
   ]));
   await api.updateCourse('course', updates[0][1]);
-  await api.updateModule('module', updates[1][1]);
-  await api.updateClass('class', updates[2][1]);
+  await api.updateClass('class', updates[1][1]);
 });
 test('forgot and reset password send data in CSRF-protected POST bodies', async t => {
   const phone = '0900000001';

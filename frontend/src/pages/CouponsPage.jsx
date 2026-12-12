@@ -16,13 +16,10 @@ function discountLabel(coupon) {
 
 export default function CouponsPage({ onError }) {
   const [coupons, setCoupons] = useState([]);
-  const [courses, setCourses] = useState([]);
   const [creating, setCreating] = useState(false);
   const [type, setType] = useState('FIXED_AMOUNT');
   const [formError, setFormError] = useState('');
   const [selected, setSelected] = useState(null);
-  const [allCourses, setAllCourses] = useState(true);
-  const [courseIds, setCourseIds] = useState([]);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -31,11 +28,11 @@ export default function CouponsPage({ onError }) {
   const [pickedOnly, setPickedOnly] = useState(false);
   const fold = value => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replaceAll('đ','d');
   const visible = coupons.filter(item => (!status || item.status === status)
-    && (!pickedOnly || picked.has(item.id)) && fold(item.name + ' ' + item.code + ' ' + item.courseName).includes(fold(keyword.trim())));
+    && (!pickedOnly || picked.has(item.id)) && fold(item.name + ' ' + item.code).includes(fold(keyword.trim())));
   useEffect(() => {
     let active = true;
-    Promise.all([api.coupons(), api.trainingCourses()]).then(([codes, courses]) => {
-      if (active) { setCoupons(codes); setCourses(courses); }
+    api.coupons().then(codes => {
+      if (active) setCoupons(codes);
     }).catch(error => { if (active) onError(error); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [onError]);
@@ -54,7 +51,7 @@ export default function CouponsPage({ onError }) {
       try {
         let created = null;
         if (editing) await api.updateCoupon(selected.id, data);
-        else created = await api.createCoupon({ ...data, allCourses, courseIds: allCourses ? [] : courseIds, amount: Number(data.amount), discountType: type });
+      else created = await api.createCoupon({ ...data, amount: Number(data.amount), discountType: type });
         setCoupons(await api.coupons());
         setSelected(null);
         if (!editing) setCreating(false);
@@ -71,7 +68,7 @@ export default function CouponsPage({ onError }) {
     {message && <p role="status">{message}</p>}
     {selected && <ActionDialog key={selected.id} title="Điều chỉnh mã giảm giá" busy={busy} onClose={() => setSelected(null)}>
     <form onSubmit={submit(true)}>
-      <p><strong>{selected.name}</strong> · <code>{selected.code}</code><br />{selected.courseName} · Giảm {discountLabel(selected)} · Đã dùng {selected.usedCount} lượt</p>
+      <p><strong>{selected.name}</strong> · <code>{selected.code}</code><br />Tất cả khóa học · Giảm {discountLabel(selected)} · Đã dùng {selected.usedCount} lượt</p>
       <fieldset disabled={busy}>
         {formError && <p role="alert" className="notice">{formError}</p>}
         <PeriodFields value={selected} />
@@ -82,7 +79,7 @@ export default function CouponsPage({ onError }) {
       </fieldset>
     </form></ActionDialog>}
     <button type="button" disabled={busy} onClick={() => {
-      setCourseIds([]); setAllCourses(true); setType('FIXED_AMOUNT'); setFormError(''); setCreating(true);
+      setType('FIXED_AMOUNT'); setFormError(''); setCreating(true);
     }}>+ Tạo mã giảm giá</button>
     {creating && <ActionDialog title="Tạo mã giảm giá" className="coupon-create-dialog" busy={busy} onClose={() => setCreating(false)}>
       <form onSubmit={submit(false)}><fieldset disabled={busy}>
@@ -94,27 +91,15 @@ export default function CouponsPage({ onError }) {
           </select></label>
           <p role="note" className="coupon-code-note">Mã áp dụng được cấp tự động sau khi lưu, ví dụ GD_01.</p>
         </div>
-        <fieldset><legend>Khóa học áp dụng</legend>
-          <div className="action-row">
-            <label className="check"><input type="radio" name="courseScope" checked={allCourses} onChange={() => setAllCourses(true)} /> Tất cả khóa học</label>
-            <label className="check"><input type="radio" name="courseScope" checked={!allCourses} onChange={() => setAllCourses(false)} /> Chọn khóa học</label>
-          </div>
-          {!allCourses && <div className="coupon-course-options">
-            {courses.map(course => <label className="check" key={course.id}>
-              <input type="checkbox" checked={courseIds.includes(course.id)} onChange={event =>
-                setCourseIds(event.target.checked ? [...courseIds, course.id] : courseIds.filter(id => id !== course.id))} />
-              {course.name}
-            </label>)}
-          </div>}
-        </fieldset>
+        <p role="note">Mã được áp dụng cho mọi khóa học đang mở đăng ký.</p>
         <label>{type === 'PERCENTAGE' ? 'Phần trăm giảm (%)' : 'Số tiền giảm (₫)'}<NumericInput key={type} name="amount" min="1" max={type === 'PERCENTAGE' ? 100 : 2147483647} step="1" required /></label>
         {formError && <p role="alert" className="notice">{formError}</p>}
         <PeriodFields />
-        <button disabled={!allCourses && courseIds.length === 0}>Tạo mã giảm giá</button>
+        <button>Tạo mã giảm giá</button>
       </fieldset></form>
     </ActionDialog>}
     <div className="fields">
-      <label>Lọc mã hoặc khóa học<input value={keyword} onChange={event => setKeyword(event.target.value)} /></label>
+      <label>Lọc tên hoặc mã<input value={keyword} onChange={event => setKeyword(event.target.value)} /></label>
       <label>Trạng thái<select value={status} onChange={event => setStatus(event.target.value)}>
         <option value="">Tất cả</option><option value="ACTIVE">Đang bật</option><option value="INACTIVE">Đã tắt</option>
       </select></label>
@@ -122,7 +107,7 @@ export default function CouponsPage({ onError }) {
     </div>
     {busy && !coupons.length && <p role="status">Đang tải mã giảm giá…</p>}
     {(!busy || coupons.length > 0) && <PaginatedTable label="Mã giảm giá" key={JSON.stringify([keyword, status, pickedOnly])}
-      columns={['Chọn', 'Tên mã / Mã áp dụng', 'Khóa học', 'Giảm', 'Đã dùng', 'Hiệu lực', 'Thao tác']}
+      columns={['Chọn', 'Tên mã / Mã áp dụng', 'Phạm vi', 'Giảm', 'Đã dùng', 'Hiệu lực', 'Thao tác']}
       rows={visible} empty="Không có mã phù hợp." renderRow={item => <tr key={item.id}>
         <td><input type="checkbox" aria-label={'Chọn ' + item.code} checked={picked.has(item.id)}
           onChange={() => setPicked(previous => {
@@ -131,7 +116,7 @@ export default function CouponsPage({ onError }) {
             return next;
           })} /></td>
         <td><strong>{item.name}</strong><small><code title={item.code}>{item.code}</code></small></td>
-        <td>{item.courseName}</td><td className="money">{discountLabel(item)}</td><td>{item.usedCount} / {item.maxUses ?? 'Không giới hạn'}</td>
+        <td>Tất cả khóa học</td><td className="money">{discountLabel(item)}</td><td>{item.usedCount} / {item.maxUses ?? 'Không giới hạn'}</td>
         <td>{item.status === 'ACTIVE' ? 'Đang bật' : 'Đã tắt'}<small>{new Date(item.startsAt).toLocaleDateString('vi-VN')} – {new Date(item.expiresAt).toLocaleDateString('vi-VN')}</small></td>
         <td><button className="outline" disabled={busy} onClick={() => { setFormError(''); setSelected({ ...item }); }}>Sửa</button></td>
       </tr>} />}

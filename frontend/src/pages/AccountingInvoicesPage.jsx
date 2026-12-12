@@ -169,7 +169,7 @@ export default function AccountingInvoicesPage({ onError, initialCode }) {
           <h2>Lớp học</h2>
           <div className="invoice-class-cards">{classes.map(item => <button type="button" key={item.id} className="outline"
             onClick={() => { resetClass(); setClassId(item.id); }}>
-            <strong>{item.classCode}</strong><small>{item.courseName} · {item.moduleName}</small>
+            <strong>{item.classCode}</strong><small>{item.courseName}</small>
           </button>)}</div>
         </section>}
         {invoices?.total > 0 && <p>{!query.trim() && <strong>Hóa đơn gần đây · </strong>}{invoices.total} hóa đơn</p>}

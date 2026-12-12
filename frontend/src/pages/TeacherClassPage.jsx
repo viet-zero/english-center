@@ -3,13 +3,12 @@ import NumericInput from '../components/NumericInput.jsx';
 import { request } from '../services/api.js';
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
-import LearningContent from './LearningContent.jsx';
 import PaginatedTable from '../components/PaginatedTable.jsx';
 import StatusBadge, { attendanceLabels, examStatus } from '../components/StatusBadge.jsx';
 import { buildTeacherHistory, filterTeacherHistory, teacherHistoryStatuses, teacherHistoryStatusLabels, teacherHistoryTypeLabels } from '../services/teacherClassHistory.js';
 
 const tabs = [
-  ['overview', 'Tổng quan'], ['students', 'Học viên'], ['activities', 'Hoạt động lớp'],
+  ['overview', 'Tổng quan'], ['students', 'Học viên'],
   ['attendance', 'Điểm danh'], ['exams', 'Lịch thi'], ['grades', 'Nhập điểm'], ['history', 'Lịch sử lớp'],
 ];
 const days = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
@@ -168,8 +167,6 @@ export default function TeacherClassPage({ classId, activeTab = 'overview', onTa
       columns={['Mã học viên', 'Họ và tên', 'Trạng thái']} renderRow={student => <tr key={student.id}>
         <td>{student.studentCode || '—'}</td><td>{student.full_name}</td><td>Đang học</td>
       </tr>} />}
-
-    {tab === 'activities' && <LearningContent classId={classId} teacher onError={onError} />}
 
     {tab === 'attendance' && <section className="detail-section">
       <h2>Điểm danh theo buổi</h2>

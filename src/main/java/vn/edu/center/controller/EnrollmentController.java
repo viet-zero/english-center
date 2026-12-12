@@ -40,7 +40,7 @@ public class EnrollmentController {
     public EnrollmentService.Checkout checkout(Principal principal, @Valid @RequestBody EnrollmentRequest request) {
         String studentId = currentUser.studentId(principal);
         var order = enrollments.openStudentPayment(studentId, null, request.classId(), request.couponCode(),
-                request.preferredShift(), request.preferredDays(), false, request.acceptedCourses());
+                request.preferredShift(), request.preferredDays(), false);
 
         return enrollments.checkout(studentId, order.orderCode());
     }
@@ -53,13 +53,13 @@ public class EnrollmentController {
     @PostMapping("/api/enrollments/course-checkout")
     public EnrollmentService.Checkout courseCheckout(Principal principal, @Valid @RequestBody CourseEnrollment request) {
         return enrollments.openStudentPayment(currentUser.studentId(principal), request.courseId(), null,
-                request.couponCode(), request.preferredShift(), request.preferredDays(), false, request.acceptedCourses());
+                request.couponCode(), request.preferredShift(), request.preferredDays(), false);
     }
 
     @PostMapping("/api/enrollments/course-counter")
     public EnrollmentService.Checkout courseCounter(Principal principal, @Valid @RequestBody CourseEnrollment request) {
         return enrollments.openStudentPayment(currentUser.studentId(principal), request.courseId(), null,
-                request.couponCode(), request.preferredShift(), request.preferredDays(), true, request.acceptedCourses());
+                request.couponCode(), request.preferredShift(), request.preferredDays(), true);
     }
 
     public record CourseEnrollment(
@@ -70,7 +70,7 @@ public class EnrollmentController {
             @jakarta.validation.constraints.Pattern(regexp = "MORNING|AFTERNOON|EVENING") String preferredShift,
             @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max=7)
             java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2)
-                @jakarta.validation.constraints.Max(8) Integer> preferredDays, java.util.Set<String> acceptedCourses) {}
+                @jakarta.validation.constraints.Max(8) Integer> preferredDays) {}
 
     @GetMapping("/api/enrollments/checkout/{code}")
     public EnrollmentService.Checkout checkout(Principal principal, @PathVariable long code) {
@@ -128,7 +128,7 @@ public class EnrollmentController {
     @PostMapping("/api/enrollments/counter")
     public EnrollmentService.Checkout counter(Principal principal,@Valid @RequestBody EnrollmentRequest request) {
         return enrollments.openStudentPayment(currentUser.studentId(principal), null, request.classId(), null,
-                request.preferredShift(), request.preferredDays(), true, request.acceptedCourses());
+                request.preferredShift(), request.preferredDays(), true);
     }
 
     @GetMapping(value = "/api/enrollments/checkout/{code}/demo-qr", produces = MediaType.IMAGE_PNG_VALUE)

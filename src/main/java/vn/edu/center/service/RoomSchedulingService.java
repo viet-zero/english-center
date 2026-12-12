@@ -39,7 +39,7 @@ public class RoomSchedulingService {
 
     void releaseCancelledClass(String classId) {
         if (sql.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM dang_ky_hoc_phan WHERE class_id=?
+                SELECT EXISTS(SELECT 1 FROM dang_ky_hoc WHERE class_id=?
                     AND status IN ('PENDING_PAYMENT','PAID_PENDING_ASSIGNMENT','CONFIRMED','ON_HOLD'))
                     OR EXISTS(SELECT 1 FROM don_thanh_toan WHERE class_id=? AND status IN ('PENDING','REVIEW'))
                 """,Boolean.class,classId,classId)) {
@@ -89,8 +89,7 @@ public class RoomSchedulingService {
                        CAST(start_date AS CHAR) AS start_date, CAST(end_date AS CHAR) AS end_date
                 FROM lop_hoc c
                 WHERE c.status IN ('OPEN','IN_PROGRESS') AND c.finalized_at IS NULL
-                  AND EXISTS (SELECT 1 FROM hoc_phan m JOIN khoa_hoc k ON k.id=m.course_id
-                              WHERE m.id=c.module_id AND k.status='ACTIVE')
+                  AND EXISTS (SELECT 1 FROM khoa_hoc k WHERE k.id=c.course_id AND k.status='ACTIVE')
                 ORDER BY class_code
                 """);
     }
@@ -199,12 +198,11 @@ public class RoomSchedulingService {
     private Map<String,Object> sessionClass(String classId, boolean lock) {
         if (lock) sql.queryForList("""
                 SELECT k.id FROM khoa_hoc k WHERE k.id=(
-                    SELECT m.course_id FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id WHERE c.id=?)
+                    SELECT c.course_id FROM lop_hoc c WHERE c.id=?)
                 FOR UPDATE
                 """,String.class,classId);
         return sql.queryForList("""
-                SELECT c.start_date,c.max_students,c.teacher_id FROM lop_hoc c
-                JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                SELECT c.start_date,c.max_students,c.teacher_id FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
                 WHERE c.id=? AND c.status IN ('OPEN','IN_PROGRESS') AND c.finalized_at IS NULL AND k.status='ACTIVE'
                 """+(lock ? " FOR UPDATE" : ""),classId).stream().findFirst()
                 .orElseThrow(() -> new IllegalStateException("Lớp hoặc khóa học không còn mở để xếp phòng."));
@@ -228,7 +226,7 @@ public class RoomSchedulingService {
         if (!end.isAfter(start)) throw new IllegalArgumentException("Giờ kết thúc phải sau giờ bắt đầu.");
         var courseStatus = sql.queryForList("""
                 SELECT k.status FROM khoa_hoc k WHERE k.id=(
-                    SELECT m.course_id FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id WHERE c.id=?)
+                    SELECT c.course_id FROM lop_hoc c WHERE c.id=?)
                 FOR UPDATE
                 """, String.class, classId).stream().findFirst().orElseThrow(() -> missing("Class"));
         if (!"ACTIVE".equals(courseStatus)) throw new IllegalStateException("Khóa học đã ngừng đăng ký.");

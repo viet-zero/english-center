@@ -40,7 +40,7 @@ public class CertificatePdf {
                 center(stream, font, "CERTIFICATE OF COMPLETION", 13, 442, width, new Color(132,92,35));
                 center(stream, font, "Chứng nhận học viên", 14, 418, width, Color.DARK_GRAY);
                 center(stream, font, name, 27, 370, width, new Color(123,29,49));
-                center(stream, font, "Đã hoàn thành đầy đủ các học phần của khóa", 14, 332, width, Color.DARK_GRAY);
+                center(stream, font, "Đã hoàn thành khóa học", 14, 332, width, Color.DARK_GRAY);
                 center(stream, font, course, 22, 294, width, Color.DARK_GRAY);
                 center(stream, font, "Kết quả đánh giá nội bộ Red English  ·  " + score + scale, 14, 253, width, Color.DARK_GRAY);
                 text(stream,font,"Mã học viên   " + studentCode,12,65,172,Color.DARK_GRAY);

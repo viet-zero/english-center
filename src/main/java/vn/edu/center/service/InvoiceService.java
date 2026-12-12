@@ -27,14 +27,14 @@ public class InvoiceService {
         return new InvoiceResponse(invoice.getId(), InvoiceCode.format(invoices.findNumberById(invoice.getId())), invoice.getCreatedAt(),
                 invoice.getTotalDue(), invoice.getTotalPaid(),
                 invoice.getTotalDue().subtract(invoice.getTotalPaid()), invoice.getStatus(),
-                sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM hoan_tien_demo WHERE invoice_id=?",
+                sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM hoan_tien WHERE invoice_id=?",
                         BigDecimal.class, invoice.getId()),
                 sql.queryForObject("""
                         SELECT COALESCE(SUM(CASE WHEN g.expires_at>CURRENT_TIMESTAMP THEN g.remaining_value ELSE 0 END),0)
-                        FROM gia_tri_bao_luu g JOIN chi_tiet_hoa_don d ON d.enrollment_id=g.source_enrollment_id
-                        WHERE d.invoice_id=?
+                        FROM gia_tri_bao_luu g JOIN hoa_don d ON d.enrollment_id=g.source_enrollment_id
+                        WHERE d.id=?
                         """, BigDecimal.class, invoice.getId()),
-                invoice.getTotalDue().add(invoice.getDiscount()).add(retentionApplied),
+                invoice.getTuitionAmount(),
                 invoice.getDiscount(),retentionApplied,
                 invoice.getVoucherId()==null ? null : sql.queryForObject("SELECT code FROM ma_giam_gia WHERE id=?",String.class,invoice.getVoucherId()));
     }

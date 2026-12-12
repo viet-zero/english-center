@@ -1,0 +1,52 @@
+﻿erDiagram
+  dang_ky_hoc {
+    varchar class_id FK
+    varchar course_id FK
+    varchar id PK
+    varchar student_id FK
+  }
+  diem_danh {
+    varchar enrollment_id PK
+    varchar lesson_id PK
+  }
+  hoc_vien {
+    varchar id PK
+    varchar user_id FK
+  }
+  khoa_hoc {
+    varchar id PK
+  }
+  lich_hoc {
+    varchar booked_by FK
+    varchar class_id FK
+    varchar id PK
+    varchar room_id FK
+  }
+  lich_su_xep_lop {
+    varchar employee_id FK
+    varchar enrollment_id FK
+    varchar from_class_id FK
+    bigint id PK
+    varchar to_class_id FK
+  }
+  lop_hoc {
+    varchar course_id FK
+    varchar finalized_by FK
+    varchar id PK
+    varchar reviewed_by FK
+    varchar teacher_id FK
+  }
+  phong_hoc {
+    varchar id PK
+  }
+  hoc_vien ||--o{ dang_ky_hoc : "student_id"
+  lop_hoc ||--o{ dang_ky_hoc : "class_id"
+  khoa_hoc ||--o{ dang_ky_hoc : "course_id"
+  lich_hoc ||--o{ diem_danh : "lesson_id"
+  dang_ky_hoc ||--o{ diem_danh : "enrollment_id"
+  lop_hoc ||--o{ lich_hoc : "class_id"
+  phong_hoc ||--o{ lich_hoc : "room_id"
+  dang_ky_hoc ||--o{ lich_su_xep_lop : "enrollment_id"
+  lop_hoc ||--o{ lich_su_xep_lop : "from_class_id"
+  lop_hoc ||--o{ lich_su_xep_lop : "to_class_id"
+  khoa_hoc ||--o{ lop_hoc : "course_id"

@@ -10,7 +10,7 @@ import org.springframework.data.repository.query.Param;
 import vn.edu.center.entity.Classroom;
 
 public interface ClassroomRepository extends JpaRepository<Classroom, String> {
-    List<Classroom> findAllByModuleIdOrderByStartDateAscClassCodeAsc(String moduleId);
+    List<Classroom> findAllByCourseIdOrderByStartDateAscClassCodeAsc(String courseId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e from Classroom e where e.id = :id")

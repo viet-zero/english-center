@@ -208,7 +208,7 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
         <option value="">Chọn khóa học hoặc lớp đã thanh toán</option>
         {enrollments.map(item => <option key={item.id} value={item.id}
           disabled={(item.awaitingClass ? kind !== 'CANCEL' : kind === 'TRANSFER' ? !item.canTransfer : !item.totalLessons || item.elapsedLessons * 2 > item.totalLessons) || items.some(row => row.enrollmentId === item.id && row.status === 'PENDING')}>
-          {item.moduleName} · {item.awaitingClass ? 'Đã đóng tiền, chờ xếp lớp' : (item.classCode + ' · Đã qua ' + item.elapsedLessons + '/' + item.totalLessons + ' buổi')}
+          {item.courseName} · {item.awaitingClass ? 'Đã đóng tiền, chờ xếp lớp' : (item.classCode + ' · Đã qua ' + item.elapsedLessons + '/' + item.totalLessons + ' buổi')}
         </option>)}
       </select></label>
       <label>Loại yêu cầu<select name="kind" value={kind} onChange={event => { event.currentTarget.form.elements.enrollmentId.value = ""; setKind(event.target.value); }}><option value="CANCEL">Hủy đăng ký và hoàn tiền</option><option value="HOLD">Bảo lưu học phí</option></select></label>

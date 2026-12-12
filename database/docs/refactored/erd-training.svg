@@ -1,0 +1,45 @@
+﻿<svg xmlns='http://www.w3.org/2000/svg' width='766' height='686' viewBox='0 0 766 686'>
+<rect width='100%' height='100%' fill='#fff8f8'/><text x='28' y='28' font-family='Segoe UI' font-size='20' font-weight='700' fill='#7f1730'>Red English · training</text>
+<line x1='185' y1='246' x2='185' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='544' x2='185' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='543' y1='246' x2='185' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='395' x2='543' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='97' x2='543' y2='97' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='544' x2='185' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='543' y1='544' x2='185' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='97' x2='543' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='544' x2='543' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='185' y1='544' x2='543' y2='395' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<line x1='543' y1='246' x2='185' y2='544' stroke='#b93b51' stroke-width='1.4' opacity='.68'/>
+<rect x='35' y='45' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='35' y='45' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='47' y='65' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>dang_ky_hoc</text>
+<text x='47' y='94' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='47' y='109' font-family='Segoe UI' font-size='10' fill='#263746'>FK student_id → hoc_vien</text>
+<text x='47' y='124' font-family='Segoe UI' font-size='10' fill='#263746'>FK class_id → lop_hoc</text>
+<text x='47' y='139' font-family='Segoe UI' font-size='10' fill='#263746'>FK course_id → khoa_hoc</text>
+<rect x='393' y='45' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='393' y='45' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='405' y='65' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>diem_danh</text>
+<text x='405' y='94' font-family='Segoe UI' font-size='10' fill='#263746'>PK lesson_id,enrollment_id</text>
+<text x='405' y='109' font-family='Segoe UI' font-size='10' fill='#263746'>FK lesson_id → lich_hoc</text>
+<text x='405' y='124' font-family='Segoe UI' font-size='10' fill='#263746'>FK enrollment_id → dang_ky_hoc</text>
+<rect x='35' y='194' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='35' y='194' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='47' y='214' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>hoc_vien</text>
+<text x='47' y='243' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='47' y='258' font-family='Segoe UI' font-size='10' fill='#263746'>FK user_id → nguoi_dung</text>
+<rect x='393' y='194' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='393' y='194' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='405' y='214' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>khoa_hoc</text>
+<text x='405' y='243' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<rect x='35' y='343' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='35' y='343' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='47' y='363' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>lich_hoc</text>
+<text x='47' y='392' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='47' y='407' font-family='Segoe UI' font-size='10' fill='#263746'>FK class_id → lop_hoc</text>
+<text x='47' y='422' font-family='Segoe UI' font-size='10' fill='#263746'>FK room_id → phong_hoc</text>
+<text x='47' y='437' font-family='Segoe UI' font-size='10' fill='#263746'>FK booked_by → nhan_vien</text>
+<rect x='393' y='343' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='393' y='343' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='405' y='363' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>lich_su_xep_lop</text>
+<text x='405' y='392' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='405' y='407' font-family='Segoe UI' font-size='10' fill='#263746'>FK enrollment_id → dang_ky_hoc</text>
+<text x='405' y='422' font-family='Segoe UI' font-size='10' fill='#263746'>FK from_class_id → lop_hoc</text>
+<text x='405' y='437' font-family='Segoe UI' font-size='10' fill='#263746'>FK to_class_id → lop_hoc</text>
+<rect x='35' y='492' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='35' y='492' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='47' y='512' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>lop_hoc</text>
+<text x='47' y='541' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+<text x='47' y='556' font-family='Segoe UI' font-size='10' fill='#263746'>FK course_id → khoa_hoc</text>
+<text x='47' y='571' font-family='Segoe UI' font-size='10' fill='#263746'>FK teacher_id → nhan_vien</text>
+<text x='47' y='586' font-family='Segoe UI' font-size='10' fill='#263746'>FK finalized_by → nhan_vien</text>
+<rect x='393' y='492' width='300' height='104' rx='8' fill='#fff' stroke='#a72840' stroke-width='1.5'/><rect x='393' y='492' width='300' height='29' rx='8' fill='#f7dfe3'/><text x='405' y='512' font-family='Segoe UI' font-size='14' font-weight='700' fill='#74182e'>phong_hoc</text>
+<text x='405' y='541' font-family='Segoe UI' font-size='10' fill='#263746'>PK id</text>
+</svg>

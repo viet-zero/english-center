@@ -1,0 +1,27 @@
+﻿erDiagram
+  ca_lam_viec {
+    varchar employee_id FK
+    varchar id PK
+  }
+  ca_lam_viec_hang_tuan {
+    varchar employee_id FK
+    varchar id PK
+  }
+  ma_nhan_vien_tu_tang {
+    bigint id PK
+  }
+  nguoi_dung {
+    varchar id PK
+  }
+  nhan_vien {
+    varchar id PK
+    varchar user_id FK
+  }
+  tai_khoan {
+    varchar id PK
+    varchar user_id FK
+  }
+  nhan_vien ||--o{ ca_lam_viec : "employee_id"
+  nhan_vien ||--o{ ca_lam_viec_hang_tuan : "employee_id"
+  nguoi_dung ||--o{ nhan_vien : "user_id"
+  nguoi_dung ||--o{ tai_khoan : "user_id"

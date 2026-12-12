@@ -12,7 +12,7 @@ export function filterStudentClassHistory(rows, { term = '', status = '', course
   const query = term.trim().toLocaleLowerCase('vi');
   return rows.filter(row => {
     const date = String(row.finalizedAt ?? row.classFinalizedAt ?? row.endDate ?? row.registeredAt ?? '').slice(0, 10);
-    const searchable = [row.classCode,row.courseName,row.moduleName,row.teacherName,row.rooms,
+    const searchable = [row.classCode,row.courseName,row.teacherName,row.rooms,
       row.classSchedule,row.classStatus,row.enrollmentStatus,row.decision,row.transferHistory]
       .map(value => String(value ?? '')).join(' ').toLocaleLowerCase('vi');
     return (!status || row.enrollmentStatus === status)

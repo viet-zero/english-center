@@ -15,14 +15,13 @@ public class StaffEnrollmentService {
     private static final String REGISTRATION = """
             SELECT e.id,e.student_id AS studentId,e.class_id AS classId,e.status,u.full_name AS fullName,s.student_code AS studentCode,
                    c.class_code AS classCode,co.id AS courseId,c.start_date AS startDate,
-                   c.finalized_at AS finalizedAt,m.name AS moduleName,co.name AS courseName,e.preferred_shift AS preferredShift,
+                   c.finalized_at AS finalizedAt,co.name AS courseName,e.preferred_shift AS preferredShift,
                    e.preferred_sessions AS preferredSessions,e.preferred_days AS preferredDays,e.preference_note AS preferenceNote,
                    e.registered_at AS registeredAt,s.entrance_score AS entranceScore,co.entry_score AS entryScore,co.status AS courseStatus, h.status AS invoiceStatus, h.id AS invoiceId, h.total_paid AS paidAmount,
                    (c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id))) AS beforeStart
-            FROM dang_ky_hoc_phan e JOIN hoc_vien s ON s.id=e.student_id
-            JOIN nguoi_dung u ON u.id=s.user_id LEFT JOIN lop_hoc c ON c.id=e.class_id
-            LEFT JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc co ON co.id=COALESCE(e.course_id,m.course_id)
-            LEFT JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id LEFT JOIN hoa_don h ON h.id=d.invoice_id
+            FROM dang_ky_hoc e JOIN hoc_vien s ON s.id=e.student_id
+            JOIN nguoi_dung u ON u.id=s.user_id LEFT JOIN lop_hoc c ON c.id=e.class_id JOIN khoa_hoc co ON co.id=COALESCE(e.course_id,c.course_id)
+            LEFT JOIN hoa_don h ON h.enrollment_id=e.id
             """;
 
     private final JdbcTemplate sql;
@@ -58,13 +57,13 @@ public class StaffEnrollmentService {
     public void savePreferredDays(String invoiceId, java.util.Set<Integer> days) {
         String value = days.stream().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
         sql.update("""
-                UPDATE dang_ky_hoc_phan e JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id
-                SET e.preferred_days=? WHERE d.invoice_id=? AND e.status='PENDING_PAYMENT'
+                UPDATE dang_ky_hoc e JOIN hoa_don d ON d.enrollment_id=e.id
+                SET e.preferred_days=? WHERE d.id=? AND e.status='PENDING_PAYMENT'
                 """, value, invoiceId);
     }
     public void validateRequestedEntrance(String courseId,String classId,java.math.BigDecimal score) {
         if(score==null)return;
-        var models=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT k.grading_model FROM khoa_hoc k WHERE k.id=COALESCE(?,(SELECT m.course_id FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id WHERE c.id=?))",false),String.class,courseId,classId);
+        var models=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT k.grading_model FROM khoa_hoc k WHERE k.id=COALESCE(?,(SELECT c.course_id FROM lop_hoc c WHERE c.id=?))",false),String.class,courseId,classId);
         if(models.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy khóa học.");
         AssessmentScore.entrance(models.getFirst(),score);
     }
@@ -72,8 +71,8 @@ public class StaffEnrollmentService {
         var row=sql.queryForList(new DemoScopeService(sql).scopeRead("""
             SELECT k.grading_model,k.entry_score,s.entrance_score,s.entrance_grading_model
             FROM don_thanh_toan o JOIN hoc_vien s ON s.id=o.student_id
-            LEFT JOIN lop_hoc c ON c.id=o.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
-            JOIN khoa_hoc k ON k.id=COALESCE(o.course_id,m.course_id)
+            LEFT JOIN lop_hoc c ON c.id=o.class_id
+            JOIN khoa_hoc k ON k.id=COALESCE(o.course_id,c.course_id)
             WHERE o.order_code=? AND o.student_id=? AND o.provider='COUNTER'
             """,false),orderCode,studentId).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
         String model=(String)row.get("grading_model");
@@ -94,13 +93,13 @@ public class StaffEnrollmentService {
         var row=registration(id);
         sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",false),row.get("studentId"));
         sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",false),row.get("courseId"));
-        sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM dang_ky_hoc_phan WHERE id=? FOR UPDATE",false),id);
+        sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM dang_ky_hoc WHERE id=? FOR UPDATE",false),id);
         var current=registration(id);
         if (!waiting(current) || !"PAID".equals(current.get("invoiceStatus"))) {
             throw new IllegalStateException("Đăng ký không còn chờ xếp lớp.");
         }
         var sorted=days.stream().sorted().map(String::valueOf).toList();
-        sql.update("UPDATE dang_ky_hoc_phan SET preferred_shift=?,preferred_days=?,preferred_sessions=? WHERE id=?",
+        sql.update("UPDATE dang_ky_hoc SET preferred_shift=?,preferred_days=?,preferred_sessions=? WHERE id=?",
                 shift,String.join(",",sorted),sorted.isEmpty() ? null : sorted.size(),id);
     }
 
@@ -108,23 +107,23 @@ public class StaffEnrollmentService {
     public Map<String,Object> placementOverview() {
         var waiting=sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT k.id AS courseId,e.preferred_shift AS shift,COUNT(DISTINCT e.id) AS total
-                FROM dang_ky_hoc_phan e
-                LEFT JOIN lop_hoc c ON c.id=e.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
-                JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,m.course_id)
-                JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id JOIN hoa_don h ON h.id=d.invoice_id
+                FROM dang_ky_hoc e
+                LEFT JOIN lop_hoc c ON c.id=e.class_id
+                JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,c.course_id)
+                JOIN hoa_don h ON h.enrollment_id=e.id
                 WHERE k.status='ACTIVE' AND e.status='PAID_PENDING_ASSIGNMENT' AND h.status='PAID'
                 GROUP BY k.id,e.preferred_shift
                 """,false));
         var totals=sql.queryForMap(new DemoScopeService(sql).scopeRead("""
                 SELECT
-                    (SELECT COUNT(DISTINCT e.student_id) FROM dang_ky_hoc_phan e
-                     LEFT JOIN lop_hoc c ON c.id=e.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
-                     JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,m.course_id)
-                     JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id JOIN hoa_don h ON h.id=d.invoice_id
+                    (SELECT COUNT(DISTINCT e.student_id) FROM dang_ky_hoc e
+                     LEFT JOIN lop_hoc c ON c.id=e.class_id
+                     JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,c.course_id)
+                     JOIN hoa_don h ON h.enrollment_id=e.id
                      WHERE k.status='ACTIVE' AND e.status='PAID_PENDING_ASSIGNMENT' AND h.status='PAID') AS waiting,
                     (SELECT COUNT(*) FROM lop_hoc) AS classes,
                     COUNT(DISTINCT CASE WHEN c.status<>'CANCELLED' THEN e.student_id END) AS assigned
-                FROM dang_ky_hoc_phan e JOIN lop_hoc c ON c.id=e.class_id
+                FROM dang_ky_hoc e JOIN lop_hoc c ON c.id=e.class_id
                 WHERE e.status IN ('CONFIRMED','COMPLETED')
                 """,false));
         var classes=classRows(null,true,true);
@@ -137,8 +136,8 @@ public class StaffEnrollmentService {
 
     public void savePreferenceNote(String invoiceId, String note) {
         sql.update("""
-                UPDATE dang_ky_hoc_phan e JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id
-                SET e.preference_note=? WHERE d.invoice_id=? AND e.status='PENDING_PAYMENT'
+                UPDATE dang_ky_hoc e JOIN hoa_don d ON d.enrollment_id=e.id
+                SET e.preference_note=? WHERE d.id=? AND e.status='PENDING_PAYMENT'
                 """,note.strip(),invoiceId);
     }
 
@@ -148,7 +147,7 @@ public class StaffEnrollmentService {
         if (q.isEmpty()) return sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT s.id,s.student_code AS studentCode,u.full_name AS fullName,u.phone
                 FROM hoc_vien s JOIN nguoi_dung u ON u.id=s.user_id
-                ORDER BY (SELECT MAX(e.registered_at) FROM dang_ky_hoc_phan e WHERE e.student_id=s.id) DESC,
+                ORDER BY (SELECT MAX(e.registered_at) FROM dang_ky_hoc e WHERE e.student_id=s.id) DESC,
                          s.student_code DESC,s.id LIMIT 8
                 """,false));
         String phone = q.matches("[+0-9 .()-]+") ? q.replaceAll("\\D", "") : "";
@@ -182,9 +181,9 @@ public class StaffEnrollmentService {
 
     public List<Map<String, Object>> placementCounts() {
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT COALESCE(e.course_id,m.course_id) AS courseId, COUNT(*) AS pending
-                FROM dang_ky_hoc_phan e LEFT JOIN lop_hoc c ON c.id=e.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
-                WHERE e.status='PAID_PENDING_ASSIGNMENT' GROUP BY COALESCE(e.course_id,m.course_id)
+                SELECT COALESCE(e.course_id,c.course_id) AS courseId, COUNT(*) AS pending
+                FROM dang_ky_hoc e LEFT JOIN lop_hoc c ON c.id=e.class_id
+                WHERE e.status='PAID_PENDING_ASSIGNMENT' GROUP BY COALESCE(e.course_id,c.course_id)
                 """,false));
     }
 
@@ -205,9 +204,8 @@ public class StaffEnrollmentService {
                         ELSE COALESCE((SELECT %s
                             FROM lich_hoc l WHERE l.class_id=c.id AND l.status<>'CANCELLED'
                             ORDER BY l.lesson_date,l.start_time,l.id LIMIT 1),e.preferred_shift) END AS shift
-                    FROM dang_ky_hoc_phan e LEFT JOIN lop_hoc c ON c.id=e.class_id
-                    LEFT JOIN hoc_phan m ON m.id=c.module_id
-                    WHERE COALESCE(e.course_id,m.course_id)=? AND e.status IN ('PAID_PENDING_ASSIGNMENT','CONFIRMED')
+                    FROM dang_ky_hoc e LEFT JOIN lop_hoc c ON c.id=e.class_id
+                    WHERE COALESCE(e.course_id,c.course_id)=? AND e.status IN ('PAID_PENDING_ASSIGNMENT','CONFIRMED')
                 ) summary
                 GROUP BY shift
                 """.formatted(LESSON_SHIFT),false), courseId);
@@ -256,18 +254,6 @@ public class StaffEnrollmentService {
                 AND FIND_IN_SET(WEEKDAY(lesson.lesson_date)+2,e.preferred_days)=0)
             """;
 
-    // Outer aliases e and h identify the candidate enrollment and its invoice.
-    private static final String WAITING_FOR_COURSE = """
-            EXISTS (SELECT 1 FROM don_thanh_toan own JOIN deferred_course_order w ON w.order_code=own.order_code
-              WHERE own.invoice_id=h.id AND (
-                EXISTS (SELECT 1 FROM dang_ky_hoc_phan prior JOIN lop_hoc c ON c.id=prior.class_id
-                  JOIN hoc_phan m ON m.id=c.module_id WHERE prior.student_id=e.student_id
-                  AND m.course_id=w.prerequisite_course_id AND prior.status='CONFIRMED'
-                  AND c.finalized_at IS NULL AND c.status<>'CANCELLED' AND c.end_date>=DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id)))
-                OR EXISTS (SELECT 1 FROM don_thanh_toan o %s WHERE o.student_id=e.student_id
-                  AND k.id=w.prerequisite_course_id AND %s)))
-            """.formatted(EnrollmentService.ORDER_COURSE_JOINS,EnrollmentService.UNPLACED_ORDER);
-
     public List<Map<String,Object>> placementQueue(String courseId, String classId) {
         String waiting = """
                 WHERE co.id=? AND co.status='ACTIVE' AND h.status='PAID'
@@ -278,19 +264,19 @@ public class StaffEnrollmentService {
         boolean available = openClasses(courseId,false).stream().anyMatch(row -> classId.equals(row.get("id"))
                 && row.get("weekdays") != null);
         if (!available) return List.of();
-        return sql.queryForList(new DemoScopeService(sql).scopeRead(REGISTRATION + waiting + " AND NOT " + WAITING_FOR_COURSE + " AND " + ACTIVE_STUDENT + """
+        return sql.queryForList(new DemoScopeService(sql).scopeRead(REGISTRATION + waiting + " AND " + ACTIVE_STUDENT + """
                   AND (co.entry_score IS NULL OR co.entry_score=0 OR (s.entrance_grading_model=co.grading_model AND s.entrance_score>=co.entry_score))
                   AND (e.preferred_shift IS NULL OR EXISTS(SELECT 1 FROM lich_hoc l
                     WHERE l.class_id=? AND l.status<>'CANCELLED' AND (%s)=e.preferred_shift))
                   AND %s
-                  AND NOT EXISTS(SELECT 1 FROM dang_ky_hoc_phan existing
+                  AND NOT EXISTS(SELECT 1 FROM dang_ky_hoc existing
                     WHERE existing.student_id=e.student_id AND existing.class_id=? AND existing.id<>e.id)
                   AND NOT EXISTS(SELECT 1 FROM diem_danh WHERE enrollment_id=e.id)
                   AND NOT EXISTS(SELECT 1 FROM diem_thi WHERE enrollment_id=e.id)
                   AND NOT EXISTS(SELECT 1 FROM yeu_cau_hoc_vien WHERE enrollment_id=e.id AND status='PENDING')
                   AND NOT EXISTS(SELECT 1 FROM lich_hoc target JOIN lich_hoc old
                     ON old.lesson_date=target.lesson_date AND old.start_time<target.end_time AND old.end_time>target.start_time
-                    JOIN dang_ky_hoc_phan other ON other.class_id=old.class_id
+                    JOIN dang_ky_hoc other ON other.class_id=old.class_id
                     WHERE target.class_id=? AND other.student_id=e.student_id AND other.id<>e.id
                       AND target.status<>'CANCELLED' AND old.status<>'CANCELLED'
                       AND other.status IN ('CONFIRMED','COMPLETED'))
@@ -311,7 +297,6 @@ public class StaffEnrollmentService {
         }
         var rows = sql.queryForList(new DemoScopeService(sql).scopeRead(REGISTRATION.replace("SELECT e.id","SELECT mismatch.reason,e.id") + """
                 JOIN LATERAL (SELECT CASE
-                  WHEN %s THEN 'Đã đồng ý học sau. Khóa học trước chưa kết thúc.'
                   WHEN NOT (%s) THEN 'Tài khoản hoặc hồ sơ học viên không hoạt động.'
                   WHEN co.entry_score IS NOT NULL AND co.entry_score>0 AND (s.entrance_score IS NULL OR s.entrance_grading_model<>co.grading_model OR s.entrance_score<co.entry_score)
                     THEN 'Chưa đạt điểm đầu vào của khóa.'
@@ -321,7 +306,7 @@ public class StaffEnrollmentService {
                     WHERE l.class_id=? AND l.status<>'CANCELLED' AND (%s)=e.preferred_shift)
                     THEN 'Ca học của lớp không phù hợp.'
                   WHEN NOT (%s) THEN 'Có ngày học ngoài các ngày học viên đã chọn.'
-                  WHEN EXISTS(SELECT 1 FROM dang_ky_hoc_phan existing
+                  WHEN EXISTS(SELECT 1 FROM dang_ky_hoc existing
                     WHERE existing.student_id=e.student_id AND existing.class_id=? AND existing.id<>e.id)
                     THEN 'Học viên đã có hồ sơ ở lớp này.'
                   WHEN EXISTS(SELECT 1 FROM diem_danh WHERE enrollment_id=e.id)
@@ -331,7 +316,7 @@ public class StaffEnrollmentService {
                     THEN 'Đăng ký có yêu cầu đang chờ xử lý.'
                   WHEN EXISTS(SELECT 1 FROM lich_hoc target JOIN lich_hoc old
                     ON old.lesson_date=target.lesson_date AND old.start_time<target.end_time AND old.end_time>target.start_time
-                    JOIN dang_ky_hoc_phan other ON other.class_id=old.class_id
+                    JOIN dang_ky_hoc other ON other.class_id=old.class_id
                     WHERE target.class_id=? AND other.student_id=e.student_id AND other.id<>e.id
                       AND target.status<>'CANCELLED' AND old.status<>'CANCELLED'
                       AND other.status IN ('CONFIRMED','COMPLETED'))
@@ -340,7 +325,7 @@ public class StaffEnrollmentService {
                 WHERE co.id=? AND co.status='ACTIVE' AND h.status='PAID'
                   AND e.status='PAID_PENDING_ASSIGNMENT' AND mismatch.reason IS NOT NULL
                 ORDER BY e.registered_at,e.id
-                """.formatted(WAITING_FOR_COURSE,ACTIVE_STUDENT,LESSON_SHIFT,MATCH_PREFERRED_DAYS),false),classId,classId,classId,classId,classId,courseId);
+                """.formatted(ACTIVE_STUDENT,LESSON_SHIFT,MATCH_PREFERRED_DAYS),false),classId,classId,classId,classId,classId,courseId);
         return rows;
     }
 
@@ -356,7 +341,7 @@ public class StaffEnrollmentService {
                 SELECT a.id,a.action,a.performed_at AS performedAt,u.full_name AS fullName,s.student_code AS studentCode,
                        staff.full_name AS employeeName,orig.class_code AS fromClassCode,dest.class_code AS toClassCode
                 FROM lich_su_xep_lop a
-                JOIN dang_ky_hoc_phan e ON e.id=a.enrollment_id
+                JOIN dang_ky_hoc e ON e.id=a.enrollment_id
                 JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id
                 JOIN nhan_vien n ON n.id=a.employee_id JOIN nguoi_dung staff ON staff.id=n.user_id
                 LEFT JOIN lop_hoc orig ON orig.id=a.from_class_id LEFT JOIN lop_hoc dest ON dest.id=a.to_class_id
@@ -372,12 +357,12 @@ public class StaffEnrollmentService {
     private List<Map<String,Object>> classRows(String courseId,boolean includeFull,boolean allStatuses) {
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT c.id,c.class_code AS classCode,c.max_students AS capacity,c.start_date AS startDate,
-                    c.status,c.end_date AS endDate,c.finalized_at AS finalizedAt,m.name AS className, k.id AS courseId,k.name AS courseName,k.entry_score AS entryScore,u.full_name AS teacherName,
+                    c.status,c.end_date AS endDate,c.finalized_at AS finalizedAt,k.name AS className, k.id AS courseId,k.name AS courseName,k.entry_score AS entryScore,u.full_name AS teacherName,
                     (c.status='OPEN' AND c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id)) AND c.finalized_at IS NULL
-                        AND k.status='ACTIVE' AND m.status='ACTIVE') AS canAccept,
+                        AND k.status='ACTIVE' ) AS canAccept,
                     CASE WHEN c.status='CANCELLED' THEN 'Đã hủy'
                          WHEN c.finalized_at IS NOT NULL THEN 'Đã chốt kết quả'
-                         WHEN k.status<>'ACTIVE' OR m.status<>'ACTIVE' THEN 'Khóa hoặc học phần đã ngừng'
+                         WHEN k.status<>'ACTIVE'  THEN 'Khóa học đã ngừng'
                          WHEN c.status='CLOSED' THEN 'Đã đóng đăng ký'
                          WHEN c.status='IN_PROGRESS' THEN 'Lớp đang học'
                          WHEN c.start_date<=DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id)) THEN 'Đã đến ngày khai giảng'
@@ -385,10 +370,10 @@ public class StaffEnrollmentService {
                     (SELECT GROUP_CONCAT(DISTINCT p.name ORDER BY p.name SEPARATOR ', ')
                         FROM lich_hoc l JOIN phong_hoc p ON p.id=l.room_id
                         WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS rooms,
-                    (SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE class_id=c.id
+                    (SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=c.id
                         AND status IN ('CONFIRMED','COMPLETED','PAID_PENDING_ASSIGNMENT','PENDING_PAYMENT'))
-                    +(SELECT COUNT(*) FROM don_thanh_toan o JOIN chi_tiet_hoa_don d ON d.invoice_id=o.invoice_id
-                      JOIN dang_ky_hoc_phan e ON e.id=d.enrollment_id WHERE o.class_id=c.id AND o.auto_place=TRUE
+                    +(SELECT COUNT(*) FROM don_thanh_toan o JOIN hoa_don linked_invoice ON linked_invoice.id=o.invoice_id
+                      JOIN dang_ky_hoc e ON e.id=linked_invoice.enrollment_id WHERE o.class_id=c.id AND o.auto_place=TRUE
                       AND o.status IN ('PENDING','PAID_PENDING_ASSIGNMENT') AND e.class_id IS NULL
                       AND e.status IN ('PENDING_PAYMENT','PAID_PENDING_ASSIGNMENT')) AS occupied,
                     (SELECT GROUP_CONCAT(DISTINCT WEEKDAY(l.lesson_date)+2 ORDER BY WEEKDAY(l.lesson_date)+2)
@@ -398,10 +383,10 @@ public class StaffEnrollmentService {
                     (SELECT GROUP_CONCAT(DISTINCT CONCAT(LEFT(l.start_time,5),'–',LEFT(l.end_time,5))
                         ORDER BY l.start_time,l.end_time SEPARATOR ', ')
                         FROM lich_hoc l WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS lessonTimes
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
                 JOIN nhan_vien n ON n.id=c.teacher_id JOIN nguoi_dung u ON u.id=n.user_id
-                WHERE (? IS NULL OR m.course_id=?) AND (? OR (
-                    k.status='ACTIVE' AND m.status='ACTIVE'
+                WHERE (? IS NULL OR c.course_id=?) AND (? OR (
+                        k.status='ACTIVE'
                     AND c.finalized_at IS NULL AND c.end_date>=DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id))
                     AND ((? AND c.status IN ('OPEN','IN_PROGRESS','CLOSED')) OR
                          (c.status='OPEN' AND c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id))))))
@@ -412,8 +397,8 @@ public class StaffEnrollmentService {
     boolean tryCounterPlacement(String invoiceId) {
         var orders = sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT e.id,e.class_id AS expectedClassId,o.class_id AS targetClassId FROM don_thanh_toan o
-                JOIN chi_tiet_hoa_don d ON d.invoice_id=o.invoice_id
-                JOIN dang_ky_hoc_phan e ON e.id=d.enrollment_id
+                JOIN hoa_don linked_invoice ON linked_invoice.id=o.invoice_id
+                JOIN dang_ky_hoc e ON e.id=linked_invoice.enrollment_id
                 WHERE o.invoice_id=? AND o.provider='COUNTER' AND o.auto_place
                   AND COALESCE(e.class_id,o.class_id) IS NOT NULL AND e.status='PAID_PENDING_ASSIGNMENT'
                 """,false),invoiceId);
@@ -434,10 +419,10 @@ public class StaffEnrollmentService {
         requireAssignable(registration);
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT c.id,c.class_code AS classCode,c.start_date AS starts,
-                       c.max_students-(SELECT COUNT(*) FROM dang_ky_hoc_phan e WHERE e.class_id=c.id
+                       c.max_students-(SELECT COUNT(*) FROM dang_ky_hoc e WHERE e.class_id=c.id
                            AND e.status IN ('CONFIRMED','COMPLETED','PAID_PENDING_ASSIGNMENT','PENDING_PAYMENT'))
-                       -(SELECT COUNT(*) FROM don_thanh_toan o JOIN chi_tiet_hoa_don d ON d.invoice_id=o.invoice_id
-                           JOIN dang_ky_hoc_phan e ON e.id=d.enrollment_id WHERE o.class_id=c.id AND o.auto_place=TRUE
+                       -(SELECT COUNT(*) FROM don_thanh_toan o JOIN hoa_don linked_invoice ON linked_invoice.id=o.invoice_id
+                           JOIN dang_ky_hoc e ON e.id=linked_invoice.enrollment_id WHERE o.class_id=c.id AND o.auto_place=TRUE
                            AND o.status IN ('PENDING','PAID_PENDING_ASSIGNMENT') AND e.class_id IS NULL
                            AND e.status IN ('PENDING_PAYMENT','PAID_PENDING_ASSIGNMENT')) AS remaining,
                        (SELECT GROUP_CONCAT(DISTINCT %s)
@@ -447,10 +432,10 @@ public class StaffEnrollmentService {
                               WHEN 5 THEN 'Thứ 5' WHEN 6 THEN 'Thứ 6' WHEN 7 THEN 'Thứ 7' ELSE 'Chủ nhật' END
                               ORDER BY DAYOFWEEK(l.lesson_date) SEPARATOR ' · ')
                           FROM lich_hoc l WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS studyDays
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
-                WHERE m.course_id=? AND m.status='ACTIVE' AND (? OR c.id<>?) AND c.status='OPEN'
+                FROM lop_hoc c
+                WHERE c.course_id=?  AND (? OR c.id<>?) AND c.status='OPEN'
                   AND c.finalized_at IS NULL AND c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id))
-                  AND NOT EXISTS (SELECT 1 FROM dang_ky_hoc_phan e WHERE e.student_id=? AND e.class_id=c.id AND e.id<>?)
+                  AND NOT EXISTS (SELECT 1 FROM dang_ky_hoc e WHERE e.student_id=? AND e.class_id=c.id AND e.id<>?)
                 HAVING remaining>0 ORDER BY c.start_date,c.class_code
                 """.formatted(LESSON_SHIFT),false),registration.get("courseId"),waiting(registration),registration.get("classId"),registration.get("studentId"),id);
     }
@@ -483,7 +468,7 @@ public class StaffEnrollmentService {
         var initial = registration(id);
         sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",false),initial.get("studentId"));
         sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",false),initial.get("courseId"));
-        var locked = sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT class_id,status FROM dang_ky_hoc_phan WHERE id=? FOR UPDATE",false),id);
+        var locked = sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT class_id,status FROM dang_ky_hoc WHERE id=? FOR UPDATE",false),id);
         if (!expected.equals(locked.get("class_id")) || !"CONFIRMED".equals(locked.get("status"))) {
             throw new IllegalStateException("Đăng ký đã thay đổi. Hãy tải lại danh sách.");
         }
@@ -492,7 +477,7 @@ public class StaffEnrollmentService {
         requireAssignable(row);
         sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM hoa_don WHERE id=? FOR UPDATE",false),row.get("invoiceId"));
         requireNoActivity(id,null);
-        sql.update("UPDATE dang_ky_hoc_phan SET class_id=NULL,status='PAID_PENDING_ASSIGNMENT' WHERE id=?",id);
+        sql.update("UPDATE dang_ky_hoc SET class_id=NULL,status='PAID_PENDING_ASSIGNMENT' WHERE id=?",id);
         sql.update("""
                 UPDATE don_thanh_toan SET class_id=NULL,status='PAID_PENDING_ASSIGNMENT'
                 WHERE invoice_id=? AND status='ENROLLED'
@@ -518,7 +503,7 @@ public class StaffEnrollmentService {
         Object studentId = initial.get("studentId");
         sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",false),studentId);
         sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",false),initial.get("courseId"));
-        var locked = sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT class_id,status FROM dang_ky_hoc_phan WHERE id=? FOR UPDATE",false),id);
+        var locked = sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT class_id,status FROM dang_ky_hoc WHERE id=? FOR UPDATE",false),id);
         if (target.equals(locked.get("class_id")) && "CONFIRMED".equals(locked.get("status"))) return null;
         if (!Objects.equals(expected,locked.get("class_id"))) {
             throw new IllegalStateException("Đăng ký đã đổi lớp. Hãy tải lại danh sách.");
@@ -531,9 +516,6 @@ public class StaffEnrollmentService {
 
         var current = registration(id);
         requireAssignable(current);
-        if (waiting(current) && Boolean.TRUE.equals(sql.queryForObject(new DemoScopeService(sql).scopeRead(
-                "SELECT " + WAITING_FOR_COURSE + " FROM dang_ky_hoc_phan e JOIN chi_tiet_hoa_don d ON d.enrollment_id=e.id JOIN hoa_don h ON h.id=d.invoice_id WHERE e.id=?",false),
-                Boolean.class,id))) throw new IllegalStateException("Khóa học trước chưa kết thúc. Học viên đã chọn chờ học sau.");
         if (waiting(current) && !Boolean.TRUE.equals(sql.queryForObject(new DemoScopeService(sql).scopeRead("""
                 SELECT %s AND (co.entry_score IS NULL OR co.entry_score=0 OR (s.entrance_grading_model=co.grading_model AND s.entrance_score>=co.entry_score))
                 FROM hoc_vien s JOIN khoa_hoc co ON co.id=? WHERE s.id=?
@@ -542,8 +524,8 @@ public class StaffEnrollmentService {
         }
         sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM hoa_don WHERE id=? FOR UPDATE",false),current.get("invoiceId"));
         var destinations = sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT c.class_code,c.max_students FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
-                WHERE c.id=? AND m.course_id=? AND m.status='ACTIVE'
+                SELECT c.class_code,c.max_students FROM lop_hoc c
+                WHERE c.id=? AND c.course_id=?
                 AND c.status='OPEN' AND c.finalized_at IS NULL AND c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id))
                 """,false),target,current.get("courseId"));
         if (destinations.isEmpty()) throw new IllegalStateException("Lớp nhận phải còn mở và thuộc cùng khóa học.");
@@ -554,10 +536,10 @@ public class StaffEnrollmentService {
         }
         var destination = destinations.getFirst();
         long occupied = sql.queryForObject(new DemoScopeService(sql).scopeRead("""
-                SELECT (SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE class_id=? AND id<>
+                SELECT (SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND id<>
                           ? AND status IN ('CONFIRMED','COMPLETED','PAID_PENDING_ASSIGNMENT','PENDING_PAYMENT'))
-                     +(SELECT COUNT(*) FROM don_thanh_toan o JOIN chi_tiet_hoa_don d ON d.invoice_id=o.invoice_id
-                       JOIN dang_ky_hoc_phan e ON e.id=d.enrollment_id WHERE o.class_id=? AND o.auto_place=TRUE
+                     +(SELECT COUNT(*) FROM don_thanh_toan o JOIN hoa_don linked_invoice ON linked_invoice.id=o.invoice_id
+                       JOIN dang_ky_hoc e ON e.id=linked_invoice.enrollment_id WHERE o.class_id=? AND o.auto_place=TRUE
                        AND o.status IN ('PENDING','PAID_PENDING_ASSIGNMENT') AND e.class_id IS NULL
                        AND e.status IN ('PENDING_PAYMENT','PAID_PENDING_ASSIGNMENT') AND e.id<>?)
                 """,false), Long.class,target,id,target,id);
@@ -572,23 +554,23 @@ public class StaffEnrollmentService {
             throw new IllegalStateException("Lớp nhận chưa có lịch trong ca học học viên đã chọn.");
         }
         if (waiting(current) && !Boolean.TRUE.equals(sql.queryForObject(new DemoScopeService(sql).scopeRead(
-                "SELECT " + MATCH_PREFERRED_DAYS + " FROM dang_ky_hoc_phan e WHERE e.id=?",false),Boolean.class,target,id))) {
+                "SELECT " + MATCH_PREFERRED_DAYS + " FROM dang_ky_hoc e WHERE e.id=?",false),Boolean.class,target,id))) {
             throw new IllegalStateException("Lịch của lớp có ngày học ngoài các ngày học viên đã chọn.");
         }
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE student_id=? AND class_id=? AND id<>?",false),
+        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM dang_ky_hoc WHERE student_id=? AND class_id=? AND id<>?",false),
                 Long.class,studentId,target,id)>0) throw new IllegalStateException("Học viên đã có hồ sơ ở lớp nhận.");
         requireNoActivity(id,approvedRequest);
         if (sql.queryForObject(new DemoScopeService(sql).scopeRead("""
                 SELECT COUNT(*) FROM lich_hoc target
                 JOIN lich_hoc old ON old.lesson_date=target.lesson_date
                     AND old.start_time<target.end_time AND old.end_time>target.start_time
-                JOIN dang_ky_hoc_phan e ON e.class_id=old.class_id
+                JOIN dang_ky_hoc e ON e.class_id=old.class_id
                 WHERE target.class_id=? AND e.student_id=? AND e.id<>?
                   AND target.status<>'CANCELLED' AND old.status<>'CANCELLED'
                   AND e.status IN ('CONFIRMED','COMPLETED')
                 """,false),Long.class,target,studentId,id)>0) throw new IllegalStateException("Lớp nhận trùng lịch của học viên.");
 
-        sql.update("UPDATE dang_ky_hoc_phan SET class_id=?,status='CONFIRMED' WHERE id=?",target,id);
+        sql.update("UPDATE dang_ky_hoc SET class_id=?,status='CONFIRMED' WHERE id=?",target,id);
         sql.update("""
                 UPDATE don_thanh_toan SET class_id=?,status='ENROLLED' WHERE invoice_id=?
                 AND status IN ('ENROLLED','PAID_PENDING_ASSIGNMENT')

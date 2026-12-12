@@ -23,8 +23,8 @@ public class BusinessTimeService {
         return sql.queryForList("""
             SELECT d.class_id AS id,c.class_code AS classCode,k.name AS courseName,c.grading_model AS gradingModel,
              d.business_now AS businessNow,d.stage,d.revision,d.dataset_id AS datasetId,c.finalized_at AS finalizedAt
-            FROM demo_class_clock d JOIN lop_hoc c ON c.id=d.class_id JOIN hoc_phan m ON m.id=c.module_id
-            JOIN khoa_hoc k ON k.id=m.course_id ORDER BY d.dataset_id,c.class_code
+            FROM demo_class_clock d JOIN lop_hoc c ON c.id=d.class_id
+            JOIN khoa_hoc k ON k.id=c.course_id ORDER BY d.dataset_id,c.class_code
             """);
     }
     public static LocalDateTime milestone(String stage,List<LocalDateTime[]> lessons,List<LocalDateTime[]> exams){
@@ -54,7 +54,7 @@ public class BusinessTimeService {
         var c=sql.queryForMap("SELECT finalized_at,status FROM lop_hoc WHERE id=? FOR UPDATE",classId);
         if(c.get("finalized_at")!=null || "CANCELLED".equals(c.get("status")))throw new IllegalStateException("Lớp đã hoàn thành hoặc bị hủy, không chuyển thời gian.");
         if(sql.queryForObject("""
-            SELECT COUNT(*) FROM dang_ky_hoc_phan e WHERE e.class_id=? AND NOT EXISTS
+            SELECT COUNT(*) FROM dang_ky_hoc e WHERE e.class_id=? AND NOT EXISTS
             (SELECT 1 FROM demo_member m WHERE m.entity_type='STUDENT' AND m.entity_id=e.student_id AND m.dataset_id=?)
             """,Long.class,classId,dataset)>0)throw new IllegalStateException("Lớp chứa dữ liệu ngoài bộ demo. Đã chặn thay đổi.");
         var lessons=sql.query("SELECT TIMESTAMP(lesson_date,start_time),TIMESTAMP(lesson_date,end_time) FROM lich_hoc WHERE class_id=? AND status<>'CANCELLED' ORDER BY lesson_date,start_time,id",

@@ -230,12 +230,12 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
 
   const [schedulePrompt, setSchedulePrompt] = useState(null);
 
-  async function proceedWithRegistration(method, acceptedCourses) {
+  async function proceedWithRegistration(method) {
     if (method === 'counter') {
-      prepareCounterInvoice(acceptedCourses);
+      prepareCounterInvoice();
       return;
     }
-    const checkout = await api.openCourseCheckout(courseId, couponCode, preferredShift, preferredDays, acceptedCourses);
+    const checkout = await api.openCourseCheckout(courseId, couponCode, preferredShift, preferredDays);
     if (hasSubmittedPayment(checkout)) setSubmitted(previous => [...previous, courseId]);
     openPayment(checkout);
   }
@@ -245,7 +245,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     load(async () => {
       const check = await api.courseScheduleCheck(courseId, preferredShift, preferredDays);
       if (check.conflicts.length) setSchedulePrompt({ ...check, method });
-      else await proceedWithRegistration(method, []);
+      else await proceedWithRegistration(method);
     });
   }
 
@@ -279,17 +279,17 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     });
   }
 
-  function prepareCounterInvoice(acceptedCourses) {
+  function prepareCounterInvoice() {
     setPaymentError('');
     setOrderNotice('');
-    setCounterDraft({ acceptedCourses, courseId, preferredShift, preferredDays, courseName: selectedCourse.name,
+    setCounterDraft({ courseId, preferredShift, preferredDays, courseName: selectedCourse.name,
       tuition: selectedCourse.tuition, discount: selectedCoupon?.discountAmount ?? 0, couponCode,
       amount: dueAfterDiscount });
   }
 
   function requestCounterInvoice() {
     load(async () => {
-      const checkout = await api.openCourseCounter(counterDraft.courseId, counterDraft.preferredShift, counterDraft.preferredDays, counterDraft.couponCode, counterDraft.acceptedCourses);
+      const checkout = await api.openCourseCounter(counterDraft.courseId, counterDraft.preferredShift, counterDraft.preferredDays, counterDraft.couponCode);
       setRegistered(previous => previous.includes(courseId) ? previous : [...previous, courseId]);
       setCounterDraft(null);
       openPayment(checkout);
@@ -370,15 +370,8 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     </div>}
     {schedulePrompt && <ActionDialog title="Trùng lịch học" onClose={() => setSchedulePrompt(null)}>
       <p>Ca và ngày đã chọn trùng với {schedulePrompt.conflicts.map(item => item.name).join(', ')}.</p>
-      {schedulePrompt.queuedCourse
-        ? <p>Bạn đã có một khóa chờ học sau: <strong>{schedulePrompt.queuedCourse}</strong>. Hãy chọn lịch khác.</p>
-        : <p>Bạn có muốn đăng ký {selectedCourse?.name} để học sau khi kết thúc khóa trùng lịch không?</p>}
+      <p>Hệ thống không nhận đăng ký trùng lịch. Hãy chọn ca hoặc ngày học khác.</p>
       <div className="action-row">
-        {!schedulePrompt.queuedCourse && <button type="button" disabled={busy} onClick={() => {
-          const { method, conflicts } = schedulePrompt;
-          setSchedulePrompt(null);
-          load(() => proceedWithRegistration(method, conflicts.map(item => item.id)));
-        }}>Đồng ý chờ học sau</button>}
         <button type="button" className="outline" onClick={() => setSchedulePrompt(null)}>Chọn lại lịch</button>
       </div>
     </ActionDialog>}

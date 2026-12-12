@@ -45,7 +45,7 @@ class DemonstrationMySqlTest {
  }
  String retentionTargetClass(String template,int offsetDays,String dataset) {
   String id=UUID.randomUUID().toString(),code="QA-RET-"+UUID.randomUUID().toString().substring(0,8);
-  sql.update("INSERT INTO lop_hoc(id,module_id,teacher_id,class_code,start_date,end_date,max_students,status,grading_model,completion_pass_score,completion_attendance,final_only,midterm_weight) SELECT ?,module_id,teacher_id,?,DATE_ADD(start_date,INTERVAL ? DAY),DATE_ADD(end_date,INTERVAL ? DAY),max_students,'OPEN',grading_model,completion_pass_score,completion_attendance,final_only,midterm_weight FROM lop_hoc WHERE id=?",id,code,offsetDays,offsetDays,template);
+  sql.update("INSERT INTO lop_hoc(id,course_id,teacher_id,class_code,start_date,end_date,max_students,status,grading_model,completion_pass_score,completion_attendance,final_only,midterm_weight) SELECT ?,course_id,teacher_id,?,DATE_ADD(start_date,INTERVAL ? DAY),DATE_ADD(end_date,INTERVAL ? DAY),max_students,'OPEN',grading_model,completion_pass_score,completion_attendance,final_only,midterm_weight FROM lop_hoc WHERE id=?",id,code,offsetDays,offsetDays,template);
   sql.update("INSERT INTO lich_hoc(id,class_id,room_id,lesson_date,start_time,end_time,status) SELECT UUID(),?,room_id,DATE_ADD(lesson_date,INTERVAL ? DAY),start_time,end_time,'SCHEDULED' FROM lich_hoc WHERE class_id=?",id,offsetDays,template);
   sql.update("INSERT INTO demo_member(entity_type,entity_id,dataset_id) VALUES('CLASS',?,?)",id,dataset);
   sql.update("INSERT INTO demo_class_clock(class_id,dataset_id,business_now,stage,updated_by) SELECT ?,dataset_id,business_now,'BEFORE',updated_by FROM demo_class_clock WHERE class_id=?",id,template);
@@ -77,6 +77,8 @@ class DemonstrationMySqlTest {
   var teacher=login(credential(data,"TEACHER","phone"),credential(data,"TEACHER","password"));
   var training=login(credential(data,"TRAINING_STAFF","phone"),credential(data,"TRAINING_STAFF","password"));
   var student=login(credential(data,"STUDENT","phone"),credential(data,"STUDENT","password"));
+  var studentSummary=body(mvc.perform(get("/api/enrollments/tuition-summary").session(student)).andReturn());
+  assertThat(studentSummary.path("courses").asInt()).isEqualTo(4);
   var demoAdmin=login(credential(data,"ADMIN","phone"),credential(data,"ADMIN","password"));
   var accountant=login(credential(data,"ACCOUNTANT","phone"),credential(data,"ACCOUNTANT","password"));
   String signupPhone="0005"+String.format("%08d",new java.security.SecureRandom().nextInt(100000000)),signupPassword="SignupQA!"+UUID.randomUUID().toString().replace("-","").substring(0,12),signupUsername="qa.signup."+run;
@@ -93,11 +95,11 @@ class DemonstrationMySqlTest {
   ok(send(student,"POST","/api/enrollments/checkout/1/demo-payment",Map.of()),403);
   String classId=data.get("classes").get(0).get("id").asText();
   String lesson=sql.queryForObject("SELECT id FROM lich_hoc WHERE class_id=? ORDER BY lesson_date LIMIT 1",String.class,classId);
-  String enrollment=sql.queryForObject("SELECT e.id FROM dang_ky_hoc_phan e JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id WHERE e.class_id=? AND u.phone=?",String.class,classId,credential(data,"STUDENT","phone"));
+  String enrollment=sql.queryForObject("SELECT e.id FROM dang_ky_hoc e JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id WHERE e.class_id=? AND u.phone=?",String.class,classId,credential(data,"STUDENT","phone"));
   ok(send(teacher,"PUT","/api/academics/teacher/classes/"+classId+"/lessons/"+lesson+"/attendance/"+enrollment,Map.of("status","PRESENT")),409);
   String alternateClass=UUID.randomUUID().toString(),alternateRoom=UUID.randomUUID().toString(),alternateCode="QA-XFER-"+run;
   sql.update("INSERT INTO phong_hoc(id,name,capacity,status) VALUES(?,?,20,'AVAILABLE')",alternateRoom,"Phòng QA đổi lớp "+run);
-  sql.update("INSERT INTO lop_hoc(id,module_id,teacher_id,class_code,start_date,end_date,max_students,status) SELECT ?,module_id,teacher_id,?,DATE_ADD(start_date,INTERVAL 1 DAY),DATE_ADD(end_date,INTERVAL 1 DAY),max_students,'OPEN' FROM lop_hoc WHERE id=?",alternateClass,alternateCode,classId);
+  sql.update("INSERT INTO lop_hoc(id,course_id,teacher_id,class_code,start_date,end_date,max_students,status) SELECT ?,course_id,teacher_id,?,DATE_ADD(start_date,INTERVAL 1 DAY),DATE_ADD(end_date,INTERVAL 1 DAY),max_students,'OPEN' FROM lop_hoc WHERE id=?",alternateClass,alternateCode,classId);
   sql.update("INSERT INTO lich_hoc(id,class_id,room_id,lesson_date,start_time,end_time,status) SELECT UUID(),?,?,DATE_ADD(lesson_date,INTERVAL 1 DAY),start_time,end_time,'SCHEDULED' FROM lich_hoc WHERE class_id=?",alternateClass,alternateRoom,classId);
   sql.update("INSERT INTO demo_member(entity_type,entity_id,dataset_id) VALUES('ROOM',?,?),( 'CLASS',?,?)",alternateRoom,dataset,alternateClass,dataset);
   sql.update("INSERT INTO demo_class_clock(class_id,dataset_id,business_now,stage,updated_by) SELECT ?,dataset_id,business_now,'BEFORE',updated_by FROM demo_class_clock WHERE class_id=?",alternateClass,classId);
@@ -105,10 +107,10 @@ class DemonstrationMySqlTest {
   assertThat(transferChoices.toString()).contains(alternateClass);
   String transferId=body(send(student,"POST","/api/academics/student/requests",Map.of("enrollmentId",enrollment,"kind","TRANSFER","reason","QA đổi sang lớp khác lịch"))).get("id").asText();
   ok(send(training,"PUT","/api/training/student-requests/"+transferId,Map.of("approved",true,"note","QA xếp lớp khác lịch","targetClassId",alternateClass)),204);
-  assertThat(sql.queryForObject("SELECT class_id FROM dang_ky_hoc_phan WHERE id=?",String.class,enrollment)).isEqualTo(alternateClass);
+  assertThat(sql.queryForObject("SELECT class_id FROM dang_ky_hoc WHERE id=?",String.class,enrollment)).isEqualTo(alternateClass);
   String transferBackId=body(send(student,"POST","/api/academics/student/requests",Map.of("enrollmentId",enrollment,"kind","TRANSFER","reason","QA trả về lớp ban đầu"))).get("id").asText();
   ok(send(training,"PUT","/api/training/student-requests/"+transferBackId,Map.of("approved",true,"note","QA hoàn nguyên lớp kiểm thử","targetClassId",classId)),204);
-  assertThat(sql.queryForObject("SELECT class_id FROM dang_ky_hoc_phan WHERE id=?",String.class,enrollment)).isEqualTo(classId);
+  assertThat(sql.queryForObject("SELECT class_id FROM dang_ky_hoc WHERE id=?",String.class,enrollment)).isEqualTo(classId);
   String realClass=sql.queryForList("SELECT id FROM lop_hoc WHERE id NOT IN(SELECT class_id FROM demo_class_clock) LIMIT 1",String.class).stream().findFirst().orElse(null);
   if(realClass!=null){ok(send(admin,"PUT","/api/admin/demo/classes/"+realClass+"/stage",Map.of("stage","EXAMS_END","revision",0)),404);ok(send(training,"POST","/api/training/completion/classes/"+realClass+"/review",Map.of()),403);}
   long revision=0;
@@ -124,7 +126,7 @@ class DemonstrationMySqlTest {
   ok(send(teacher,"POST","/api/academics/teacher/completion/classes/"+classId+"/submit",Map.of()),409);
   ok(send(admin,"PUT","/api/admin/demo/classes/"+classId+"/stage",Map.of("stage","EXAMS_END","revision",revision++)),200);
   ok(send(teacher,"POST","/api/academics/teacher/completion/classes/"+classId+"/submit",Map.of()),409);
-  var candidates=sql.queryForList("SELECT e.id,u.full_name FROM dang_ky_hoc_phan e JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id WHERE e.class_id=?",classId);
+  var candidates=sql.queryForList("SELECT e.id,u.full_name FROM dang_ky_hoc e JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id WHERE e.class_id=?",classId);
   for(var candidate:candidates){int score=candidate.get("full_name").toString().contains("Trượt")?4:8;ok(send(teacher,"PUT","/api/academics/teacher/classes/"+classId+"/exams/"+exam+"/grades/"+candidate.get("id"),Map.of("score",score)),204);}
   ok(send(teacher,"POST","/api/academics/teacher/completion/classes/"+classId+"/submit",Map.of()),204);
   ok(send(training,"POST","/api/training/completion/classes/"+classId+"/review",Map.of()),204);
@@ -134,13 +136,13 @@ class DemonstrationMySqlTest {
   for(var candidate:candidates)if(candidate.get("full_name").toString().contains("Trượt")||candidate.get("full_name").toString().contains("Thiếu học phí"))ok(send(training,"POST","/api/training/completion/classes/"+classId+"/certificates/"+candidate.get("id"),Map.of()),409);
   var certificates=body(mvc.perform(get("/api/academics/student/certificates").session(student)).andReturn());assertThat(certificates.size()).isGreaterThanOrEqualTo(2);
   assertThat(sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM report_giao_dich",java.math.BigDecimal.class)).isEqualByComparingTo(beforeRevenue);
-  assertThat(sql.queryForObject("SELECT COUNT(*) FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc_phan e ON e.id=r.enrollment_id WHERE e.class_id=? AND r.final_score=10",Long.class,classId)).isZero();
+  assertThat(sql.queryForObject("SELECT COUNT(*) FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id WHERE e.class_id=? AND r.final_score=10",Long.class,classId)).isZero();
   for(int classIndex:List.of(1,2)){
    String international=data.get("classes").get(classIndex).get("id").asText();
    String iexam;
    if(classIndex==1){var iend=sql.queryForObject("SELECT end_date FROM lop_hoc WHERE id=?",LocalDate.class,international);String iroom=sql.queryForObject("SELECT p.name FROM lich_hoc l JOIN phong_hoc p ON p.id=l.room_id WHERE l.class_id=? LIMIT 1",String.class,international);ok(send(teacher,"POST","/api/academics/teacher/classes/"+international+"/exams",Map.of("examKind","FINAL","startsAt",iend.atTime(7,0).toString(),"endsAt",iend.atTime(8,0).toString(),"room",iroom)),201);ok(send(admin,"PUT","/api/admin/demo/classes/"+international+"/stage",Map.of("stage","EXAMS_END","revision",0)),200);}
    iexam=sql.queryForObject("SELECT id FROM lich_thi WHERE class_id=? AND exam_kind='FINAL'",String.class,international);
-   var icandidates=sql.queryForList("SELECT e.id,u.full_name FROM dang_ky_hoc_phan e JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id WHERE e.class_id=?",international);String iEnrollment=null;
+   var icandidates=sql.queryForList("SELECT e.id,u.full_name FROM dang_ky_hoc e JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id WHERE e.class_id=?",international);String iEnrollment=null;
    for(var candidate:icandidates){boolean fail=candidate.get("full_name").toString().contains("Trượt");boolean main=candidate.get("full_name").toString().endsWith("STUDENT");if(main)iEnrollment=(String)candidate.get("id");
     Map<String,Object> values=classIndex==1?Map.of("listening",fail?100:300,"reading",fail?100:350):Map.of("listening",fail?3:7.5,"reading",fail?3:7,"writing",fail?3:6.5,"speaking",fail?3:6);
     ok(send(teacher,"PUT","/api/academics/teacher/classes/"+international+"/exams/"+iexam+"/grades/"+candidate.get("id"),values),204);
@@ -153,12 +155,12 @@ class DemonstrationMySqlTest {
   String ownCertificate=sql.queryForObject("SELECT cc.id FROM chung_chi cc JOIN hoc_vien s ON s.id=cc.student_id JOIN nguoi_dung u ON u.id=s.user_id WHERE u.phone=? LIMIT 1",String.class,credential(data,"STUDENT","phone"));var pdf=mvc.perform(get("/api/academics/student/certificates/"+ownCertificate+"/pdf").session(student)).andReturn();ok(pdf,200);assertThat(new String(pdf.getResponse().getContentAsByteArray(),0,4,java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF");
   var visibleCourses=body(mvc.perform(get("/api/catalog/courses").session(student)).andReturn());assertThat(visibleCourses.size()).isEqualTo(5);
   ok(mvc.perform(get("/api/accounting/revenue").param("from",LocalDate.now().withDayOfYear(1).toString()).param("to",LocalDate.now().toString()).session(accountant)).andReturn(),200);
-  String emptyClass=data.get("classes").get(4).get("id").asText();String emptyCourse=sql.queryForObject("SELECT m.course_id FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id WHERE c.id=?",String.class,emptyClass);
+  String emptyClass=data.get("classes").get(4).get("id").asText();String emptyCourse=sql.queryForObject("SELECT c.course_id FROM lop_hoc c WHERE c.id=?",String.class,emptyClass);
   var checkout=send(student,"POST","/api/enrollments/course-checkout",Map.of("courseId",emptyCourse,"preferredShift","MORNING","preferredDays",List.of(2,4,6)));ok(checkout,200);long order=body(checkout).get("orderCode").asLong();
   ok(send(student,"POST","/api/admin/demo/orders/"+order+"/pay",Map.of()),403);
   ok(send(admin,"POST","/api/admin/demo/orders/"+order+"/pay",Map.of()),200);ok(send(admin,"POST","/api/admin/demo/orders/"+order+"/pay",Map.of()),200);
   assertThat(sql.queryForObject("SELECT COUNT(*) FROM bien_nhan_thanh_toan WHERE reference=?",Long.class,"DEMO-ADMIN-"+order)).isEqualTo(1);
-  String paidEnrollment=sql.queryForObject("SELECT e.id FROM dang_ky_hoc_phan e JOIN chi_tiet_hoa_don it ON it.enrollment_id=e.id JOIN don_thanh_toan o ON o.invoice_id=it.invoice_id WHERE o.order_code=?",String.class,order);
+  String paidEnrollment=sql.queryForObject("SELECT e.id FROM dang_ky_hoc e JOIN hoa_don it ON it.enrollment_id=e.id JOIN don_thanh_toan o ON o.invoice_id=it.id WHERE o.order_code=?",String.class,order);
   ok(send(training,"POST","/api/training/registrations/"+paidEnrollment+"/assign",Map.of("targetClassId",emptyClass)),204);
   var hold=send(student,"POST","/api/academics/student/requests",Map.of("enrollmentId",paidEnrollment,"kind","HOLD","reason","Kiểm thử bảo lưu trong bộ demo"));ok(hold,200);String holdId=body(hold).get("id").asText();
   ok(send(training,"PUT","/api/training/student-requests/"+holdId,Map.of("approved",true,"note","Bảo lưu dữ liệu demo")),204);
@@ -174,8 +176,8 @@ class DemonstrationMySqlTest {
   assertThat(sql.queryForObject("SELECT COUNT(*) FROM giao_dich WHERE invoice_id=?",Long.class,equalInvoice)).isZero();
   assertThat(sql.queryForObject("SELECT remaining_value FROM gia_tri_bao_luu WHERE id=?",java.math.BigDecimal.class,credit)).isEqualByComparingTo("0");
 
-  String demoStudent=sql.queryForObject("SELECT student_id FROM dang_ky_hoc_phan WHERE id=?",String.class,paidEnrollment);
-  var sourceEnrollments=sql.queryForList("SELECT e.id FROM dang_ky_hoc_phan e WHERE e.student_id=? AND e.id<>? AND NOT EXISTS(SELECT 1 FROM gia_tri_bao_luu g WHERE g.source_enrollment_id=e.id) AND NOT EXISTS(SELECT 1 FROM yeu_cau_hoc_vien r WHERE r.enrollment_id=e.id AND r.status='PENDING') ORDER BY e.registered_at LIMIT 2",String.class,demoStudent,paidEnrollment);
+  String demoStudent=sql.queryForObject("SELECT student_id FROM dang_ky_hoc WHERE id=?",String.class,paidEnrollment);
+  var sourceEnrollments=sql.queryForList("SELECT e.id FROM dang_ky_hoc e WHERE e.student_id=? AND e.id<>? AND NOT EXISTS(SELECT 1 FROM gia_tri_bao_luu g WHERE g.source_enrollment_id=e.id) AND NOT EXISTS(SELECT 1 FROM yeu_cau_hoc_vien r WHERE r.enrollment_id=e.id AND r.status='PENDING') ORDER BY e.registered_at LIMIT 2",String.class,demoStudent,paidEnrollment);
   assertThat(sourceEnrollments).hasSize(2);
   String highCredit=seedRetentionCredit(demoStudent,sourceEnrollments.get(0),new java.math.BigDecimal("100000"));
   String lowCredit=seedRetentionCredit(demoStudent,sourceEnrollments.get(1),new java.math.BigDecimal("150000"));
@@ -223,18 +225,18 @@ class DemonstrationMySqlTest {
   ok(mvc.perform(get("/api/work-queue/counts").param("role","ADMIN").session(demoAdmin)).andReturn(),200);
   ok(mvc.perform(get("/api/work-queue/counts").param("role","ADMIN").session(student)).andReturn(),403);
   ok(send(demoAdmin,"PUT","/api/notifications/"+resumeNotice+"/read",Map.of()),204);
-  assertThat(sql.queryForObject("SELECT read_at IS NULL FROM app_notification WHERE id=?",Boolean.class,Long.parseLong(resumeNotice.substring(6)))).isTrue();
+  assertThat(sql.queryForObject("SELECT read_at IS NULL FROM thong_bao WHERE id=?",Boolean.class,Long.parseLong(resumeNotice.substring(6)))).isTrue();
   ok(send(student,"PUT","/api/notifications/"+resumeNotice+"/read",Map.of()),204);
   ok(send(student,"PUT","/api/notifications/read-all",Map.of()),204);
   assertThat(body(mvc.perform(get("/api/notifications").session(student)).andReturn()).get("unread").asLong()).isZero();
   assertThat(sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM report_giao_dich",java.math.BigDecimal.class)).isEqualByComparingTo(beforeRevenue);
-  String cashStudent=sql.queryForObject("SELECT e.student_id FROM dang_ky_hoc_phan e JOIN hoc_vien st ON st.id=e.student_id JOIN nguoi_dung u ON u.id=st.user_id WHERE e.class_id=? AND u.full_name LIKE '%Trượt%'",String.class,classId);
+  String cashStudent=sql.queryForObject("SELECT e.student_id FROM dang_ky_hoc e JOIN hoc_vien st ON st.id=e.student_id JOIN nguoi_dung u ON u.id=st.user_id WHERE e.class_id=? AND u.full_name LIKE '%Trượt%'",String.class,classId);
   var cash=send(training,"POST","/api/training/registrations/counter",Map.of("studentId",cashStudent,"courseId",emptyCourse,"preferredShift","MORNING","preferredDays",List.of(2,4,6),"method","CASH"));ok(cash,200);long cashCode=body(cash).get("orderCode").asLong();
   ok(send(training,"POST","/api/training/cash-handover/"+cashCode+"/receive",Map.of()),204);
   String cashInvoice=sql.queryForObject("SELECT invoice_id FROM don_thanh_toan WHERE order_code=?",String.class,cashCode);assertThat(sql.queryForObject("SELECT status FROM hoa_don WHERE id=?",String.class,cashInvoice)).isEqualTo("PAID");
-  long batch=sql.queryForObject("SELECT batch_id FROM cash_handover_batch_item WHERE order_code=?",Long.class,cashCode);
-  ok(send(accountant,"POST","/api/accounting/cash-handover/batches/"+batch+"/confirm",Map.of("actualAmount",100000,"reason","Bàn giao tiền demo")),204);
-  ok(send(accountant,"POST","/api/accounting/cash-handover/batches/"+batch+"/confirm",Map.of("actualAmount",100000,"reason","Bàn giao tiền demo")),409);
+  long batch=sql.queryForObject("SELECT order_code FROM cash_handover WHERE order_code=?",Long.class,cashCode);
+  ok(send(accountant,"POST","/api/accounting/cash-handover/"+batch+"/confirm",Map.of("actualAmount",100000,"reason","Bàn giao tiền demo")),204);
+  ok(send(accountant,"POST","/api/accounting/cash-handover/"+batch+"/confirm",Map.of("actualAmount",100000,"reason","Bàn giao tiền demo")),409);
   assertThat(sql.queryForObject("SELECT COUNT(*) FROM giao_dich WHERE invoice_id=? AND status='SUCCESS'",Long.class,cashInvoice)).isEqualTo(1);
   String cashPerson=sql.queryForObject("SELECT user_id FROM hoc_vien WHERE id=?",String.class,cashStudent),cashPhone="0004"+String.format("%08d",new java.security.SecureRandom().nextInt(100000000));
   String cashAccount=UUID.randomUUID().toString(),cashLogin="LocalQA!"+UUID.randomUUID().toString().replace("-","").substring(0,12);
@@ -242,7 +244,7 @@ class DemonstrationMySqlTest {
   sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash,status) VALUES(?,?,?,?,'ACTIVE')",cashAccount,cashPerson,"qa.refund."+run,passwords.encode(cashLogin));
   sql.update("INSERT INTO tai_khoan_vai_tro(account_id,role_id) VALUES(?,'STUDENT')",cashAccount);sql.update("INSERT INTO demo_member(entity_type,entity_id,dataset_id) VALUES('ACCOUNT',?,?)",cashAccount,dataset);
   var cashStudentSession=login(cashPhone,cashLogin);
-  String cashEnrollment=sql.queryForObject("SELECT id FROM dang_ky_hoc_phan WHERE student_id=? AND course_id=? AND status='PAID_PENDING_ASSIGNMENT' ORDER BY registered_at DESC LIMIT 1",String.class,cashStudent,emptyCourse);
+  String cashEnrollment=sql.queryForObject("SELECT id FROM dang_ky_hoc WHERE student_id=? AND course_id=? AND status='PAID_PENDING_ASSIGNMENT' ORDER BY registered_at DESC LIMIT 1",String.class,cashStudent,emptyCourse);
   var cancel=send(cashStudentSession,"POST","/api/academics/student/requests",Map.of("enrollmentId",cashEnrollment,"kind","CANCEL","reason","QA hủy khóa sau khi thanh toán"));ok(cancel,200);String cancelId=body(cancel).get("id").asText();
   ok(send(cashStudentSession,"POST","/api/academics/student/requests",Map.of("enrollmentId",cashEnrollment,"kind","CANCEL","reason","QA gửi trùng")),409);
   ok(send(training,"PUT","/api/training/student-requests/"+cancelId,Map.of("approved",true,"note","QA duyệt hủy")),204);
@@ -251,9 +253,9 @@ class DemonstrationMySqlTest {
   assertThat(refundQueue.toString()).contains(cancelId);
   ok(send(accountant,"POST","/api/payments/student-refunds/"+cancelId,Map.of("note","QA hoàn tiền","method","BANK_TRANSFER")),204);
   ok(send(accountant,"POST","/api/payments/student-refunds/"+cancelId,Map.of("note","QA hoàn tiền lặp","method","BANK_TRANSFER")),204);
-  assertThat(sql.queryForObject("SELECT COUNT(*) FROM hoan_tien_demo WHERE request_id=?",Long.class,cancelId)).isEqualTo(1);
+  assertThat(sql.queryForObject("SELECT COUNT(*) FROM hoan_tien WHERE request_id=?",Long.class,cancelId)).isEqualTo(1);
   assertThat(sql.queryForObject("SELECT status FROM yeu_cau_hoc_vien WHERE id=?",String.class,cancelId)).isEqualTo("REFUNDED");
-  assertThat(sql.queryForObject("SELECT amount FROM hoan_tien_demo WHERE request_id=?",java.math.BigDecimal.class,cancelId)).isEqualByComparingTo("100000");
+  assertThat(sql.queryForObject("SELECT amount FROM hoan_tien WHERE request_id=?",java.math.BigDecimal.class,cancelId)).isEqualByComparingTo("100000");
   assertThat(sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM report_giao_dich",java.math.BigDecimal.class)).isEqualByComparingTo(beforeRevenue);
   String resetPhone=credential(data,"STUDENT","phone"),resetAccount=sql.queryForObject("SELECT a.id FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id WHERE u.phone=?",String.class,resetPhone);
   var csrfResponse=mvc.perform(get("/api/auth/csrf")).andReturn();var csrfBody=body(csrfResponse);var anonymous=(MockHttpSession)csrfResponse.getRequest().getSession();

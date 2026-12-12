@@ -36,11 +36,10 @@ class RoomSchedulingMySqlTest {
             var source = new DriverManagerDataSource(server + schema, "root", System.getenv().getOrDefault("LOCAL_QA_MYSQL_PASSWORD", ""));
             var sql = new JdbcTemplate(source);
             sql.execute("CREATE TABLE khoa_hoc(id VARCHAR(36) PRIMARY KEY,status VARCHAR(20))");
-            sql.execute("CREATE TABLE hoc_phan(id VARCHAR(36) PRIMARY KEY,course_id VARCHAR(36))");
             sql.execute("CREATE TABLE nhan_vien(id VARCHAR(36) PRIMARY KEY)");
             sql.execute("CREATE TABLE phong_hoc(id VARCHAR(36) PRIMARY KEY,name VARCHAR(100),capacity INT,status VARCHAR(20))");
             sql.execute("""
-                    CREATE TABLE lop_hoc(id VARCHAR(36) PRIMARY KEY,module_id VARCHAR(36),teacher_id VARCHAR(36),
+                    CREATE TABLE lop_hoc(id VARCHAR(36) PRIMARY KEY,course_id VARCHAR(36),teacher_id VARCHAR(36),
                     max_students INT,start_date DATE,end_date DATE,status VARCHAR(20),finalized_at DATETIME)
                     """);
             sql.execute("""
@@ -49,10 +48,9 @@ class RoomSchedulingMySqlTest {
                     """);
             sql.execute("CREATE TABLE lich_thi(class_id VARCHAR(36),exam_format VARCHAR(20),room VARCHAR(100),starts_at DATETIME,ends_at DATETIME)");
             sql.update("INSERT INTO khoa_hoc VALUES ('course1','ACTIVE'),('course2','ACTIVE')");
-            sql.update("INSERT INTO hoc_phan VALUES ('module1','course1'),('module2','course2')");
             sql.update("INSERT INTO nhan_vien VALUES ('teacher1'),('teacher2')");
             sql.update("INSERT INTO phong_hoc VALUES ('room','A018',20,'AVAILABLE'),('small','A019',19,'AVAILABLE'),('maintenance','A020',20,'MAINTENANCE')");
-            sql.update("INSERT INTO lop_hoc VALUES ('class1','module1','teacher1',20,?,?,'OPEN',NULL), ('class2','module2','teacher2',20,?,?,'OPEN',NULL)",
+            sql.update("INSERT INTO lop_hoc VALUES ('class1','course1','teacher1',20,?,?,'OPEN',NULL), ('class2','course2','teacher2',20,?,?,'OPEN',NULL)",
                     first, first.plusWeeks(4), first, first.plusWeeks(4));
 
             sql.execute("CREATE TABLE demo_member(entity_type VARCHAR(16),entity_id VARCHAR(36),dataset_id VARCHAR(36))");

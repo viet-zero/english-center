@@ -1,0 +1,78 @@
+﻿erDiagram
+  cau_hinh_bao_luu {
+    tinyint id PK
+  }
+  dang_ky_hoc {
+    varchar class_id FK
+    varchar course_id FK
+    varchar id PK
+    varchar student_id FK
+  }
+  gia_tri_bao_luu {
+    varchar id PK
+    varchar source_enrollment_id FK
+    varchar source_request_id FK
+    varchar student_id FK
+  }
+  hoa_don {
+    varchar enrollment_id FK
+    varchar id PK
+    varchar student_id FK
+    varchar voucher_id FK
+  }
+  hoan_tien {
+    varchar employee_id FK
+    varchar id PK
+    varchar invoice_id FK
+    varchar request_id FK
+  }
+  hoc_vien {
+    varchar id PK
+    varchar user_id FK
+  }
+  khoa_hoc {
+    varchar id PK
+  }
+  lop_hoc {
+    varchar course_id FK
+    varchar finalized_by FK
+    varchar id PK
+    varchar reviewed_by FK
+    varchar teacher_id FK
+  }
+  su_dung_bao_luu {
+    varchar id PK
+    varchar request_id FK
+    varchar retention_id FK
+    varchar target_enrollment_id FK
+    varchar target_invoice_id FK
+  }
+  yeu_cau_hoc_vien {
+    varchar enrollment_id FK
+    varchar id PK
+    varchar retention_id FK
+    varchar reviewed_by FK
+    varchar source_class_id FK
+    varchar target_class_id FK
+    varchar target_course_id FK
+  }
+  hoc_vien ||--o{ dang_ky_hoc : "student_id"
+  lop_hoc ||--o{ dang_ky_hoc : "class_id"
+  khoa_hoc ||--o{ dang_ky_hoc : "course_id"
+  dang_ky_hoc ||--o{ gia_tri_bao_luu : "source_enrollment_id"
+  yeu_cau_hoc_vien ||--o{ gia_tri_bao_luu : "source_request_id"
+  hoc_vien ||--o{ gia_tri_bao_luu : "student_id"
+  dang_ky_hoc ||--o{ hoa_don : "enrollment_id"
+  hoc_vien ||--o{ hoa_don : "student_id"
+  yeu_cau_hoc_vien ||--o{ hoan_tien : "request_id"
+  hoa_don ||--o{ hoan_tien : "invoice_id"
+  khoa_hoc ||--o{ lop_hoc : "course_id"
+  gia_tri_bao_luu ||--o{ su_dung_bao_luu : "retention_id"
+  dang_ky_hoc ||--o{ su_dung_bao_luu : "target_enrollment_id"
+  hoa_don ||--o{ su_dung_bao_luu : "target_invoice_id"
+  yeu_cau_hoc_vien ||--o{ su_dung_bao_luu : "request_id"
+  khoa_hoc ||--o{ yeu_cau_hoc_vien : "target_course_id"
+  gia_tri_bao_luu ||--o{ yeu_cau_hoc_vien : "retention_id"
+  lop_hoc ||--o{ yeu_cau_hoc_vien : "source_class_id"
+  lop_hoc ||--o{ yeu_cau_hoc_vien : "target_class_id"
+  dang_ky_hoc ||--o{ yeu_cau_hoc_vien : "enrollment_id"

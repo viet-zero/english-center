@@ -6,11 +6,8 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.center.entity.Course;
-import vn.edu.center.entity.Module;
 import vn.edu.center.service.CourseService;
 import vn.edu.center.service.CourseService.CourseDetails;
-import vn.edu.center.service.CourseService.ModuleDetails;
-import vn.edu.center.service.CourseService.ModuleRequest;
 
 @RestController
 @RequestMapping("/api")
@@ -55,20 +52,10 @@ public class CourseController {
         return catalog.createScheduledCourseClass(courseId, request, users.employeeId(principal));
     }
 
-    @GetMapping("/catalog/courses/{courseId}/modules")
-    public List<Module> activeModules(@PathVariable String courseId) {
-        return catalog.listModules(courseId, false);
-    }
-
     @GetMapping("/training/courses")
     public List<Course> allCourses() {
         String actor=demoScope.actorDataset();
         return catalog.listCourses(true).stream().filter(c->actor==null||actor.equals(demoScope.dataset("COURSE",c.getId()))).toList();
-    }
-
-    @GetMapping("/training/courses/{courseId}/modules")
-    public List<Module> allModules(@PathVariable String courseId) {
-        return catalog.listModules(courseId, true);
     }
 
     @PostMapping("/training/courses")
@@ -82,14 +69,4 @@ public class CourseController {
         return catalog.updateCourse(courseId, request);
     }
 
-    @PostMapping("/training/courses/{courseId}/modules")
-    @ResponseStatus(HttpStatus.CREATED)
-    public Module createModule(@PathVariable String courseId, @Valid @RequestBody ModuleRequest request) {
-        return catalog.createModule(courseId, request);
-    }
-
-    @PutMapping("/training/modules/{moduleId}")
-    public Module updateModule(@PathVariable String moduleId, @Valid @RequestBody ModuleDetails request) {
-        return catalog.updateModule(moduleId, request);
-    }
 }

@@ -83,7 +83,7 @@ export default function CompletionPage({ scope, onError, onNavigate, initialClas
     return <section className="panel student-filter-panel">
     <h1>Kết quả và chứng chỉ</h1>
     <h2>Chứng chỉ khóa học</h2>
-    <p>Chứng chỉ được cấp khi đạt điểm các học phần và hoàn tất học phí của khóa.</p>
+    <p>Chứng chỉ được cấp khi đạt yêu cầu đánh giá của khóa học và hoàn tất học phí.</p>
     <PaginatedTable label="Chứng chỉ khóa học" rows={certificates} rowKey={item => item.id}
       empty="Chưa có chứng chỉ được cấp." columns={[
         { label: 'Mã chứng chỉ', render: item => item.code },
@@ -126,12 +126,12 @@ export default function CompletionPage({ scope, onError, onNavigate, initialClas
       </select></label>
     </div>
     {!historyDateInvalid && <PaginatedTable label="Lịch sử lớp học" rows={history} rowKey={item => item.enrollmentId}
-      empty="Chưa có lớp học phù hợp bộ lọc." columns={['Mã lớp','Khóa / học phần','Giảng viên · phòng','Ca học · lịch','Thời gian','Trạng thái lớp','Kết quả','Hoàn thành','Chứng chỉ','Lịch sử chuyển lớp']}
+      empty="Chưa có lớp học phù hợp bộ lọc." columns={['Mã lớp','Khóa học','Giảng viên · phòng','Ca học · lịch','Thời gian','Trạng thái lớp','Kết quả','Hoàn thành','Chứng chỉ','Lịch sử chuyển lớp']}
       renderRow={item => <tr key={item.enrollmentId}>
         <td>{item.classId && ['CONFIRMED','COMPLETED'].includes(item.enrollmentStatus)
           ? <button type="button" className="text-button" onClick={() => onNavigate?.('study', item.classId)}>{item.classCode}</button>
           : item.classCode ?? 'Chờ xếp lớp'}</td>
-        <td>{item.courseName}{item.moduleName && <small>{item.moduleName}</small>}</td>
+        <td>{item.courseName}</td>
         <td>{item.teacherName ?? '—'}<small>{item.rooms ?? 'Chưa xếp phòng'}</small></td>
         <td>{shiftText(item)}<small>{scheduleText(item)}</small></td>
         <td>{item.startDate ?? '—'} – {item.endDate ?? '—'}</td>

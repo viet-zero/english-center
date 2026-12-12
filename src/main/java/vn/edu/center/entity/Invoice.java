@@ -15,6 +15,13 @@ public class Invoice {
 
     private String studentId;
 
+    @jakarta.persistence.Column(unique = true, length = 36)
+    private String enrollmentId;
+
+    private BigDecimal tuitionAmount;
+
+    private BigDecimal retentionCreditApplied;
+
     private String voucherId;
 
     private LocalDateTime createdAt;
@@ -45,6 +52,13 @@ public class Invoice {
     public void setStudentId(String studentId) {
         this.studentId = studentId;
     }
+
+    public String getEnrollmentId() { return enrollmentId; }
+    public void setEnrollmentId(String enrollmentId) { this.enrollmentId = enrollmentId; }
+    public BigDecimal getTuitionAmount() { return tuitionAmount; }
+    public void setTuitionAmount(BigDecimal tuitionAmount) { this.tuitionAmount = tuitionAmount; }
+    public BigDecimal getRetentionCreditApplied() { return retentionCreditApplied; }
+    public void setRetentionCreditApplied(BigDecimal value) { retentionCreditApplied = value; }
 
     public String getVoucherId() {
         return voucherId;

@@ -22,9 +22,7 @@ import vn.edu.center.entity.Student;
 import vn.edu.center.repository.ClassroomRepository;
 import vn.edu.center.repository.CourseRepository;
 import vn.edu.center.repository.EnrollmentRepository;
-import vn.edu.center.repository.InvoiceItemRepository;
 import vn.edu.center.repository.InvoiceRepository;
-import vn.edu.center.repository.ModuleRepository;
 import vn.edu.center.repository.StudentRepository;
 
 class EnrollmentServiceTest {
@@ -43,9 +41,9 @@ class EnrollmentServiceTest {
         when(sql.queryForObject(contains("provider='SEPAY'"), eq(Long.class), eq("student"), eq("course")))
                 .thenReturn(1L);
 
-        var service = new EnrollmentService(students, mockSubclass(ClassroomRepository.class), mockSubclass(ModuleRepository.class),
+        var service = new EnrollmentService(students, mockSubclass(ClassroomRepository.class),
                 courses, mockSubclass(EnrollmentRepository.class), mockSubclass(InvoiceRepository.class),
-                mockSubclass(InvoiceItemRepository.class), sql, mockSubclass(NotificationService.class), mockSubclass(SePayClient.class),
+                sql, mockSubclass(NotificationService.class), mockSubclass(SePayClient.class),
                 mockSubclass(CouponService.class));
 
         assertThrows(IllegalStateException.class, () -> service.openCounter("student", "course", null,

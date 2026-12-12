@@ -1,0 +1,49 @@
+﻿erDiagram
+  chung_chi {
+    varchar course_id FK
+    varchar id PK
+    varchar issued_by FK
+    varchar student_id FK
+  }
+  dang_ky_hoc {
+    varchar class_id FK
+    varchar course_id FK
+    varchar id PK
+    varchar student_id FK
+  }
+  diem_thi {
+    varchar enrollment_id PK
+    varchar exam_id PK
+  }
+  ket_qua_cuoi_khoa {
+    varchar course_id FK
+    varchar enrollment_id PK
+    varchar finalized_by FK
+  }
+  lich_thi {
+    varchar class_id FK
+    varchar id PK
+    varchar invigilator_id FK
+  }
+  lop_hoc {
+    varchar course_id FK
+    varchar finalized_by FK
+    varchar id PK
+    varchar reviewed_by FK
+    varchar teacher_id FK
+  }
+  nhan_vien {
+    varchar id PK
+    varchar user_id FK
+  }
+  nhan_vien ||--o{ chung_chi : "issued_by"
+  lop_hoc ||--o{ dang_ky_hoc : "class_id"
+  lich_thi ||--o{ diem_thi : "exam_id"
+  dang_ky_hoc ||--o{ diem_thi : "enrollment_id"
+  dang_ky_hoc ||--o{ ket_qua_cuoi_khoa : "enrollment_id"
+  nhan_vien ||--o{ ket_qua_cuoi_khoa : "finalized_by"
+  nhan_vien ||--o{ lich_thi : "invigilator_id"
+  lop_hoc ||--o{ lich_thi : "class_id"
+  nhan_vien ||--o{ lop_hoc : "teacher_id"
+  nhan_vien ||--o{ lop_hoc : "finalized_by"
+  nhan_vien ||--o{ lop_hoc : "reviewed_by"

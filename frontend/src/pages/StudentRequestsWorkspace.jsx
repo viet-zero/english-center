@@ -31,6 +31,7 @@ export default function StudentRequestsWorkspace({ onError }) {
   const [transferLoading, setTransferLoading] = useState(false);
   const [transferClassId, setTransferClassId] = useState('');
   const [type, setType] = useState('CANCEL');
+  const [requestReason, setRequestReason] = useState('');
   const [tab, setTab] = useState('all');
   const [historyType, setHistoryType] = useState('');
   const [query, setQuery] = useState('');
@@ -116,7 +117,7 @@ export default function StudentRequestsWorkspace({ onError }) {
   };
 
   function chooseType(nextType) {
-    setType(nextType); setSelectedEnrollmentId(''); setSelectedCreditId('');
+    setType(nextType); setRequestReason(''); setSelectedEnrollmentId(''); setSelectedCreditId('');
     setTransferClasses([]); setResumeCourses([]); setMessage('');
   }
 
@@ -138,14 +139,14 @@ export default function StudentRequestsWorkspace({ onError }) {
         ? `\nLớp mong muốn: ${selectedClass.classCode} (${selectedClass.starts}). Đào tạo xác nhận khi duyệt.` : '';
       const finalReason = preference
         ? `${reason.slice(0, Math.max(0, 1000 - preference.length)).trimEnd()}${preference}` : reason;
-      confirmation = `Gửi yêu cầu ${requestTypeName[type]?.toLocaleLowerCase('vi')} cho ${selectedEnrollment?.moduleName}?`;
+      confirmation = `Gửi yêu cầu ${requestTypeName[type]?.toLocaleLowerCase('vi')} cho ${selectedEnrollment?.courseName}?`;
       action = () => api.submitStudentRequest({ enrollmentId: selectedEnrollmentId, kind: type, reason: finalReason });
     }
     if (!window.confirm(confirmation)) return;
     setBusy(true); setMessage(''); onError(null);
     try {
       await action();
-      form.reset();
+      form.reset(); setRequestReason('');
       setSelectedEnrollmentId(''); setSelectedCreditId(''); setSelectedCourseId('');
       setTransferClasses([]); setTransferClassId(''); setResumeCourses([]);
       setMessage('Đã gửi yêu cầu. Lịch sử vừa được cập nhật.');
@@ -204,7 +205,7 @@ export default function StudentRequestsWorkspace({ onError }) {
           <h3>{requestTypeName[type]}</h3>
           <label>Khóa học hoặc lớp<select required name="enrollmentId" value={selectedEnrollmentId} onChange={event => setSelectedEnrollmentId(event.target.value)}>
             <option value="">Chọn đăng ký đủ điều kiện</option>
-            {eligibleEnrollments.map(row => <option key={row.id} value={row.id}>{row.moduleName} · {row.classCode || 'Chờ xếp lớp'}{pendingEnrollmentIds.has(row.id) ? ' · Đang chờ xử lý' : ''}</option>)}
+            {eligibleEnrollments.map(row => <option key={row.id} value={row.id}>{row.courseName} · {row.classCode || 'Chờ xếp lớp'}{pendingEnrollmentIds.has(row.id) ? ' · Đang chờ xử lý' : ''}</option>)}
           </select></label>
           {!eligibleEnrollments.length && <p className="request-empty-state">{loading ? 'Đang tải các đăng ký đủ điều kiện…' : emptyReason}</p>}
 
@@ -224,8 +225,8 @@ export default function StudentRequestsWorkspace({ onError }) {
             {transferClasses.length === 0 && <p className="request-empty-state">{transferLoading ? 'Đang tải lớp phù hợp…' : 'Chưa có lớp phù hợp còn chỗ. Đào tạo có thể kiểm tra thêm khi tiếp nhận.'}</p>}
             {transferClasses.find(row => row.id === transferClassId) && <div className="request-current-class"><span>Ca · ngày học · chỗ trống</span><strong>{transferClasses.find(row => row.id === transferClassId).shifts || 'Chưa xác định'} · {transferClasses.find(row => row.id === transferClassId).studyDays || 'Lịch chưa xác định'} · {transferClasses.find(row => row.id === transferClassId).remaining} chỗ</strong></div>}
           </>}
-          <label>{type === 'TRANSFER' ? 'Lý do đổi lớp' : 'Lý do'}<textarea required name="reason" maxLength={1000} /></label>
-          <button type="submit" disabled={busy || loading || !selectedEnrollmentId || (type === 'TRANSFER' && !transferClassId)}>{busy ? 'Đang gửi…' : 'Gửi yêu cầu'}</button>
+          <label>{type === 'TRANSFER' ? 'Lý do đổi lớp' : 'Lý do'}<textarea required name="reason" maxLength={1000} value={requestReason} onChange={event => setRequestReason(event.target.value)} /></label>
+          <button type="submit" disabled={busy || loading || !requestReason.trim() || !selectedEnrollmentId || (type === 'TRANSFER' && !transferClassId)}>{busy ? 'Đang gửi…' : 'Gửi yêu cầu'}</button>
         </> : <>
           <h3>Học trở lại</h3>
           {!availableCredits.length && <p className="request-empty-state">{loading ? 'Đang tải giá trị bảo lưu…' : 'Bạn chưa có khoản bảo lưu còn hiệu lực để đăng ký học trở lại.'}</p>}
@@ -244,8 +245,8 @@ export default function StudentRequestsWorkspace({ onError }) {
             <div><small>Cần đóng thêm</small><strong>{money(amountDue)}</strong></div>
           </div>}
           <p className="request-form-note">Đào tạo sẽ chọn lớp phù hợp trong khóa học sau khi xét duyệt yêu cầu.</p>
-          <label>Lý do / ghi chú<textarea required name="reason" maxLength={1000} /></label>
-          <button type="submit" disabled={busy || loading || !selectedCreditId || !selectedCourseId}>{busy ? 'Đang gửi…' : 'Gửi yêu cầu học trở lại'}</button>
+          <label>Lý do / ghi chú<textarea required name="reason" maxLength={1000} value={requestReason} onChange={event => setRequestReason(event.target.value)} /></label>
+          <button type="submit" disabled={busy || loading || !requestReason.trim() || !selectedCreditId || !selectedCourseId}>{busy ? 'Đang gửi…' : 'Gửi yêu cầu học trở lại'}</button>
         </>}
       </form>
     </section>

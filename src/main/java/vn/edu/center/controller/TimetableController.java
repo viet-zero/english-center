@@ -25,7 +25,7 @@ public class TimetableController {
     private static final String WEEK = """
             SELECT e.id, e.class_id, e.kind, e.day, e.start_time, e.end_time, e.room, e.title,
                    c.class_code, k.name AS course, teacher.full_name AS teacher,
-                   (SELECT COUNT(*) FROM dang_ky_hoc_phan a WHERE a.class_id=c.id
+                   (SELECT COUNT(*) FROM dang_ky_hoc a WHERE a.class_id=c.id
                      AND a.status IN ('CONFIRMED','COMPLETED')) AS enrolled_count
             FROM (
                 SELECT l.id, 'LESSON' AS kind, CAST(l.lesson_date AS CHAR) AS day,
@@ -42,8 +42,7 @@ public class TimetableController {
                 WHERE x.starts_at >= ? AND x.starts_at < ?
                   AND exam_class.status<>'CANCELLED'
             ) e JOIN lop_hoc c ON c.id = e.class_id
-                JOIN hoc_phan m ON m.id = c.module_id
-                JOIN khoa_hoc k ON k.id = m.course_id
+                JOIN khoa_hoc k ON k.id = c.course_id
                 JOIN nhan_vien teacher_row ON teacher_row.id=c.teacher_id
                 JOIN nguoi_dung teacher ON teacher.id=teacher_row.user_id
             """;
@@ -60,7 +59,7 @@ public class TimetableController {
     @GetMapping("/academics/student/timetable")
     public List<Map<String, Object>> student(Principal principal, @RequestParam LocalDate start) {
         return sql.queryForList(WEEK + """
-                WHERE EXISTS (SELECT 1 FROM dang_ky_hoc_phan d WHERE d.class_id = c.id
+                WHERE EXISTS (SELECT 1 FROM dang_ky_hoc d WHERE d.class_id = c.id
                     AND d.student_id = ? AND d.status IN ('CONFIRMED', 'COMPLETED'))
                 """ + ORDER, start, start.plusDays(7), start, start.plusDays(7), currentUser.studentId(principal));
     }
@@ -86,7 +85,7 @@ public class TimetableController {
         }
         return sql.queryForList("""
                 SELECT h.student_code AS studentCode,u.full_name AS fullName,e.status
-                FROM dang_ky_hoc_phan e JOIN hoc_vien h ON h.id=e.student_id JOIN nguoi_dung u ON u.id=h.user_id
+                FROM dang_ky_hoc e JOIN hoc_vien h ON h.id=e.student_id JOIN nguoi_dung u ON u.id=h.user_id
                 WHERE e.class_id=? AND e.status IN ('CONFIRMED','COMPLETED')
                 ORDER BY u.full_name,h.student_code
                 """,classId);

@@ -1,0 +1,27 @@
+﻿erDiagram
+  demo_class_clock {
+    varchar class_id PK
+    varchar dataset_id FK
+    varchar updated_by FK
+  }
+  demo_dataset {
+    varchar created_by FK
+    varchar id PK
+  }
+  demo_email_outbox {
+    varchar account_id FK
+    varchar id PK
+  }
+  demo_member {
+    varchar dataset_id FK
+    varchar entity_id PK
+    varchar entity_type PK
+  }
+  demo_payment_audit {
+    bigint order_code PK
+    varchar performed_by FK
+  }
+  legacy_coupon_scope_archive {
+  }
+  demo_dataset ||--o{ demo_class_clock : "dataset_id"
+  demo_dataset ||--o{ demo_member : "dataset_id"

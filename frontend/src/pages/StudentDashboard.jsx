@@ -78,7 +78,7 @@ export function StudentNotifications({ compact = false }) {
   const [error, setError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    const refresh = () => api.notifications(controller.signal).then(data => {
+    const refresh = () => api.notifications(1, 8, controller.signal).then(data => {
       if (!controller.signal.aborted) { setInbox(data); setError(false); }
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     refresh();

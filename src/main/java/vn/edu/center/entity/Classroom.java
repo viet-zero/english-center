@@ -12,7 +12,22 @@ public class Classroom {
     @Id
     private String id;
 
-    private String moduleId;
+    private String courseId;
+
+    @jakarta.persistence.Column(name = "class_name", length = 150)
+    private String className;
+
+    @jakarta.persistence.Column(name = "class_sequence")
+    private Integer classSequence;
+
+    @jakarta.persistence.Column(precision = 15, scale = 2)
+    private java.math.BigDecimal tuition;
+
+    @jakarta.persistence.Column(name = "duration_hours")
+    private Integer durationHours;
+
+    @jakarta.persistence.Column(name = "offering_status", length = 20)
+    private String offeringStatus;
 
     private String teacherId;
 
@@ -53,13 +68,28 @@ public class Classroom {
         this.id = id;
     }
 
-    public String getModuleId() {
-        return moduleId;
+    public String getCourseId() {
+        return courseId;
     }
 
-    public void setModuleId(String moduleId) {
-        this.moduleId = moduleId;
+    public void setCourseId(String courseId) {
+        this.courseId = courseId;
     }
+
+    public String getClassName() { return className; }
+    public void setClassName(String className) { this.className = className; }
+
+    public Integer getClassSequence() { return classSequence; }
+    public void setClassSequence(Integer classSequence) { this.classSequence = classSequence; }
+
+    public java.math.BigDecimal getTuition() { return tuition; }
+    public void setTuition(java.math.BigDecimal tuition) { this.tuition = tuition; }
+
+    public Integer getDurationHours() { return durationHours; }
+    public void setDurationHours(Integer durationHours) { this.durationHours = durationHours; }
+
+    public String getOfferingStatus() { return offeringStatus; }
+    public void setOfferingStatus(String offeringStatus) { this.offeringStatus = offeringStatus; }
 
     public String getTeacherId() {
         return teacherId;

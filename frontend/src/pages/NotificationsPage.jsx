@@ -8,8 +8,9 @@ export default function NotificationsPage({onNavigate}) {
   const [page,setPage]=useState(1),[inbox,setInbox]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const refresh=useCallback(async()=>{setBusy(true);try{setInbox(await api.notifications(page,20));setError('');}catch{setError('Không tải được danh sách thông báo.');}finally{setBusy(false);}},[page]);
   useEffect(()=>{refresh();},[refresh]);
-  async function read(id){setBusy(true);try{await api.markNotificationRead(id);await refresh();}catch{setError('Không đánh dấu được thông báo.');}finally{setBusy(false);}}
-  async function readAll(){setBusy(true);try{await api.markAllNotificationsRead();await refresh();}catch{setError('Không đánh dấu được thông báo.');}finally{setBusy(false);}}
+  function notifyInboxChanged(){window.dispatchEvent(new Event('red-english:notifications-updated'));}
+  async function read(id){setBusy(true);try{await api.markNotificationRead(id);notifyInboxChanged();await refresh();}catch{setError('Không đánh dấu được thông báo.');}finally{setBusy(false);}}
+  async function readAll(){setBusy(true);try{await api.markAllNotificationsRead();notifyInboxChanged();await refresh();}catch{setError('Không đánh dấu được thông báo.');}finally{setBusy(false);}}
   async function open(item){if(!item.isRead)await read(item.id);if(item.href)onNavigate(item.href);}
   const pages=Math.max(1,Math.ceil((inbox?.total??0)/20));
   return <section className="panel notifications-page">

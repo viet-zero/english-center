@@ -92,9 +92,9 @@ public class AccountingService {
                     u.phone,CASE WHEN %s THEN 'REFUNDED' ELSE h.status END AS status,
                     h.total_due AS totalDue,h.total_paid AS totalPaid,%s AS paidAt,
                     (SELECT GROUP_CONCAT(DISTINCT CONCAT_WS(' · ',k.name,c.class_code) ORDER BY k.name SEPARATOR ', ')
-                     FROM chi_tiet_hoa_don d LEFT JOIN dang_ky_hoc_phan e ON e.id=d.enrollment_id
-                     LEFT JOIN lop_hoc c ON c.id=e.class_id LEFT JOIN hoc_phan m ON m.id=c.module_id
-                     LEFT JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,m.course_id) WHERE d.invoice_id=h.id) AS courseName
+                     FROM dang_ky_hoc e
+                     LEFT JOIN lop_hoc c ON c.id=e.class_id
+                     LEFT JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,c.course_id) WHERE e.id=h.enrollment_id) AS courseName
                 """.formatted(refunded,date) + from + " ORDER BY h.invoice_number DESC LIMIT 20 OFFSET ?",true),args.toArray());
         return Map.of("items",rows,"total",total,"page",current);
     }
@@ -105,9 +105,9 @@ public class AccountingService {
         if (term.isEmpty()) return List.of();
         if (term.length()>100) throw new IllegalArgumentException("Từ khóa quá dài.");
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT c.id,c.class_code AS classCode,m.name AS moduleName,k.name AS courseName,c.status
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
-                WHERE REPLACE(LOWER(CONVERT(CONCAT_WS(' ',c.class_code,m.name,k.name) USING utf8mb4)),
+                SELECT c.id,c.class_code AS classCode,k.name AS courseName,c.status
+                FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
+                WHERE REPLACE(LOWER(CONVERT(CONCAT_WS(' ',c.class_code,k.name) USING utf8mb4)),
                               'đ','d') COLLATE utf8mb4_0900_ai_ci
                        LIKE CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci ESCAPE '!'
                 ORDER BY (c.class_code=?) DESC,c.class_code,c.id
@@ -123,17 +123,16 @@ public class AccountingService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> classInvoices(String classId) {
         var classroom = sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT c.class_code AS classCode,m.name AS moduleName,k.name AS courseName
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                SELECT c.class_code AS classCode,k.name AS courseName
+                FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
                 WHERE c.id=?
                 """,true),classId).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var rows = sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT v.id AS studentId,v.student_code AS studentCode,u.full_name AS studentName,
                        h.id AS invoiceId,h.invoice_number AS invoiceNumber,h.total_paid AS totalPaid,h.status,
                        payment.method,payment.paid_at AS paidAt
-                FROM dang_ky_hoc_phan e JOIN hoc_vien v ON v.id=e.student_id JOIN nguoi_dung u ON u.id=v.user_id
-                LEFT JOIN hoa_don h ON h.student_id=v.id AND EXISTS(
-                    SELECT 1 FROM chi_tiet_hoa_don d WHERE d.invoice_id=h.id AND d.enrollment_id=e.id)
+                FROM dang_ky_hoc e JOIN hoc_vien v ON v.id=e.student_id JOIN nguoi_dung u ON u.id=v.user_id
+                LEFT JOIN hoa_don h ON h.enrollment_id=e.id AND h.student_id=v.id
                 LEFT JOIN giao_dich payment ON payment.id=(
                     SELECT g.id FROM report_giao_dich g WHERE g.invoice_id=h.id AND g.status='SUCCESS'
                     ORDER BY g.paid_at DESC,g.id DESC LIMIT 1
@@ -148,21 +147,20 @@ public class AccountingService {
     public Map<String,Object> receiptDetails(String input) {
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT h.id,h.invoice_number AS invoiceNumber,v.student_code AS studentCode,
-                    u.full_name AS studentName,u.phone AS studentPhone,i.enrollment_id AS enrollmentId,
+                    u.full_name AS studentName,u.phone AS studentPhone,h.enrollment_id AS enrollmentId,
                     k.name AS courseName,cp.code AS couponCode,
                     h.total_due+h.discount+h.retention_credit_applied AS tuition,h.discount,
                     h.retention_credit_applied AS retentionCreditApplied,h.total_due AS totalDue,h.total_paid AS totalPaid,h.status,
                     p.paid_at AS paidAt,p.method AS paymentMethod,p.reference_code AS transactionCode,
-                    i.enrollment_id AS enrollmentId,e.preferred_shift AS preferredShift,e.preferred_days AS preferredDays,
+                    e.id AS enrollmentId,e.preferred_shift AS preferredShift,e.preferred_days AS preferredDays,
                     u.phone AS studentPhone,h.total_due-h.total_paid AS balance,nu.full_name AS collectorName
                 FROM hoa_don h
                 JOIN hoc_vien v ON v.id=h.student_id JOIN nguoi_dung u ON u.id=v.user_id
-                LEFT JOIN chi_tiet_hoa_don i ON i.id=(SELECT MIN(i2.id) FROM chi_tiet_hoa_don i2 WHERE i2.invoice_id=h.id)
-                LEFT JOIN dang_ky_hoc_phan e ON e.id=i.enrollment_id
+                LEFT JOIN dang_ky_hoc e ON e.id=h.enrollment_id
                 LEFT JOIN ma_giam_gia cp ON cp.id=h.voucher_id
                 LEFT JOIN don_thanh_toan linked_order ON linked_order.invoice_id=h.id
-                LEFT JOIN lop_hoc c ON c.id=COALESCE(e.class_id,linked_order.class_id) LEFT JOIN hoc_phan m ON m.id=c.module_id
-                LEFT JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,linked_order.course_id,m.course_id)
+                LEFT JOIN lop_hoc c ON c.id=COALESCE(e.class_id,linked_order.class_id)
+                LEFT JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,linked_order.course_id,c.course_id)
                 LEFT JOIN giao_dich p ON p.id=(
                     SELECT g.id FROM report_giao_dich g WHERE g.invoice_id=h.id AND g.status='SUCCESS'
                     ORDER BY g.paid_at DESC,g.id DESC LIMIT 1)

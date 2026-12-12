@@ -16,7 +16,7 @@ public class CouponController {
     @GetMapping public List<Map<String,Object>> list() { return coupons.list(); }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     public Map<String,String> create(@Valid @RequestBody Create body) {
-        var created=coupons.create(body.name(),body.courseIds(),body.allCourses(),body.amount(),body.discountType(),
+        var created=coupons.create(body.name(),body.amount(),body.discountType(),
                 body.startsAt(),body.expiresAt(),body.maxUses(),body.status());
         return Map.of("id",created.id(),"code",created.code());
     }
@@ -24,8 +24,7 @@ public class CouponController {
     public void update(@PathVariable String id,@Valid @RequestBody Update body) {
         coupons.update(id,body.startsAt(),body.expiresAt(),body.maxUses(),body.status());
     }
-    public record Create(@NotBlank @Size(max=100) String name,Set<@NotBlank @Size(max=36) String> courseIds,boolean allCourses,
-            @NotNull @Positive Integer amount,
+    public record Create(@NotBlank @Size(max=100) String name,@NotNull @Positive Integer amount,
             @Pattern(regexp="FIXED_AMOUNT|PERCENTAGE") String discountType,
             @NotNull LocalDateTime startsAt,@NotNull LocalDateTime expiresAt,@Positive Integer maxUses,
             @NotBlank @Pattern(regexp="ACTIVE|INACTIVE") String status) {}

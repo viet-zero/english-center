@@ -18,16 +18,6 @@ public class ClassController {
         this.catalog = catalog;
     }
 
-    @GetMapping("/catalog/modules/{moduleId}/classes")
-    public List<OpenClass> openClasses(@PathVariable String moduleId) {
-        return catalog.listOpenClasses(moduleId);
-    }
-
-    @GetMapping("/training/modules/{moduleId}/classes")
-    public List<Classroom> allClasses(@PathVariable String moduleId) {
-        return catalog.listManagedClasses(moduleId);
-    }
-
     @PutMapping("/training/classes/{classId}")
     public Classroom updateClass(@PathVariable String classId, @Valid @RequestBody ClassDetails request) {
         return catalog.updateClass(classId, request);

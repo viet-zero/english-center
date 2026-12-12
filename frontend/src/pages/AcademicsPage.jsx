@@ -2,7 +2,6 @@ import NumericInput from '../components/NumericInput.jsx';
 import CourseCover from '../components/CourseCover.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import React, { useEffect, useState } from 'react';
-import LearningContent from './LearningContent.jsx';
 import StatusBadge, { attendanceLabels, examStatus } from '../components/StatusBadge.jsx';
 import { api } from '../services/api.js';
 import PaginatedTable from '../components/PaginatedTable.jsx';
@@ -133,7 +132,6 @@ export default function AcademicsPage({ teacher, openedClass, onRegister, onOpen
     </div>}
     {message && <p role="status">{message}</p>}
     {view && <ActionDialog title={teacher ? classes?.find(item => item.id === classId)?.class_code ?? 'Chi tiết lớp' : classTitle(classes?.find(item => item.id === classId))} busy={busy} onClose={() => setView(null)}>
-      <LearningContent key={classId} classId={classId} teacher={teacher} onError={onError} />
       <h3>Lịch thi và điểm thi</h3>
       <PaginatedTable key={classId + '-exams'} label="Lịch thi và điểm thi" rows={view.exams}
         rowKey={exam => exam.id} empty="Chưa có lịch thi." columns={[

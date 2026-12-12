@@ -24,15 +24,14 @@ public class ManagementCatalogController {
         var rows = sql.queryForList("""
                 SELECT c.id,c.class_code AS classCode,c.max_students AS capacity,c.status,c.finalized_at AS finalizedAt,
                        c.start_date AS startDate,c.end_date AS endDate,u.full_name AS teacher,
-                       (SELECT COUNT(*) FROM dang_ky_hoc_phan e WHERE e.class_id=c.id
+                       (SELECT COUNT(*) FROM dang_ky_hoc e WHERE e.class_id=c.id
                          AND e.status IN ('CONFIRMED','COMPLETED')) AS enrolled
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
+                FROM lop_hoc c
                 JOIN nhan_vien n ON n.id=c.teacher_id JOIN nguoi_dung u ON u.id=n.user_id
-                WHERE m.course_id=? ORDER BY c.start_date,c.class_code
+                WHERE c.course_id=? ORDER BY c.start_date,c.class_code
                 """,courseId);
         var pending = sql.queryForObject("""
-                SELECT COUNT(*) FROM dang_ky_hoc_phan e LEFT JOIN lop_hoc c ON c.id=e.class_id
-                LEFT JOIN hoc_phan m ON m.id=c.module_id WHERE COALESCE(e.course_id,m.course_id)=? AND e.status='PAID_PENDING_ASSIGNMENT'
+                SELECT COUNT(*) FROM dang_ky_hoc e WHERE e.course_id=? AND e.status='PAID_PENDING_ASSIGNMENT'
                 """,Long.class,courseId);
         return Map.of("course",course,"classes",rows,"pending",pending);
     }

@@ -37,11 +37,11 @@ public class ExamManagementController {
     @GetMapping
     public List<Map<String, Object>> exams() {
         return sql.queryForList("""
-                SELECT x.id, x.title,c.grading_model AS gradingModel, c.class_code, x.class_id AS classId, m.course_id AS courseId, x.room, x.exam_format, (SELECT GROUP_CONCAT(g.employee_id ORDER BY g.employee_id)
-                        FROM giam_thi_ky_thi g WHERE g.exam_id = x.id) AS invigilator_ids,
+                SELECT x.id, x.title,c.grading_model AS gradingModel, c.class_code, x.class_id AS classId,
+                       c.course_id AS courseId, x.room, x.exam_format,x.invigilator_id,
                        DATE_FORMAT(x.starts_at, '%Y-%m-%d %H:%i:%s') AS starts_at,
                        DATE_FORMAT(x.ends_at, '%Y-%m-%d %H:%i:%s') AS ends_at
-                FROM lich_thi x JOIN lop_hoc c ON c.id = x.class_id JOIN hoc_phan m ON m.id=c.module_id
+                FROM lich_thi x JOIN lop_hoc c ON c.id = x.class_id
                 WHERE c.status<>'CANCELLED'
                 ORDER BY x.starts_at, x.id
                 """);
@@ -75,12 +75,8 @@ public class ExamManagementController {
                 """,Long.class,examId)>0) {
             throw new IllegalStateException("Kỳ thi ghép phải được quản lý như một lịch chung.");
         }
-        for (String employeeId : details.invigilatorIds()) {
-            if (sql.queryForList(
-                "SELECT n.id " + INVIGILATORS + " AND n.id = ?",
-                String.class, employeeId).isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giám thị phải là giảng viên hoặc nhân viên Đào tạo đang hoạt động.");
-            }
+        if (sql.queryForList("SELECT n.id " + INVIGILATORS + " AND n.id = ?",String.class,details.invigilatorId()).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giám thị phải là giảng viên hoặc nhân viên Đào tạo đang hoạt động.");
         }
         if ((details.startsAt()==null)!=(details.endsAt()==null)) throw new IllegalArgumentException("Hãy nhập cả giờ bắt đầu và kết thúc.");
         if (details.startsAt()!=null) {
@@ -97,11 +93,8 @@ public class ExamManagementController {
             }
             sql.update("UPDATE lich_thi SET starts_at=?,ends_at=? WHERE id=?",details.startsAt(),details.endsAt(),examId);
         }
-        sql.update("UPDATE lich_thi SET room = ?, exam_format = ? WHERE id = ?",
-                details.room().strip(), details.format().name(), examId);
-        sql.update("DELETE FROM giam_thi_ky_thi WHERE exam_id = ?", examId);
-        sql.batchUpdate("INSERT INTO giam_thi_ky_thi (exam_id, employee_id) VALUES (?, ?)",
-                details.invigilatorIds().stream().map(id -> new Object[] {examId, id}).toList());
+        sql.update("UPDATE lich_thi SET room = ?, exam_format = ?,invigilator_id=? WHERE id = ?",
+                details.room().strip(), details.format().name(),details.invigilatorId(), examId);
     }
 
     @GetMapping("/options")
@@ -110,8 +103,8 @@ public class ExamManagementController {
                 SELECT id,name FROM khoa_hoc WHERE status='ACTIVE' AND catalog_listed=TRUE ORDER BY name
                 """),"classes",sql.queryForList("""
                 SELECT c.id,c.class_code AS classCode,k.id AS courseId,k.name AS courseName,
-                       (SELECT COUNT(*) FROM dang_ky_hoc_phan e WHERE e.class_id=c.id AND e.status='CONFIRMED') AS students
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                       (SELECT COUNT(*) FROM dang_ky_hoc e WHERE e.class_id=c.id AND e.status='CONFIRMED') AS students
+                FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
                 WHERE c.status IN ('OPEN','IN_PROGRESS') AND c.finalized_at IS NULL
                 ORDER BY k.name,c.class_code
                 """),"rooms",sql.queryForList("SELECT id,name,capacity FROM phong_hoc WHERE status='AVAILABLE' ORDER BY capacity,name"));
@@ -137,9 +130,9 @@ public class ExamManagementController {
         var classes=body.classIds().stream().sorted().toList();
         for (String id:classes) {
             var classroom=sql.queryForList("""
-                    SELECT c.id FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
+                    SELECT c.id FROM lop_hoc c
                     WHERE c.id=? AND c.status IN ('OPEN','IN_PROGRESS') AND c.finalized_at IS NULL AND c.submitted_at IS NULL AND c.grading_model='LEGACY'
-                      AND m.course_id=? FOR UPDATE
+                      AND c.course_id=? FOR UPDATE
                     """,String.class,id,body.courseId());
             if (classroom.isEmpty()) throw new IllegalStateException("Một lớp đã đổi trạng thái hoặc không thuộc khóa đã chọn.");
         }
@@ -151,7 +144,7 @@ public class ExamManagementController {
         int capacity=((Number)rooms.getFirst().get("capacity")).intValue();
         long seats=0;
         for (String id:classes) {
-            seats+=sql.queryForObject("SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE class_id=? AND status='CONFIRMED'",Long.class,id);
+            seats+=sql.queryForObject("SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status='CONFIRMED'",Long.class,id);
             rejectExamOverlap("SELECT COUNT(*) FROM lich_thi x WHERE x.class_id=? AND x.starts_at<? AND x.ends_at>?",
                     existing,id,body.endsAt(),body.startsAt());
             rejectOverlap("""
@@ -166,31 +159,25 @@ public class ExamManagementController {
                 SELECT COUNT(*) FROM lich_hoc WHERE room_id=? AND status<>'CANCELLED'
                 AND TIMESTAMP(lesson_date,start_time)<? AND TIMESTAMP(lesson_date,end_time)>?
                 """,body.roomId(),body.endsAt(),body.startsAt());
-        for (String employee:body.invigilatorIds().stream().sorted().toList()) {
-            if (sql.queryForList("SELECT n.id " + INVIGILATORS + " AND n.id=? FOR UPDATE",String.class,employee).isEmpty()) {
-                throw new InvalidExamInput("Giám thị phải là giảng viên hoặc nhân viên Đào tạo đang hoạt động.");
-            }
-            rejectExamOverlap("""
-                    SELECT COUNT(*) FROM giam_thi_ky_thi g JOIN lich_thi x ON x.id=g.exam_id
-                    WHERE g.employee_id=? AND x.starts_at<? AND x.ends_at>?
-                      AND EXISTS(SELECT 1 FROM lop_hoc c WHERE c.id=x.class_id AND c.status<>'CANCELLED')
-                    """,existing,employee,body.endsAt(),body.startsAt());
+        String employee=body.invigilatorId();
+        if (sql.queryForList("SELECT n.id " + INVIGILATORS + " AND n.id=? FOR UPDATE",String.class,employee).isEmpty()) {
+            throw new InvalidExamInput("Giám thị phải là giảng viên hoặc nhân viên Đào tạo đang hoạt động.");
         }
+        rejectExamOverlap("""
+                SELECT COUNT(*) FROM lich_thi x WHERE x.invigilator_id=? AND x.starts_at<? AND x.ends_at>?
+                  AND EXISTS(SELECT 1 FROM lop_hoc c WHERE c.id=x.class_id AND c.status<>'CANCELLED')
+                """,existing,employee,body.endsAt(),body.startsAt());
         var ids=new java.util.ArrayList<String>();
         for (String id:classes) {
             String examId=current.get(id);
             if (examId == null) {
                 examId=java.util.UUID.randomUUID().toString();
-                sql.update("INSERT INTO lich_thi(id,class_id,title,starts_at,ends_at,room) VALUES (?,?,?,?,?,?)",
-                        examId,id,body.title().strip(),body.startsAt(),body.endsAt(),room);
+                sql.update("INSERT INTO lich_thi(id,class_id,title,starts_at,ends_at,room,invigilator_id) VALUES (?,?,?,?,?,?,?)",
+                        examId,id,body.title().strip(),body.startsAt(),body.endsAt(),room,body.invigilatorId());
             } else {
-                sql.update("UPDATE lich_thi SET title=?,starts_at=?,ends_at=?,room=? WHERE id=?",
-                        body.title().strip(),body.startsAt(),body.endsAt(),room,examId);
-                sql.update("DELETE FROM giam_thi_ky_thi WHERE exam_id=?",examId);
+                sql.update("UPDATE lich_thi SET title=?,starts_at=?,ends_at=?,room=?,invigilator_id=? WHERE id=?",
+                        body.title().strip(),body.startsAt(),body.endsAt(),room,body.invigilatorId(),examId);
             }
-            String savedId=examId;
-            sql.batchUpdate("INSERT INTO giam_thi_ky_thi(exam_id,employee_id) VALUES (?,?)",
-                    body.invigilatorIds().stream().map(employee -> new Object[]{savedId,employee}).toList());
             ids.add(examId);
         }
         return Map.of("ids",ids);
@@ -244,7 +231,7 @@ public class ExamManagementController {
             case "roomId" -> "Hãy chọn phòng thi.";
             case "startsAt" -> "Hãy nhập ngày giờ bắt đầu hợp lệ.";
             case "endsAt" -> "Hãy nhập ngày giờ kết thúc hợp lệ.";
-            case "invigilatorIds" -> "Hãy chọn từ 1 đến 30 giám thị cho kỳ thi ghép.";
+            case "invigilatorId" -> "Hãy chọn một giám thị cho kỳ thi.";
             default -> "Dữ liệu lịch thi chưa hợp lệ. Hãy kiểm tra các mục đã chọn.";
         });
     }
@@ -266,12 +253,12 @@ public class ExamManagementController {
     public record JointExam(@NotBlank @Size(max=150) String title,@NotBlank @Size(max=36) String courseId,
             @NotNull @Size(min=1) Set<@NotBlank @Size(max=36) String> classIds,
             @NotBlank @Size(max=36) String roomId,@NotNull java.time.LocalDateTime startsAt,
-            @NotNull java.time.LocalDateTime endsAt,@NotNull @Size(min=1,max=30) Set<@NotBlank @Size(max=36) String> invigilatorIds) {}
+            @NotNull java.time.LocalDateTime endsAt,@NotBlank @Size(max=36) String invigilatorId) {}
 
     public enum Format { ONSITE, ONLINE }
 
     public record ExamDetails(@NotBlank @Size(max = 100) String room, @NotNull Format format,
-            @NotNull @Size(max = 30) Set<@NotBlank @Size(max = 36) String> invigilatorIds,
+            @NotBlank @Size(max = 36) String invigilatorId,
             java.time.LocalDateTime startsAt, java.time.LocalDateTime endsAt) {}
 }
 

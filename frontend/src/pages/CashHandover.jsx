@@ -30,13 +30,13 @@ export default function CashHandover({ scope, onError, onChanged }) {
   };
 
   const confirm = async batch => {
-    setBusy(String(batch.batchId)); setMessage('');
+    setBusy(String(batch.orderCode)); setMessage('');
     try {
-      await json(`/accounting/cash-handover/batches/${encodeURIComponent(batch.batchId)}/confirm`, {
-        actualAmount: actual[batch.batchId] ?? batch.declaredTotal,
-        reason: reason[batch.batchId] ?? '',
+      await json(`/accounting/cash-handover/${encodeURIComponent(batch.orderCode)}/confirm`, {
+        actualAmount: actual[batch.orderCode] ?? batch.declaredTotal,
+        reason: reason[batch.orderCode] ?? '',
       });
-      setMessage('Đã xác nhận nhận bàn giao và cập nhật sổ quỹ công ty.');
+      setMessage('Đã xác nhận số tiền thực nhận. Doanh thu không được ghi nhận lại.');
       const updated = await load();
       if (Array.isArray(updated) && !updated.some(item => item.status === 'PENDING')) setDetailsOpen(false);
     } catch (error) { onError?.(error); }
@@ -76,8 +76,8 @@ export default function CashHandover({ scope, onError, onChanged }) {
       className="cash-handover-dialog" onClose={() => setDetailsOpen(false)}>
       <p className="muted">Đào tạo đã xác nhận thu; Kế toán kiểm tra hóa đơn và xác nhận tiền thực nhận.</p>
       <p className="cash-handover-summary">{pendingBatches.length} phiếu · Tổng tiền {money(pendingTotal)}</p>
-      {pendingBatches.map(batch => <article className="cash-handover-slip" key={batch.batchId}>
-      <div className="cash-handover-slip-heading"><strong>Phiếu #{batch.batchId}</strong><span>Người bàn giao: {batch.trainingName} · {dateTime(batch.createdAt)}</span>
+      {pendingBatches.map(batch => <article className="cash-handover-slip" key={batch.orderCode}>
+      <div className="cash-handover-slip-heading"><strong>Khoản thu #{batch.orderCode}</strong><span>Người bàn giao: {batch.trainingName} · {dateTime(batch.createdAt)}</span>
         <b>{batch.status === 'CONFIRMED' ? 'Đã nhận' : 'Chờ Kế toán nhận'}</b></div>
       <div className="table-scroll"><table><thead><tr><th>Hóa đơn</th><th>Học viên</th><th>Khóa học</th><th>Người thu</th><th>Số tiền</th></tr></thead>
         <tbody>{batch.items.map(item => <tr key={item.orderCode}><td><code>{invoiceCode(item.invoiceNumber)}</code></td><td>{item.studentName}</td><td>{item.courseName}</td><td>{item.collectorName}</td><td>{money(item.amount)}</td></tr>)}</tbody>
@@ -85,11 +85,11 @@ export default function CashHandover({ scope, onError, onChanged }) {
       <p>Tổng theo phiếu: <strong>{money(batch.declaredTotal)}</strong>
         {batch.actualReceivedTotal != null && <> · Thực nhận: <strong>{money(batch.actualReceivedTotal)}</strong></>}</p>
       <div className="cash-handover-confirm">
-        <label>Tiền thực nhận<NumericInput  min="0" step="1" value={actual[batch.batchId] ?? batch.declaredTotal}
-          onChange={event => setActual(value => ({ ...value, [batch.batchId]: event.target.value }))} /></label>
-        <label>Lý do chênh lệch (nếu có)<input value={reason[batch.batchId] ?? ''}
-          onChange={event => setReason(value => ({ ...value, [batch.batchId]: event.target.value }))} /></label>
-        <button type="button" disabled={Boolean(busy)} onClick={() => confirm(batch)}>{busy === String(batch.batchId) ? 'Đang xác nhận…' : 'Xác nhận đã nhận'}</button>
+        <label>Tiền thực nhận<NumericInput  min="0" step="1" value={actual[batch.orderCode] ?? batch.declaredTotal}
+          onChange={event => setActual(value => ({ ...value, [batch.orderCode]: event.target.value }))} /></label>
+        <label>Lý do chênh lệch (nếu có)<input value={reason[batch.orderCode] ?? ''}
+          onChange={event => setReason(value => ({ ...value, [batch.orderCode]: event.target.value }))} /></label>
+        <button type="button" disabled={Boolean(busy)} onClick={() => confirm(batch)}>{busy === String(batch.orderCode) ? 'Đang xác nhận…' : 'Xác nhận đã nhận'}</button>
       </div>
       {batch.discrepancyReason && <p>Lý do chênh lệch: {batch.discrepancyReason}</p>}
       </article>)}

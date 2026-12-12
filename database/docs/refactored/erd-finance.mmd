@@ -1,0 +1,77 @@
+﻿erDiagram
+  bien_nhan_thanh_toan {
+    bigint order_code FK
+    varchar reference PK
+    varchar resolved_by FK
+    varchar resolved_invoice_id FK
+    varchar target_class_id FK
+  }
+  cash_handover {
+    varchar handed_to FK
+    bigint order_code PK
+    varchar received_by FK
+  }
+  dang_ky_hoc {
+    varchar class_id FK
+    varchar course_id FK
+    varchar id PK
+    varchar student_id FK
+  }
+  don_thanh_toan {
+    varchar class_id FK
+    varchar coupon_id FK
+    varchar course_id FK
+    varchar created_by_staff_id FK
+    varchar invoice_id FK
+    bigint order_code PK
+    varchar student_id FK
+  }
+  giao_dich {
+    varchar collected_by FK
+    varchar id PK
+    varchar invoice_id FK
+  }
+  hoa_don {
+    varchar enrollment_id FK
+    varchar id PK
+    varchar student_id FK
+    varchar voucher_id FK
+  }
+  hoan_tien {
+    varchar employee_id FK
+    varchar id PK
+    varchar invoice_id FK
+    varchar request_id FK
+  }
+  hoc_vien {
+    varchar id PK
+    varchar user_id FK
+  }
+  luot_dung_ma {
+    varchar coupon_id PK
+    varchar invoice_id FK
+    bigint order_code FK
+    varchar student_id PK
+  }
+  ma_giam_gia {
+    varchar id PK
+  }
+  sepay_su_kien {
+    varchar reference PK
+  }
+  don_thanh_toan ||--o{ bien_nhan_thanh_toan : "order_code"
+  hoa_don ||--o{ bien_nhan_thanh_toan : "resolved_invoice_id"
+  don_thanh_toan ||--o{ cash_handover : "order_code"
+  hoc_vien ||--o{ dang_ky_hoc : "student_id"
+  hoc_vien ||--o{ don_thanh_toan : "student_id"
+  hoa_don ||--o{ don_thanh_toan : "invoice_id"
+  ma_giam_gia ||--o{ don_thanh_toan : "coupon_id"
+  hoa_don ||--o{ giao_dich : "invoice_id"
+  dang_ky_hoc ||--o{ hoa_don : "enrollment_id"
+  hoc_vien ||--o{ hoa_don : "student_id"
+  ma_giam_gia ||--o{ hoa_don : "voucher_id"
+  hoa_don ||--o{ hoan_tien : "invoice_id"
+  ma_giam_gia ||--o{ luot_dung_ma : "coupon_id"
+  hoc_vien ||--o{ luot_dung_ma : "student_id"
+  don_thanh_toan ||--o{ luot_dung_ma : "order_code"
+  hoa_don ||--o{ luot_dung_ma : "invoice_id"

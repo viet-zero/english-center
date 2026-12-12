@@ -29,10 +29,10 @@ public class AcademicService {
     public List<Map<String, Object>> teacherClasses(String teacher) {
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT c.id,c.class_code,c.start_date,c.end_date,k.name AS course,
-                  (SELECT COUNT(*) FROM dang_ky_hoc_phan e WHERE e.class_id=c.id AND e.status IN ('CONFIRMED','COMPLETED')) AS student_count,
+                  (SELECT COUNT(*) FROM dang_ky_hoc e WHERE e.class_id=c.id AND e.status IN ('CONFIRMED','COMPLETED')) AS student_count,
                   (SELECT GROUP_CONCAT(DISTINCT r.name ORDER BY r.name SEPARATOR ', ') FROM lich_hoc l
                    JOIN phong_hoc r ON r.id=l.room_id WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS rooms
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
                 WHERE c.teacher_id=? ORDER BY c.class_code
                 """,false), teacher);
     }
@@ -43,8 +43,8 @@ public class AcademicService {
                     COALESCE(s.total_lessons,0) AS total_lessons,
                     COALESCE(s.completed_lessons,0) AS completed_lessons,
                     s.rooms, s.schedule
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id
-                JOIN khoa_hoc k ON k.id=m.course_id
+                FROM lop_hoc c
+                JOIN khoa_hoc k ON k.id=c.course_id
                 JOIN nhan_vien t ON t.id=c.teacher_id JOIN nguoi_dung u ON u.id=t.user_id
                 LEFT JOIN (
                     SELECT l.class_id, COUNT(*) AS total_lessons,
@@ -56,7 +56,7 @@ public class AcademicService {
                     FROM lich_hoc l JOIN phong_hoc p ON p.id=l.room_id
                     WHERE l.status<>'CANCELLED' GROUP BY l.class_id
                 ) s ON s.class_id=c.id
-                WHERE EXISTS (SELECT 1 FROM dang_ky_hoc_phan e WHERE e.class_id=c.id
+                WHERE EXISTS (SELECT 1 FROM dang_ky_hoc e WHERE e.class_id=c.id
                     AND e.student_id=? AND e.status IN ('CONFIRMED','COMPLETED'))
                 ORDER BY k.name, c.class_code
                 """,false), student);
@@ -68,7 +68,7 @@ public class AcademicService {
         requireTeacher(teacher, classId, false);
         return Map.of("classroom", teacherClassroom(classId), "exams", exams(classId), "lessons", lessons(classId),
                 "students", sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                        SELECT e.id,s.student_code AS studentCode,u.full_name FROM dang_ky_hoc_phan e
+                        SELECT e.id,s.student_code AS studentCode,u.full_name FROM dang_ky_hoc e
                         JOIN hoc_vien s ON s.id = e.student_id
                         JOIN nguoi_dung u ON u.id = s.user_id
                         WHERE e.class_id = ? AND e.status IN ('CONFIRMED','COMPLETED')
@@ -89,7 +89,7 @@ public class AcademicService {
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT a.action,a.performed_at AS performedAt,s.student_code AS studentCode,u.full_name AS fullName,
                        staff.full_name AS employeeName,orig.class_code AS fromClassCode,dest.class_code AS toClassCode
-                FROM lich_su_xep_lop a JOIN dang_ky_hoc_phan e ON e.id=a.enrollment_id
+                FROM lich_su_xep_lop a JOIN dang_ky_hoc e ON e.id=a.enrollment_id
                 JOIN hoc_vien s ON s.id=e.student_id JOIN nguoi_dung u ON u.id=s.user_id
                 JOIN nhan_vien n ON n.id=a.employee_id JOIN nguoi_dung staff ON staff.id=n.user_id
                 LEFT JOIN lop_hoc orig ON orig.id=a.from_class_id LEFT JOIN lop_hoc dest ON dest.id=a.to_class_id
@@ -103,7 +103,7 @@ public class AcademicService {
         if (except!=null && !except.isBlank() && sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT id FROM lich_thi WHERE id=? AND class_id=?",false),except,classId).isEmpty()) throw forbidden();
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
             SELECT r.id,r.name,r.capacity FROM phong_hoc r WHERE r.status='AVAILABLE'
-            AND r.capacity >= (SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE class_id=? AND status='CONFIRMED')
+            AND r.capacity >= (SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status='CONFIRMED')
             AND NOT EXISTS (SELECT 1 FROM lich_thi x WHERE x.room=r.name AND x.id<>? AND x.starts_at<? AND x.ends_at>?)
             AND NOT EXISTS (SELECT 1 FROM lich_hoc l WHERE l.room_id=r.id AND l.status<>'CANCELLED'
                 AND TIMESTAMP(l.lesson_date,l.start_time)<? AND TIMESTAMP(l.lesson_date,l.end_time)>?)
@@ -123,9 +123,9 @@ public class AcademicService {
                        GROUP_CONCAT(DISTINCT r.name ORDER BY r.name SEPARATOR ', ') AS rooms,
                        GROUP_CONCAT(DISTINCT CONCAT(WEEKDAY(l.lesson_date),' ',TIME_FORMAT(l.start_time,'%H:%i'),'–',TIME_FORMAT(l.end_time,'%H:%i'))
                            ORDER BY WEEKDAY(l.lesson_date),l.start_time SEPARATOR ' | ') AS schedule
-                FROM lop_hoc c JOIN hoc_phan m ON m.id=c.module_id JOIN khoa_hoc k ON k.id=m.course_id
+                FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
                 JOIN nhan_vien t ON t.id=c.teacher_id JOIN nguoi_dung u ON u.id=t.user_id
-                LEFT JOIN dang_ky_hoc_phan e ON e.class_id=c.id
+                LEFT JOIN dang_ky_hoc e ON e.class_id=c.id
                 LEFT JOIN lich_hoc l ON l.class_id=c.id LEFT JOIN phong_hoc r ON r.id=l.room_id
                 WHERE c.id=? GROUP BY c.id,k.name,u.full_name
                 """,false),classId);
@@ -135,7 +135,7 @@ public class AcademicService {
     }
     public Map<String, Object> studentView(String student, String classId) {
         String enrollment = sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT id FROM dang_ky_hoc_phan
+                SELECT id FROM dang_ky_hoc
                 WHERE class_id = ? AND student_id = ? AND status IN ('CONFIRMED','COMPLETED')
                 """,false), String.class, classId, student).stream().findFirst().orElseThrow(AcademicService::forbidden);
         return Map.of("classroom", teacherClassroom(classId), "exams", exams(classId), "lessons", lessons(classId),
@@ -154,7 +154,7 @@ public class AcademicService {
         var roomId=rooms.getFirst().get("id");
         if(!java.util.Objects.equals(new DemoScopeService(sql).dataset("CLASS",classId),new DemoScopeService(sql).dataset("ROOM",(String)roomId)))throw new IllegalStateException("Phòng demo và phòng thật phải được sử dụng riêng.");
         sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT id FROM nhan_vien WHERE id=? FOR UPDATE",false),String.class,teacher);
-        if(sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM dang_ky_hoc_phan WHERE class_id=? AND status='CONFIRMED'",false),Integer.class,classId)>((Number)rooms.getFirst().get("capacity")).intValue())
+        if(sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status='CONFIRMED'",false),Integer.class,classId)>((Number)rooms.getFirst().get("capacity")).intValue())
             throw new IllegalStateException("Phòng không đủ chỗ cho học viên của lớp.");
         if (!sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT x.id FROM lich_thi x JOIN lop_hoc c ON c.id=x.class_id WHERE x.id<>? AND (x.room=? OR c.teacher_id=? OR x.class_id=?) AND x.starts_at<? AND x.ends_at>?",false),except,room.strip(),teacher,classId,end,start).isEmpty()
             || !sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT l.id FROM lich_hoc l JOIN lop_hoc c ON c.id=l.class_id WHERE l.status<>'CANCELLED' AND (l.room_id=? OR c.teacher_id=? OR l.class_id=?) AND TIMESTAMP(l.lesson_date,l.start_time)<? AND TIMESTAMP(l.lesson_date,l.end_time)>?",false),roomId,teacher,classId,end,start).isEmpty()
@@ -257,76 +257,16 @@ public class AcademicService {
         }
     }
 
-    public Map<String, Object> teacherContent(String teacher, String classId) {
-        requireTeacher(teacher, classId, false);
-        return Map.of("items", content(classId), "submissions", sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT b.content_id, b.enrollment_id, u.full_name, b.answer
-                FROM bai_nop b JOIN noi_dung_lop n ON n.id = b.content_id
-                JOIN dang_ky_hoc_phan e ON e.id = b.enrollment_id AND e.class_id = n.class_id
-                JOIN hoc_vien s ON s.id = e.student_id
-                JOIN nguoi_dung u ON u.id = s.user_id
-                WHERE n.class_id = ? ORDER BY u.full_name, e.id
-                """,false), classId));
-    }
-
-    public Map<String, Object> studentContent(String student, String classId) {
-        String enrollment = studentEnrollment(student, classId, false);
-        return Map.of("items", content(classId), "submissions", sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT b.content_id, b.answer
-                FROM bai_nop b JOIN noi_dung_lop n ON n.id = b.content_id
-                WHERE b.enrollment_id = ? AND n.class_id = ?
-                """,false), enrollment, classId));
-    }
-
-    @Transactional
-    public void publishContent(String teacher, String classId, String kind, String title, String content) {
-        requireTeacher(teacher, classId, true);
-        sql.update("INSERT INTO noi_dung_lop (id,class_id,kind,title,content) VALUES (?,?,?,?,?)",
-                UUID.randomUUID().toString(), classId, kind, title.strip(), content.strip());
-        if ("ASSIGNMENT".equals(kind)) {
-            notifications.notifyClass(classId, "Bài tập mới: " + title.strip());
-        }
-    }
-
-    @Transactional
-    public void submitAssignment(String student, String classId, String assignmentId, String answer) {
-        String enrollment = studentEnrollment(student, classId, true);
-        if (sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT id FROM noi_dung_lop WHERE id = ? AND class_id = ? AND kind = 'ASSIGNMENT'
-                """,false), String.class, assignmentId, classId).isEmpty()) {
-            throw forbidden();
-        }
-        sql.update("""
-                INSERT INTO bai_nop (content_id,enrollment_id,answer) VALUES (?,?,?)
-                ON DUPLICATE KEY UPDATE answer = ?, submitted_at = CURRENT_TIMESTAMP
-                """, assignmentId, enrollment, answer.strip(), answer.strip());
-    }
-
-    private String studentEnrollment(String student, String classId, boolean lock) {
-        String query = """
-                SELECT id FROM dang_ky_hoc_phan
-                WHERE class_id = ? AND student_id = ? AND status IN ('CONFIRMED','COMPLETED')
-                """;
-        return sql.queryForList(new DemoScopeService(sql).scopeRead(lock ? query + " FOR UPDATE" : query,false), String.class, classId, student)
-                .stream().findFirst().orElseThrow(AcademicService::forbidden);
-    }
-
-    private List<Map<String, Object>> content(String classId) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT id, kind, title, content FROM noi_dung_lop
-                WHERE class_id = ? ORDER BY kind, title, id
-                """,false), classId);
-    }
-
     private List<Map<String, Object>> exams(String classId) {
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT x.id,x.exam_kind AS examKind,x.title,
-                       (SELECT COUNT(*) FROM dang_ky_hoc_phan e WHERE e.class_id=x.class_id AND e.status IN ('CONFIRMED','COMPLETED','FAILED')) AS candidates,
-                       (SELECT COUNT(*) FROM diem_thi g JOIN dang_ky_hoc_phan e ON e.id=g.enrollment_id WHERE g.exam_id=x.id AND e.status IN ('CONFIRMED','COMPLETED','FAILED')) AS graded, DATE_FORMAT(x.starts_at, '%Y-%m-%d %H:%i') AS starts_at,
-                       DATE_FORMAT(ends_at, '%Y-%m-%d %H:%i') AS ends_at,x.room,x.exam_format,(SELECT GROUP_CONCAT(u.full_name ORDER BY u.full_name, n.id SEPARATOR ', ')
-                        FROM giam_thi_ky_thi g JOIN nhan_vien n ON n.id = g.employee_id
-                        JOIN nguoi_dung u ON u.id = n.user_id WHERE g.exam_id = x.id) AS invigilator
-                FROM lich_thi x WHERE x.class_id = ? ORDER BY x.starts_at
+                       (SELECT COUNT(*) FROM dang_ky_hoc e WHERE e.class_id=x.class_id AND e.status IN ('CONFIRMED','COMPLETED','FAILED')) AS candidates,
+                       (SELECT COUNT(*) FROM diem_thi g JOIN dang_ky_hoc e ON e.id=g.enrollment_id WHERE g.exam_id=x.id AND e.status IN ('CONFIRMED','COMPLETED','FAILED')) AS graded, DATE_FORMAT(x.starts_at, '%Y-%m-%d %H:%i') AS starts_at,
+                       DATE_FORMAT(ends_at, '%Y-%m-%d %H:%i') AS ends_at,x.room,x.exam_format,
+                       CONCAT(u.full_name, ' · ', n.employee_code) AS invigilator
+                FROM lich_thi x LEFT JOIN nhan_vien n ON n.id=x.invigilator_id
+                LEFT JOIN nguoi_dung u ON u.id=n.user_id
+                WHERE x.class_id = ? ORDER BY x.starts_at
                 """,false), classId);
     }
 
@@ -344,7 +284,7 @@ public class AcademicService {
         requireLesson(classId, lessonId);
         return sql.queryForList(new DemoScopeService(sql).scopeRead("""
                 SELECT e.id, u.full_name, s.student_code, a.attendance_status
-                FROM dang_ky_hoc_phan e
+                FROM dang_ky_hoc e
                 JOIN hoc_vien s ON s.id = e.student_id
                 JOIN nguoi_dung u ON u.id = s.user_id
                 LEFT JOIN diem_danh a ON a.enrollment_id = e.id AND a.lesson_id = ?
@@ -358,7 +298,7 @@ public class AcademicService {
         requireTeacher(teacher, classId, true);
         requireLesson(classId, lessonId);
         var roster = sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT id FROM dang_ky_hoc_phan
+                SELECT id FROM dang_ky_hoc
                 WHERE class_id = ? AND status IN ('CONFIRMED','COMPLETED') FOR UPDATE
                 """,false), String.class, classId);
         if (!roster.containsAll(statuses.keySet())) {
@@ -380,16 +320,13 @@ public class AcademicService {
                 WHERE a.enrollment_id = ? AND a.attendance_status = 'ABSENT'
                   AND l.status <> 'CANCELLED' AND TIMESTAMP(l.lesson_date,l.start_time) <= (SELECT business_now FROM class_business_time bt WHERE bt.class_id=l.class_id)
                 """,false), Long.class, enrollmentId);
-        if (absences >= 3 && sql.queryForList(new DemoScopeService(sql).scopeRead(
-                "SELECT enrollment_id FROM canh_bao_chuyen_can WHERE enrollment_id = ?",false),
-                String.class, enrollmentId).isEmpty()) {
-            sql.update("INSERT INTO canh_bao_chuyen_can (enrollment_id) VALUES (?)", enrollmentId);
+        if (absences >= 3) {
             var enrollment = sql.queryForMap(new DemoScopeService(sql).scopeRead("""
-                    SELECT e.student_id, c.class_code FROM dang_ky_hoc_phan e
+                    SELECT e.student_id, c.class_code FROM dang_ky_hoc e
                     JOIN lop_hoc c ON c.id = e.class_id WHERE e.id = ?
                     """,false), enrollmentId);
-            notifications.notifyStudent((String) enrollment.get("student_id"),
-                    "Cảnh báo chuyên cần: Bạn đã vắng không phép 3 buổi ở lớp " + enrollment.get("class_code") + ".");
+            notifications.notifyStudent((String) enrollment.get("student_id"),"attendance-warning:"+enrollmentId,
+                    "ATTENDANCE","Cảnh báo chuyên cần: Bạn đã vắng không phép 3 buổi ở lớp "+enrollment.get("class_code")+".","student/classes");
         }
     }
 
@@ -412,7 +349,7 @@ public class AcademicService {
     }
     private void requireEnrollment(String classId, String enrollmentId) {
         if (sql.queryForList(new DemoScopeService(sql).scopeRead("""
-                SELECT id FROM dang_ky_hoc_phan
+                SELECT id FROM dang_ky_hoc
                 WHERE id = ? AND class_id = ? AND status IN ('CONFIRMED','COMPLETED') FOR UPDATE
                 """,false), String.class, enrollmentId, classId).isEmpty()) {
             throw forbidden();

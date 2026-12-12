@@ -17,14 +17,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import vn.edu.center.entity.Classroom;
 import vn.edu.center.entity.Course;
-import vn.edu.center.entity.Module;
 import vn.edu.center.repository.*;
 
 @Service
 @Transactional(readOnly = true)
 public class CourseService {
     private final CourseRepository courses;
-    private final ModuleRepository modules;
     private final ClassroomRepository classes;
     private final EmployeeRepository employees;
     private final EnrollmentRepository enrollments;
@@ -33,11 +31,10 @@ public class CourseService {
     private final StudentRequestService studentRequests;
     private final org.springframework.jdbc.core.JdbcTemplate sql;
 
-    public CourseService(CourseRepository courses, ModuleRepository modules,
+    public CourseService(CourseRepository courses,
             ClassroomRepository classes, EmployeeRepository employees, EnrollmentRepository enrollments, RoomSchedulingService scheduling,
             StudentRequestService studentRequests, org.springframework.jdbc.core.JdbcTemplate sql) {
         this.courses = courses;
-        this.modules = modules;
         this.classes = classes;
         this.employees = employees;
         this.enrollments = enrollments;
@@ -50,33 +47,14 @@ public class CourseService {
         return includeInactive ? courses.findAll(Sort.by("name")) : courses.findAllByStatusAndCatalogListedTrueOrderByName("ACTIVE");
     }
 
-    public List<Module> listModules(String courseId, boolean includeInactive) {
-        Course course = findCourse(courseId);
-        if (includeInactive) {
-            return modules.findAllByCourseIdOrderBySequenceNumber(courseId);
-        }
-        if (!"ACTIVE".equals(course.getStatus())) {
-            throw notFound("Course");
-        }
-        return modules.findAllByCourseIdAndStatusOrderBySequenceNumber(courseId, "ACTIVE");
-    }
-
-    public List<Classroom> listManagedClasses(String moduleId) {
-        findModule(moduleId);
-        return classes.findAllByModuleIdOrderByStartDateAscClassCodeAsc(moduleId);
-    }
-
-    public List<OpenClass> listOpenClasses(String moduleId) {
-        return openClasses(courses.findOpenClasses(moduleId,null));
-    }
-
     public List<OpenClass> listCourseOpenClasses(String courseId) {
-        return openClasses(courses.findOpenClasses(null,courseId));
+        findCourse(courseId);
+        return openClasses(courses.findOpenClasses(courseId));
     }
 
     public List<Classroom> listCourseClasses(String courseId) {
-        var rows = listModules(courseId,true).stream()
-                .flatMap(module -> listManagedClasses(module.getId()).stream())
+        findCourse(courseId);
+        var rows = classes.findAllByCourseIdOrderByStartDateAscClassCodeAsc(courseId).stream()
                 .sorted(java.util.Comparator.comparing(Classroom::getStartDate).thenComparing(Classroom::getClassCode))
                 .toList();
         if (!rows.isEmpty()) {
@@ -97,12 +75,7 @@ public class CourseService {
     private Classroom createCourseClass(String courseId,ClassRequest request,RoomSchedulingService.Shift shift,java.util.Set<DayOfWeek> days) {
         var course = courses.findLockedById(courseId).orElseThrow(() -> notFound("Course"));
         requireActive(course);
-        var legacy = modules.findAllByCourseIdOrderBySequenceNumber(courseId);
-        var container=legacy.stream().filter(item -> "ACTIVE".equals(item.getStatus())).findFirst()
-                .orElseGet(() -> createModule(courseId, new ModuleRequest(
-                        legacy.stream().mapToInt(Module::getSequenceNumber).max().orElse(0)+1,
-                        new ModuleDetails(course.getName(),BigDecimal.ZERO,course.getDurationHours() == null ? 1 : course.getDurationHours(),CatalogStatus.ACTIVE))));
-        return createClass(container.getId(),request,course,shift,days);
+        return createClass(courseId,request,course,shift,days);
     }
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED, timeout = 20)
@@ -194,30 +167,7 @@ public class CourseService {
     }
 
     @Transactional
-    public Module createModule(String courseId, ModuleRequest request) {
-        findCourse(courseId);
-        Module module = new Module();
-        module.setId(newId());
-        module.setCourseId(courseId);
-        module.setSequenceNumber(request.sequenceNumber());
-        return saveModule(module, request.details());
-    }
-
-    @Transactional
-    public Module updateModule(String moduleId, ModuleDetails request) {
-        return saveModule(findModule(moduleId), request);
-    }
-
-    private Module saveModule(Module module, ModuleDetails request) {
-        module.setName(request.name().strip());
-        module.setTuition(request.tuition());
-        module.setDurationHours(request.durationHours());
-        module.setStatus(request.status().name());
-        return modules.saveAndFlush(module);
-    }
-
-    @Transactional
-    private Classroom createClass(String moduleId,ClassRequest request,Course course,RoomSchedulingService.Shift shift,java.util.Set<DayOfWeek> days) {
+    private Classroom createClass(String courseId,ClassRequest request,Course course,RoomSchedulingService.Shift shift,java.util.Set<DayOfWeek> days) {
         if(new DemoScopeService(sql).dataset("COURSE",course.getId())!=null)throw new IllegalStateException("Tạo lớp demo bằng chức năng Chuẩn bị bộ demo mới để giữ dữ liệu cô lập.");
 
         if (employees.countActiveTeacher(request.teacherId()) == 0) {
@@ -231,7 +181,7 @@ public class CourseService {
         }
         Classroom classroom = new Classroom();
         classroom.setId(newId());
-        classroom.setModuleId(moduleId);
+        classroom.setCourseId(courseId);
         classroom.setTeacherId(request.teacherId());
         classroom.setClassCode(nextClassCode(course,shift,days));
         classroom.setStartDate(request.startDate());
@@ -254,7 +204,7 @@ public class CourseService {
     @Transactional
     public Classroom updateClass(String classId, ClassDetails request) {
         Classroom initial = classes.findById(classId).orElseThrow(() -> notFound("Class"));
-        String courseId = findModule(initial.getModuleId()).getCourseId();
+        String courseId = initial.getCourseId();
         requireActive(courses.findLockedById(courseId).orElseThrow(() -> notFound("Course")));
         Classroom classroom = classes.findLockedById(classId).orElseThrow(() -> notFound("Class"));
         if (request.status()==ClassStatus.CANCELLED) {
@@ -313,10 +263,6 @@ public class CourseService {
         return courses.findById(id).orElseThrow(() -> notFound("Course"));
     }
 
-    private Module findModule(String id) {
-        return modules.findById(id).orElseThrow(() -> notFound("Module"));
-    }
-
     private static ResponseStatusException notFound(String entity) {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, entity + " not found");
     }
@@ -335,13 +281,6 @@ public class CourseService {
             @DecimalMin("0") @DecimalMax("990") @Digits(integer=3,fraction=2) BigDecimal entryScore,
             @DecimalMin("0") @DecimalMax("990") @Digits(integer=3,fraction=2) BigDecimal passScore,
             @Pattern(regexp="GENERAL_10|TOEIC_LR|IELTS") String gradingModel,@Size(max=200) String learningTarget) {}
-
-    public record ModuleDetails(@NotBlank @Size(max = 150) String name,
-            @NotNull @DecimalMin("0") @Digits(integer = 13, fraction = 2) BigDecimal tuition,
-            @NotNull @Positive Integer durationHours, @NotNull CatalogStatus status) {}
-
-    public record ModuleRequest(@NotNull @Positive Integer sequenceNumber,
-            @NotNull @jakarta.validation.Valid ModuleDetails details) {}
 
     public record ClassDetails(@NotNull @Positive Integer maxStudents, @NotNull ClassStatus status) {}
 

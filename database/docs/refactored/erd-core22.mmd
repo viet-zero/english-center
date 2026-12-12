@@ -1,0 +1,80 @@
+---
+config:
+  layout: elk
+  theme: neutral
+---
+erDiagram
+  direction LR
+  chung_chi
+  dang_ky_hoc
+  diem_danh
+  diem_thi
+  don_thanh_toan
+  gia_tri_bao_luu
+  giao_dich
+  hoa_don
+  hoan_tien
+  hoc_vien
+  ket_qua_cuoi_khoa
+  khoa_hoc
+  lich_hoc
+  lich_thi
+  lop_hoc
+  nguoi_dung
+  nhan_vien
+  su_dung_bao_luu
+  tai_khoan
+  tai_khoan_vai_tro
+  vai_tro
+  yeu_cau_hoc_vien
+  hoc_vien ||--o{ chung_chi : "student_id"
+  khoa_hoc ||--o{ chung_chi : "course_id"
+  nhan_vien ||--o{ chung_chi : "issued_by"
+  hoc_vien ||--o{ dang_ky_hoc : "student_id"
+  lop_hoc |o--o{ dang_ky_hoc : "class_id"
+  khoa_hoc |o--o{ dang_ky_hoc : "course_id"
+  lich_hoc ||--o{ diem_danh : "lesson_id"
+  dang_ky_hoc ||--o{ diem_danh : "enrollment_id"
+  lich_thi ||--o{ diem_thi : "exam_id"
+  dang_ky_hoc ||--o{ diem_thi : "enrollment_id"
+  hoc_vien ||--o{ don_thanh_toan : "student_id"
+  lop_hoc |o--o{ don_thanh_toan : "class_id"
+  hoa_don |o--o{ don_thanh_toan : "invoice_id"
+  nhan_vien |o--o{ don_thanh_toan : "created_by_staff_id"
+  khoa_hoc |o--o{ don_thanh_toan : "course_id"
+  dang_ky_hoc ||--o| gia_tri_bao_luu : "source_enrollment_id"
+  yeu_cau_hoc_vien ||--o| gia_tri_bao_luu : "source_request_id"
+  hoc_vien ||--o{ gia_tri_bao_luu : "student_id"
+  hoa_don ||--o{ giao_dich : "invoice_id"
+  nhan_vien |o--o{ giao_dich : "collected_by"
+  dang_ky_hoc ||--o| hoa_don : "enrollment_id"
+  hoc_vien ||--o{ hoa_don : "student_id"
+  yeu_cau_hoc_vien ||--o| hoan_tien : "request_id"
+  hoa_don ||--o{ hoan_tien : "invoice_id"
+  nhan_vien ||--o{ hoan_tien : "employee_id"
+  nguoi_dung ||--o| hoc_vien : "user_id"
+  dang_ky_hoc ||--o| ket_qua_cuoi_khoa : "enrollment_id"
+  khoa_hoc ||--o{ ket_qua_cuoi_khoa : "course_id"
+  nhan_vien ||--o{ ket_qua_cuoi_khoa : "finalized_by"
+  lop_hoc ||--o{ lich_hoc : "class_id"
+  nhan_vien |o--o{ lich_hoc : "booked_by"
+  nhan_vien |o--o{ lich_thi : "invigilator_id"
+  lop_hoc ||--o{ lich_thi : "class_id"
+  khoa_hoc ||--o{ lop_hoc : "course_id"
+  nhan_vien ||--o{ lop_hoc : "teacher_id"
+  nhan_vien |o--o{ lop_hoc : "finalized_by"
+  nhan_vien |o--o{ lop_hoc : "reviewed_by"
+  nguoi_dung ||--o| nhan_vien : "user_id"
+  gia_tri_bao_luu ||--o{ su_dung_bao_luu : "retention_id"
+  dang_ky_hoc ||--o| su_dung_bao_luu : "target_enrollment_id"
+  hoa_don ||--o{ su_dung_bao_luu : "target_invoice_id"
+  yeu_cau_hoc_vien ||--o| su_dung_bao_luu : "request_id"
+  nguoi_dung ||--o| tai_khoan : "user_id"
+  tai_khoan ||--o{ tai_khoan_vai_tro : "account_id"
+  vai_tro ||--o{ tai_khoan_vai_tro : "role_id"
+  khoa_hoc |o--o{ yeu_cau_hoc_vien : "target_course_id"
+  gia_tri_bao_luu |o--o{ yeu_cau_hoc_vien : "retention_id"
+  lop_hoc |o--o{ yeu_cau_hoc_vien : "source_class_id"
+  lop_hoc |o--o{ yeu_cau_hoc_vien : "target_class_id"
+  dang_ky_hoc ||--o{ yeu_cau_hoc_vien : "enrollment_id"
+  nhan_vien |o--o{ yeu_cau_hoc_vien : "reviewed_by"
