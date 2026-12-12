@@ -102,3 +102,13 @@ PDF: controller trả Content-Type application/pdf và Content-Disposition attac
 Bảo lưu trên UI: gửi HOLD thành công, pending tăng 0→1, mã YC-9055CB5B; đăng ký bị loại khỏi eligibility ngay để không gửi trùng. UI Đổi lớp và Học trở lại hiển thị đúng không đủ điều kiện khi không có lớp/khoản bảo lưu phù hợp. Các nhánh duyệt tài chính/học trở lại cùng/khác học phí có bằng chứng integration MySQL (DemonstrationMySqlTest), chưa được coi là đầy đủ bằng chứng browser cuối cho mọi nhánh.
 
 Trạng thái production chưa đổi: chưa push/deploy/migrate. Docker Build thực tế và smoke online thực hiện trong đợt Railway có kiểm soát sau khi đóng các gate production còn lại. Không tuyên bố toàn bộ UI đã nghiệm thu nếu chỉ có bằng chứng integration.
+
+## Nghiệm thu tài chính UI bổ sung — dataset 4ECE99
+
+- Học viên tạo đơn COUNTER HD93 100.000đ, chọn ca sáng T3-T5-T7. Đào tạo thấy đúng 1 khoản, xác nhận thu và chuyển Kế toán. Kế toán thấy dòng gọn 1 phiếu/100.000đ, mở chi tiết và xác nhận; dòng chờ biến mất, tổng thu trước/sau xác nhận vẫn 1.100.000đ, không cộng lần hai.
+- Học viên gửi CANCEL cho đăng ký HD93 chờ xếp lớp và HOLD cho GENERAL_10. Đào tạo duyệt riêng hai yêu cầu. Kế toán thấy Chờ hoàn 100.000đ/1 yêu cầu và số dư bảo lưu 100.000đ/1 khoản.
+- Tạo phiếu chi chỉ mở dialog, chưa đánh dấu hoàn. Sau chọn xác nhận và đồng ý confirm trên dữ liệu DEMO, hàng chờ 0, đã hoàn 100.000đ/1. Không có giao dịch ngân hàng thật.
+- Học viên chọn khoản bảo lưu còn hiệu lực tới 12/06/2027, đăng ký lại khóa thanh toán sau hoàn tiền. UI tính 100.000đ học phí, đối trừ 100.000đ, đóng thêm 0. Đào tạo chọn lớp 4ECE99-5 còn20 chỗ và duyệt. Sổ kế toán ghi đúng 1 đối trừ 100.000đ, số dư về0, đủ học phí.
+- Hai nhánh học phí cao/thấp hơn số dư có bằng chứng MySQL integration trong lần63/63, chưa tuyên bố thêm bằng chứng browser cho hai nhánh đó. Không lặp các test đã có bằng chứng hợp lệ.
+
+Không sửa mã nghiệp vụ trong lượt UI này. Trước push nhánh release phải xác minh service Railway chỉ theo main; push nhánh refactor không tương đương triển khai production. Migration/app deployment vẫn phải thực hiện theo cửa sổ bảo trì và backup mới.
