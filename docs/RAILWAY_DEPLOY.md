@@ -1,5 +1,8 @@
 # Triển khai English Center trên Railway
 
+> **M57 RELEASE NOTICE — 2026-12-12:** Các đoạn M38/học phần/bài nộp bên dưới mô tả phiên bản cũ. Bản refactor dùng manifest 20 migration M39–M57 (hai file M49), đã diễn tập từ backup mới. Xem `FINAL_RELEASE_2026-12-12.md` cho bằng chứng hiện tại. App cũ không tương thích schema M57: phải ngừng ghi/dừng app cũ trong bảo trì, backup mới, xác minh rồi mới migrate và deploy. Không rollback app cũ lên schema M57; không restore đè nếu đã có giao dịch mới. Không import SQL cài đặt mới vào production.
+
+
 ## Nguyên nhân và kiến trúc
 
 Bản main cũ đóng gói `src/main/resources/static/index.html` làm trang mặc định. Nội dung này có tiêu đề “Tự tin dùng tiếng Anh mỗi ngày”. Maven chưa có bước lấy frontend đã build. Khi chạy local, Vite phục vụ React trên cổng riêng nên không gặp tình trạng này.
