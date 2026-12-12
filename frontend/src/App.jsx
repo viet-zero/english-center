@@ -462,7 +462,7 @@ export default function App() {
         {page === 'teach-detail' && teacherClassTab === 'results' && <CompletionPage key={'teacher-results-'+teacherClassId} initialClass={teacherClassId} scope="teacher"
           onBackToClass={()=>go(teacherClassHref(teacherClassId))} onError={onError} />}
         {page === 'teach-detail' && teacherClassTab !== 'results' && <TeacherClassPage classId={teacherClassId} activeTab={teacherClassTab} onTabChange={tab => go(teacherClassHref(teacherClassId, tab))}
-          onOpenResults={id=>{if(!canLeaveTeacherClass())return;setTeacherClassDirty(false);go(routeFor('TEACHER','results'),{state:{context:{key:'results',id,returnTo:teacherClassHref(id)}}});}}
+          onOpenResults={id=>{if(!canLeaveTeacherClass())return;setTeacherClassDirty(false);setError('');go(routeFor('TEACHER','results'),{state:{context:{key:'results',id,returnTo:teacherClassHref(id)}}});}}
           onDirtyChange={setTeacherClassDirty} onBack={() => { setTeacherClassDirty(false); go(routeFor('TEACHER', 'teach')); }} onError={onError} />}
         {page === 'payment' && <CollectionsPage key="collections" onError={onError} />}
         {page === 'online' && <OnlineReconciliationPage onError={onError} />}

@@ -19,6 +19,12 @@ function mockApi(t, steps) {
 
 const csrf = token => ({ path: '/auth/csrf', body: { headerName: 'X-CSRF-TOKEN', token } });
 
+test('teacher receives the exam timing explanation instead of a permission error', async t => {
+  const message='Kỳ thi chưa kết thúc. Chỉ lưu điểm sau giờ kết thúc kỳ thi.';
+  mockApi(t,[csrf('grade'),{path:'/academics/teacher/classes/class/exams/exam/grades/enrollment',method:'PUT',status:409,body:{detail:message}}]);
+  await assert.rejects(api.grade('class','exam','enrollment',{score:0}),{status:409,message});
+});
+
 test('student logs in and opens checkout and reads the paid invoice', async t => {
   mockApi(t, [
     csrf('before-login'),

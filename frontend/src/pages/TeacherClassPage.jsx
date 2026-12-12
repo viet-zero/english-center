@@ -1,4 +1,5 @@
 import { validScore } from '../services/scoreRules.js';
+import { gradeEntryIssue, mergeGradeRefresh } from '../services/gradeEntry.js';
 import NumericInput from '../components/NumericInput.jsx';
 import { request } from '../services/api.js';
 import React, { useEffect, useState } from 'react';
@@ -35,6 +36,8 @@ export default function TeacherClassPage({ classId, activeTab = 'overview', onTa
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
+  const [gradeError, setGradeError] = useState('');
+  const [gradeClock, setGradeClock] = useState(() => new Date());
   const [historyTerm, setHistoryTerm] = useState('');
   const [historyType, setHistoryType] = useState('');
   const [historyStatus, setHistoryStatus] = useState('');
@@ -43,6 +46,12 @@ export default function TeacherClassPage({ classId, activeTab = 'overview', onTa
   const [historySort, setHistorySort] = useState('newest');
 
   useEffect(() => { onDirtyChange?.(hasUnsavedChanges); }, [hasUnsavedChanges, onDirtyChange]);
+  useEffect(() => {
+    if (tab !== 'grades') return;
+    setGradeClock(new Date());
+    const timer = setInterval(() => setGradeClock(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, [tab]);
   useEffect(() => {
     if (!hasUnsavedChanges) return;
     const warnBeforeUnload = event => { event.preventDefault(); event.returnValue = ''; };
@@ -126,6 +135,8 @@ export default function TeacherClassPage({ classId, activeTab = 'overview', onTa
   const examMax = classroom.endDate + 'T23:59';
   const completion = classroom.totalLessons ? Math.round(100 * classroom.completedLessons / classroom.totalLessons) : 0;
   const gradeFor = (exam, student) => view.grades.find(item => item.exam_id === exam && item.enrollment_id === student);
+  const selectedExam = view.exams.find(exam => exam.id === examId);
+  const gradeIssue = gradeEntryIssue(classroom, selectedExam, gradeClock);
   const classExamStatus=exam=>examStatus(exam,new Date(classroom.businessNow||Date.now()));
   const historySource = { classroom, lessons: view.lessons, exams: view.exams, placementHistory: view.placementHistory ?? [] };
   const historyEntries = filterTeacherHistory(buildTeacherHistory(historySource, classExamStatus), {
@@ -230,7 +241,9 @@ export default function TeacherClassPage({ classId, activeTab = 'overview', onTa
     {tab === 'grades' && <section className="detail-section">
       <h2>Nhập điểm</h2><p>Lưu điểm cho từng học viên. Gửi bảng điểm trong mục Kết quả khi đã đủ điều kiện.</p>
       {!view.exams.length && <p>Chưa có kỳ thi. <button onClick={() => chooseTab('exams')}>Tạo kỳ thi</button></p>}
-      <label>Kỳ thi<select value={examId} onChange={event => {if(discardUnsavedChanges())setExamId(event.target.value);}}>
+      {gradeError && <p role="alert">{gradeError}</p>}
+      {examId && gradeIssue && <p role="status">{gradeIssue}{selectedExam?.ends_at && <> Giờ kết thúc: {selectedExam.ends_at}.</>}</p>}
+      <label>Kỳ thi<select value={examId} onChange={event => {if(discardUnsavedChanges()){setExamId(event.target.value);setGradeError('');}}}>
         <option value="">Chọn kỳ thi</option>{view.exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title} · {exam.starts_at}</option>)}
       </select></label>
       {examId && <PaginatedTable label="Bảng điểm học viên" rows={view.students} empty="Lớp chưa có học viên."
@@ -244,18 +257,28 @@ export default function TeacherClassPage({ classId, activeTab = 'overview', onTa
           return <tr key={student.id}><td>{student.studentCode}</td><td>{student.full_name}</td>
             {skills.map(k=><td key={k}><NumericInput  aria-label={names[k]+' · '+student.full_name}
               min={model==='TOEIC_LR'?5:0} max={model==='TOEIC_LR'?495:model==='IELTS'?9:10}
-              step={model==='TOEIC_LR'?5:model==='IELTS'?0.5:0.01} disabled={!!classroom.finalizedAt || !!classroom.submittedAt}
+              step={model==='TOEIC_LR'?5:model==='IELTS'?0.5:0.01} disabled={busy || !!gradeIssue}
               value={current[k] ?? ''} onChange={e=>{
                 const record={...current,exam_id:examId,enrollment_id:student.id,[k]:e.target.value};
                 setView(prev=>({...prev,grades:[...prev.grades.filter(g=>g.exam_id!==examId || g.enrollment_id!==student.id),record]}));
                 setDirtyGrades(prev=>new Set(prev).add(gradeKey));
               }}/></td>)}
             <td>{ready?total:'Chưa đủ điểm'}</td>
-            <td><button type="button" disabled={busy || !dirtyGrades.has(gradeKey) || !ready || !!classroom.finalizedAt || !!classroom.submittedAt} onClick={()=>run(async()=>{
+            <td><button type="button" title={gradeIssue || undefined} disabled={busy || !dirtyGrades.has(gradeKey) || !ready || !!gradeIssue} onClick={()=>run(async()=>{
+              setGradeError('');
+              try {
               await api.grade(classId,examId,student.id,Object.fromEntries(skills.map(k=>[k,Number(current[k])])));
-              const fresh=await api.academicClass('teacher',classId);
-              setView(prev=>({...fresh,grades:[...fresh.grades.filter(g=>!dirtyGrades.has(g.exam_id+':'+g.enrollment_id) || g.enrollment_id===student.id),...prev.grades.filter(g=>dirtyGrades.has(g.exam_id+':'+g.enrollment_id) && g.enrollment_id!==student.id)]}));
+              } catch (error) {
+                setGradeError(error.message || 'Chưa lưu được điểm. Điểm bạn nhập vẫn được giữ trên màn hình.');
+                throw error;
+              }
               setDirtyGrades(prev=>{const next=new Set(prev);next.delete(gradeKey);return next;});
+              try {
+                const fresh=await api.academicClass('teacher',classId);
+                setView(prev=>({...fresh,grades:mergeGradeRefresh(fresh.grades,prev.grades,dirtyGrades,gradeKey)}));
+              } catch {
+                setGradeError('Điểm đã được lưu, nhưng chưa tải lại được bảng điểm. Hãy mở lại lớp để kiểm tra.');
+              }
             },'Đã lưu điểm.',false)}>Lưu điểm</button></td>
           </tr>;
         }} />}

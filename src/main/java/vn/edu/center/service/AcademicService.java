@@ -234,9 +234,12 @@ public class AcademicService {
     public void grade(String teacher, String classId, String examId, String enrollmentId, Map<String,BigDecimal> components) {
         requireTeacher(teacher, classId, true);
         requireEnrollment(classId, enrollmentId);
-        if (sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT id FROM lich_thi WHERE id = ? AND class_id = ? AND ends_at<=?",false),
-                String.class, examId, classId,businessTime.now(classId)).isEmpty()) {
-            throw forbidden();
+        var examEnds = sql.queryForList(new DemoScopeService(sql).scopeRead(
+                "SELECT ends_at FROM lich_thi WHERE id = ? AND class_id = ?",false),
+                LocalDateTime.class, examId, classId);
+        if (examEnds.isEmpty()) throw forbidden();
+        if (examEnds.getFirst().isAfter(businessTime.now(classId))) {
+            throw new IllegalStateException("Kỳ thi chưa kết thúc. Chỉ lưu điểm sau giờ kết thúc kỳ thi.");
         }
         String model = sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT grading_model FROM lop_hoc WHERE id=?",false), String.class,classId);
         BigDecimal score = AssessmentScore.calculate(model, components);
