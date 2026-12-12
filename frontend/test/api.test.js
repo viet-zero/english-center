@@ -118,3 +118,24 @@ test('checkout coupon is sent as a code and the server supplies discounted prici
   assert.equal(order.amount, 8000);
   assert.equal(order.discountAmount, 2000);
 });
+
+test('Test mode broadcasts server-confirmed state and does not broadcast rejected changes', async t => {
+  const previous = globalThis.window;
+  const target = new EventTarget();
+  globalThis.window = target;
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  const events = [];
+  target.addEventListener('completion-test-mode-changed', event => events.push(event.detail));
+  const state = { available: true, enabled: true };
+  mockApi(t, [
+    csrf('test-mode'),
+    { path: '/admin/completion-test-mode', method: 'PUT', body: state,
+      check: options => assert.deepEqual(JSON.parse(options.body), { enabled: true }) },
+    csrf('test-mode-rejected'),
+    { path: '/admin/completion-test-mode', method: 'PUT', status: 403 },
+  ]);
+  assert.deepEqual(await api.setCompletionTestMode(true), state);
+  assert.deepEqual(events, [state]);
+  await assert.rejects(api.setCompletionTestMode(false), error => error.status === 403);
+  assert.deepEqual(events, [state]);
+});

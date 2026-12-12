@@ -108,7 +108,7 @@ export const api = {
     new URLSearchParams({ from, to, q, page })),
   revenueInvoice: invoiceId => request('/accounting/revenue/invoices/' + id(invoiceId)),
   completionTestMode: () => request('/admin/completion-test-mode'),
-  setCompletionTestMode: enabled => json('/admin/completion-test-mode', { enabled }, 'PUT'),
+  setCompletionTestMode: async enabled => { const result = await json('/admin/completion-test-mode', { enabled }, 'PUT'); window.dispatchEvent(new CustomEvent('completion-test-mode-changed', { detail: result })); return result; },
   completionClasses: scope => request((scope === 'training' ? '/training' : '/academics/teacher') + '/completion/classes'),
   completionClass: (scope, classId) => request((scope === 'training' ? '/training' : '/academics/teacher') + '/completion/classes/' + id(classId)),
   completionPolicy: (classId, data) => json('/training/completion/classes/' + id(classId) + '/policy', data, 'PUT'),

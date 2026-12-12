@@ -1,16 +1,16 @@
 import React,{useEffect,useState} from 'react';
-import {request,json} from '../services/api.js';
+import {api,request,json} from '../services/api.js';
 const stages=[['BEFORE','Chưa khai giảng'],['START','Bắt đầu khóa học'],['LEARNING','Đang học'],['MIDPOINT','Giữa khóa'],['SCHEDULE_END','Kết thúc lịch học'],['EXAMS_END','Kết thúc kỳ thi']];
 const roles={ADMIN:'Quản trị viên',TRAINING_STAFF:'Đào tạo',ACCOUNTANT:'Kế toán',TEACHER:'Giảng viên',STUDENT:'Học viên'};
 export default function DemonstrationPage(){
  const [view,setView]=useState(null),[selected,setSelected]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[prepared,setPrepared]=useState(null);
  async function refresh(){const data=await request('/admin/demo');setView(data);setSelected(id=>data.classes.some(c=>c.id===id)?id:data.classes[0]?.id??'');}
- useEffect(()=>{refresh().catch(e=>setError(e.message));},[]);
+ useEffect(()=>{const reload=()=>refresh().catch(e=>setError(e.message));reload();window.addEventListener('completion-test-mode-changed',reload);return()=>window.removeEventListener('completion-test-mode-changed',reload);},[]);
  async function run(work,success){if(busy)return;setBusy(true);setError('');setMessage('');try{await work();await refresh();setMessage(success);}catch(e){setError(e.message);}finally{setBusy(false);}}
  const classroom=view?.classes.find(c=>c.id===selected);
  return <section className="panel demo-page"><header className="demo-heading"><div><h1>Trình diễn đồ án</h1><p>Thời gian chỉ áp dụng cho lớp DEMO được chọn. Điểm và học phí vẫn được kiểm tra bình thường.</p></div><button className="outline" disabled={busy} onClick={()=>run(refresh,'Đã tải lại.')}>Tải lại</button></header>
  {error&&<p className="notice" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
- {view&&<><div className="action-row"><button disabled={busy} onClick={()=>run(()=>json('/admin/completion-test-mode',{enabled:!view.enabled},'PUT'),view.enabled?'Đã tắt điều khiển Test.':'Đã bật điều khiển Test.')}>{view.enabled?'Tắt chế độ Test':'Bật chế độ Test'}</button>
+ {view&&<><div className="action-row"><button disabled={busy} onClick={()=>run(()=>api.setCompletionTestMode(!view.enabled),view.enabled?'Đã tắt điều khiển Test.':'Đã bật điều khiển Test.')}>{view.enabled?'Tắt chế độ Test':'Bật chế độ Test'}</button>
  {view.canPrepare&&<button className="outline" disabled={busy||!view.enabled} onClick={()=>run(async()=>{const result=await json('/admin/demo/datasets',{});setPrepared(result);setSelected(result.classes[0].id);},'Đã chuẩn bị bộ demo riêng. Hãy ghi lại các tài khoản bên dưới.')}>Chuẩn bị bộ demo mới</button>}</div>
  {!view.enabled&&<p className="demo-hint">Bật chế độ Test để chuyển giai đoạn hoặc ghi nhận thanh toán giả lập. Tắt Test không xóa dữ liệu và không làm thời gian lớp quay lùi.</p>}
  {prepared&&<section className="completion-box"><h2>{prepared.name}</h2><p>Ghi lại tài khoản trước khi rời trang. Mật khẩu chỉ hiển thị trong lần tạo này.</p><div className="table-scroll"><table><thead><tr><th>Vai trò</th><th>Số điện thoại</th><th>Mật khẩu demo</th></tr></thead><tbody>{prepared.accounts.map(a=><tr key={a.role}><td>{roles[a.role]}</td><td>{a.phone}</td><td><code>{a.password}</code></td></tr>)}</tbody></table></div></section>}

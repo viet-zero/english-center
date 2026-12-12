@@ -112,3 +112,15 @@ Trạng thái production chưa đổi: chưa push/deploy/migrate. Docker Build t
 - Hai nhánh học phí cao/thấp hơn số dư có bằng chứng MySQL integration trong lần63/63, chưa tuyên bố thêm bằng chứng browser cho hai nhánh đó. Không lặp các test đã có bằng chứng hợp lệ.
 
 Không sửa mã nghiệp vụ trong lượt UI này. Trước push nhánh release phải xác minh service Railway chỉ theo main; push nhánh refactor không tương đương triển khai production. Migration/app deployment vẫn phải thực hiện theo cửa sổ bảo trì và backup mới.
+
+## Online acceptance and demo UI correction — 2026-12-12
+
+Production QA used only synthetic dataset C1AFE2. All five roles logged in successfully. Student checkout rejected overlapping study days. Admin recorded a mock payment of 100,000 VND; student payment history shows PAID and the order left the pending list. Closing an unpaid QR intentionally cancels it: keep the student QR open and use a separate authenticated Admin browser profile when demonstrating.
+
+Teacher saved attendance, created a final exam, saved four scores (8, 8, 4, 8) and submitted results. Admin moved the class clock to EXAMS_END. Training finalized grades, completed the class and issued two eligible certificates. Low-score and unpaid students were excluded. Student saw CC6 at 8/10 and read-all cleared the bell immediately. Student navigation to the Admin demonstration URL showed the student portal, with no Admin controls.
+
+Accountant demo portal and refund/retention/offset empty states loaded successfully and showed only dataset records. Full refund/retention/cash workflows retain earlier local acceptance evidence; they are not newly claimed as end-to-end online tests here. New paid registration remains unassigned because requested Tue/Thu/Sat does not match the existing Mon/Wed/Fri demo class; UI correctly offers creating a suitable class.
+
+Read-only production totals after QA: report_giao_dich = 5 real transactions / 18,000 VND; report_hoan_tien = 0 / 0 VND. Demo payment did not inflate real revenue.
+
+Small frontend correction: broadcast server-confirmed Test state to sidebar and demonstration page; correct stale Test confirmation wording; show a disabled “Chờ Admin ghi nhận” action for mock QR instead of sending a bank-transfer report for a QR without bank payment code. No backend, schema, migration, real-payment or credential changes. Frontend tests 24/24 and production frontend build passed. Prior backend 63/63 remains applicable unchanged. PDF browser download remains unverified because the browser client blocked it; backend PDF tests passed earlier. Email retest was waived by the user.

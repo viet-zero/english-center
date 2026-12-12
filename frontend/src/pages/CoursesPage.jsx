@@ -398,7 +398,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
         </>}
         {deadline !== null && <PaymentCountdown deadline={deadline} busy={busy} onExpire={() => closePayment({ expired: true })} />}
         <div className="action-row">
-          <button type="button" disabled={busy} onClick={confirmPayment}>Đã thanh toán</button>
+          <button type="button" disabled={busy || demoQr} onClick={confirmPayment}>{demoQr ? 'Chờ Admin ghi nhận' : 'Đã thanh toán'}</button>
           <button type="button" className="outline" disabled={busy} onClick={() => closePayment({ cancel: true })}>Hủy đơn</button>
         </div>
         {paymentError && <p role="alert">{paymentError}</p>}

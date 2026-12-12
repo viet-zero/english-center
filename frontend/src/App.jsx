@@ -245,6 +245,16 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if (role !== 'ADMIN') return;
+    const sync = event => {
+      setCompletionTestAvailable(Boolean(event.detail.available));
+      setCompletionTestMode(Boolean(event.detail.enabled));
+      setCompletionTestModeError('');
+    };
+    window.addEventListener('completion-test-mode-changed', sync);
+    return () => window.removeEventListener('completion-test-mode-changed', sync);
+  }, [role]);
   if (resetToken) return <>
     <header><div className="header-inner"><div className="brand"><img className="brand-logo" src="/red-english-logo.png?v=2" alt="Red English" width="1254" height="1254" /></div></div></header>
     <main><PasswordRecoveryPage token={resetToken} onBack={() => {
@@ -284,7 +294,7 @@ export default function App() {
     }
     const enabled = !completionTestMode;
     const prompt = enabled
-      ? 'Bật Test cho toàn hệ thống? Khi chốt lớp, mọi học viên sẽ được điểm tối đa và nhận chứng chỉ.'
+      ? 'Bật điều khiển trình diễn cho dữ liệu DEMO? Điểm, học phí và điều kiện cấp chứng nhận vẫn được kiểm tra.'
       : 'Tắt Test? Kết quả và chứng chỉ đã tạo sẽ không bị xóa.';
     if (!window.confirm(prompt)) return;
     setSavingCompletionTestMode(true);
