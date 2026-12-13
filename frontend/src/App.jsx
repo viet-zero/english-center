@@ -40,8 +40,8 @@ import { parseTeacherClassRoute, teacherClassHref } from './services/teacherClas
 const menus = {
   STUDENT: ['Học viên', [['overview', 'Tổng quan'], ['orders', 'Khóa học của tôi'], ['courses', 'Đăng ký khóa học'], ['week', 'Lịch học & Lớp của tôi'],
     
-    ['history', 'Lịch sử thanh toán'], ['paid', 'Đã thanh toán'],
-    ['notifications', 'Thông báo'], ['tuition', 'Học phí'], ['requests', 'Yêu cầu học vụ'], ['study', 'Lớp của tôi'], ['results', 'Kết quả và chứng chỉ'], ['mock-sessions', 'Thi thử theo khóa']]],
+    ['history', 'Lịch sử thanh toán'],
+    ['notifications', 'Thông báo'], ['tuition', 'Học phí'], ['requests', 'Yêu cầu học vụ'], ['results', 'Kết quả và chứng chỉ'], ['mock-sessions', 'Thi thử theo khóa']]],
   TEACHER: ['Giảng viên', [['week', 'Thời khóa biểu'], ['teach', 'Lớp giảng dạy'], ['results', 'Kết quả'], ['mock-sessions', 'Thi thử theo khóa'], ['notifications', 'Thông báo']]],
   TRAINING_STAFF: ['Đào tạo', [['my-work', 'Lịch làm việc của tôi'], ['week', 'Lịch giảng dạy'], ['catalog', 'Danh mục đào tạo'], ['rooms', 'Xếp phòng'], ['exams', 'Lịch thi'], ['registrations', 'Đăng ký khóa học'], ['placement', 'Xếp lớp theo ca'], ['requests', 'Duyệt yêu cầu học viên'], ['results', 'Chốt kết quả cuối khóa'], ['create-student', 'Tạo tài khoản học viên'], ['mock-sessions', 'Thi thử theo khóa'], ['notifications', 'Thông báo']]],
   ACCOUNTANT: ['Kế toán', [['payment', 'Ghi nhận học phí'], ['requests', 'Hoàn tiền & bảo lưu'], ['revenue', 'Báo cáo doanh thu và tài chính'], ['invoice-lookup', 'Tra cứu hóa đơn'], ['online', 'Giao dịch và đối soát online'], ['notifications', 'Thông báo'], ['profile', 'Hồ sơ']]],
@@ -309,7 +309,7 @@ export default function App() {
   }
   const links = role ? [...menus[role][1], ['password', role === 'STUDENT' ? 'Hồ sơ & Đổi mật khẩu' : 'Đổi mật khẩu']] : [];
   const path = segments.filter(Boolean).join('/');
-  const currentPath = role === 'STUDENT' && path === 'lich-su-thanh-toan/cho-thanh-toan' ? studentPaths.history : path;
+  const currentPath = role === 'STUDENT' && ['lich-su-thanh-toan/cho-thanh-toan', studentPaths.paid].includes(path) ? studentPaths.history : role === 'STUDENT' && path === studentPaths.study ? studentPaths.week : path;
   const teacherClassRoute = role === 'TEACHER' ? parseTeacherClassRoute(location.pathname) : null;
   const teacherClassId = teacherClassRoute?.classId ?? null;
   const teacherClassTab = teacherClassRoute?.tab ?? null;
@@ -324,7 +324,8 @@ export default function App() {
   }
 
   function navigate(key, id, keepOrder = false) {
-    if (!links.some(([value]) => value === key)) return;
+    const target = role === 'STUDENT' && key === 'tuition' ? 'history' : role === 'STUDENT' && key === 'study' ? 'week' : key;
+    if (!links.some(([value]) => value === target)) return;
     if (!canLeaveTeacherClass()) return;
     setTeacherClassDirty(false);
     if (mobileMenu) closeMobileMenu();
@@ -332,7 +333,7 @@ export default function App() {
     setError('');
     if (key === 'tuition') setInvoiceId(id ?? '');
     if (!keepOrder) setSelectedOrder(null);
-    const target = role === 'STUDENT' && key === 'tuition' ? 'history' : role === 'STUDENT' && key === 'study' ? 'week' : key;
+
     go(routeFor(role, target), { state: { context: id == null ? null : { key, id }, backToOrder: keepOrder } });
   }
 
