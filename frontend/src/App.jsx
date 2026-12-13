@@ -452,7 +452,7 @@ export default function App() {
             onNavigate={(key, id) => navigate(key, id, true)} onError={onError} />
         </div>}
         {page === 'courses' && <CoursesPage key={context?.id?.courseId ?? 'catalog'} initialCourse={context?.id?.courseId} openedOrder={context?.key === 'courses' && typeof context.id === 'string' ? context.id : null}
-          onInvoice={id => navigate('tuition', id, backToOrder)} onError={onError} />}
+          onInvoice={id => navigate('tuition', id, backToOrder)} onViewPayments={() => navigate('history')} onError={onError} />}
         {page === 'history' && context?.key === 'tuition' && <ActionDialog title="Hóa đơn học phí"
           onClose={() => navigate('history')}>
           <TuitionPage invoiceId={context.id} onInvoice={setInvoiceId} onError={onError} />

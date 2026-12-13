@@ -26,7 +26,7 @@ async function submittedCourseIds(status, signal) {
   }
 }
 
-export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onError }) {
+export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onViewPayments, onError }) {
   const [demo, setDemo] = useState(false);
   const [selfConfirm, setSelfConfirm] = useState(false);
   const [courses, setCourses] = useState([]);
@@ -34,8 +34,8 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   const [submitted, setSubmitted] = useState([]);
   const [catalogLoadError, setCatalogLoadError] = useState('');
   const [registrationReady, setRegistrationReady] = useState(false);
-  const availableCourses = courses.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false
-    && Number(item.tuition) > 0 && !registered.includes(item.id) && !submitted.includes(item.id));
+  const visibleCourses = courses.filter(item => item.status === 'ACTIVE' && item.catalogListed !== false
+    && !registered.includes(item.id));
   const [courseId, setCourseId] = useState(initialCourse ?? '');
   const [couponCode, setCouponCode] = useState('');
   const [couponOptions, setCouponOptions] = useState([]);
@@ -44,9 +44,17 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   const [preferredSchedule, setPreferredSchedule] = useState('');
   const preferredDays = scheduleGroups.find(group => group.id === preferredSchedule)?.days ?? [];
   const [coursePage, setCoursePage] = useState(1);
-  const pageCount = Math.max(1, Math.ceil(availableCourses.length / 20));
+  const pageCount = Math.max(1, Math.ceil(visibleCourses.length / 20));
   const currentPage = Math.min(coursePage, pageCount);
-  const selectedCourse = availableCourses.find(course => course.id === courseId);
+  const selectedCourse = visibleCourses.find(course => course.id === courseId);
+  const selectedCoursePending = Boolean(selectedCourse && submitted.includes(selectedCourse.id));
+  const registrationBlockReason = !selectedCourse ? '' : selectedCoursePending
+    ? 'Khóa học này đã có đơn chờ xử lý. Xem lịch sử thanh toán để theo dõi, không cần tạo đơn mới.'
+    : !(Number(selectedCourse.tuition) > 0)
+      ? 'Khóa học chưa công bố học phí. Bạn có thể xem thông tin và đăng ký sau khi Đào tạo cập nhật.' : '';
+  const canRegisterSelected = Boolean(selectedCourse && registrationReady && !registrationBlockReason);
+  const courseAvailability = course => submitted.includes(course.id) ? 'Đã có đơn chờ xử lý'
+    : Number(course.tuition) > 0 ? 'Có thể đăng ký' : 'Chưa công bố học phí';
   const selectedCoupon = couponOptions.find(option => option.code === couponCode);
   const dueAfterDiscount = selectedCourse
     ? Math.max(0, Number(selectedCourse.tuition) - Number(selectedCoupon?.discountAmount ?? 0)) : 0;
@@ -185,7 +193,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   useEffect(() => { refreshCatalog(); }, [refreshCatalog]);
 
   useEffect(() => {
-    if (!courseId || !selectedCourse) {
+    if (!courseId || !selectedCourse || !canRegisterSelected) {
       setCouponOptions([]);
       setCouponCode('');
       setCouponLoading(false);
@@ -201,7 +209,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     }).catch(error => { if (!controller.signal.aborted) onError(error); })
       .finally(() => { if (!controller.signal.aborted) setCouponLoading(false); });
     return () => controller.abort();
-  }, [courseId, selectedCourse?.id, onError]);
+  }, [courseId, selectedCourse?.id, canRegisterSelected, onError]);
 
   async function load(loader) {
     setBusy(true);
@@ -241,7 +249,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   }
 
   function beginRegistration(method) {
-    if (!registrationReady) return;
+    if (!canRegisterSelected) return;
     load(async () => {
       const check = await api.courseScheduleCheck(courseId, preferredShift, preferredDays);
       if (check.conflicts.length) setSchedulePrompt({ ...check, method });
@@ -290,7 +298,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
   function requestCounterInvoice() {
     load(async () => {
       const checkout = await api.openCourseCounter(counterDraft.courseId, counterDraft.preferredShift, counterDraft.preferredDays, counterDraft.couponCode);
-      setRegistered(previous => previous.includes(courseId) ? previous : [...previous, courseId]);
+      setSubmitted(previous => previous.includes(counterDraft.courseId) ? previous : [...previous, counterDraft.courseId]);
       setCounterDraft(null);
       openPayment(checkout);
     });
@@ -313,29 +321,41 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     {catalogLoadError && <div className="notice" role="alert"><p>{catalogLoadError}</p>
       <button type="button" disabled={busy} onClick={refreshCatalog}>{busy ? 'Đang tải…' : 'Thử tải lại'}</button></div>}
     <div className="registration-picker"><SearchableSelect label="Khóa học" value={courseId} placeholder="Gõ tên hoặc mã khóa" disabled={busy || !registrationReady}
-      onChange={chooseCourse} options={availableCourses.map(course => ({
+      onChange={chooseCourse} options={visibleCourses.map(course => ({
         value: course.id, search: course.id,
-        label: (/^[A-Z]+-\d+$/.test(course.id) ? course.id + ' · ' : '') + course.name,
+        label: (/^[A-Z]+-\d+$/.test(course.id) ? course.id + ' · ' : '') + course.name + ' · ' + courseAvailability(course),
       }))} /></div>
     {!selectedCourse && !busy && <section className="detail-section">
-      {availableCourses.length === 0 ? catalogLoadError ? null : <p>Không có khóa học mới để đăng ký.</p> : <div className="course-gallery">
-        {availableCourses.slice((currentPage - 1) * 20, currentPage * 20).map(item => <article className="course-tile registration-card" key={item.id}>
+      {!catalogLoadError && visibleCourses.length > 0 && <p>Có {visibleCourses.length} khóa học chưa đăng ký. Chọn khóa để xem thông tin và trạng thái.</p>}
+      {visibleCourses.length === 0 ? catalogLoadError ? null : <p>Không có khóa học mới để đăng ký.</p> : <div className="course-gallery registration-gallery">
+        {visibleCourses.slice((currentPage - 1) * 20, currentPage * 20).map(item => <article className="course-tile registration-card" key={item.id}>
           <CourseCover src={item.imageUrl} />
           <div className="course-tile-body">
             <h2><button type="button" className="registration-card-link" onClick={() => chooseCourse(item.id)}>{item.name}</button></h2>
             {item.description && <p>{item.description}</p>}
-            <strong>{item.tuition == null ? 'Chưa công bố học phí' : money(item.tuition)}</strong>
+            <strong>{Number(item.tuition) > 0 ? money(item.tuition) : 'Chưa công bố học phí'}</strong>
+            {(submitted.includes(item.id) || Number(item.tuition) > 0) && <span className="registration-availability">{courseAvailability(item)}</span>}
           </div>
         </article>)}
       </div>}
-      {availableCourses.length > 20 && <div className="action-row pager">
+      {visibleCourses.length > 20 && <div className="action-row pager">
         <button className="secondary" disabled={currentPage === 1} onClick={() => setCoursePage(currentPage - 1)}>Trang trước</button>
         <span>Trang {currentPage}/{pageCount}</span>
         <button className="secondary" disabled={currentPage >= pageCount}
           onClick={() => setCoursePage(currentPage + 1)}>Trang sau</button>
       </div>}
     </section>}
-    {selectedCourse && <div className="registration-options">
+    {selectedCourse && <section className="registration-selection" aria-label="Khóa học đang xem">
+      <CourseCover src={selectedCourse.imageUrl} />
+      <div><h2>{selectedCourse.name}</h2><p>{courseAvailability(selectedCourse)}</p></div>
+      <button type="button" className="outline" disabled={busy} onClick={() => chooseCourse('')}>Chọn khóa khác</button>
+      {registrationBlockReason && <div className="registration-blocked" role="status">
+        <p>{registrationBlockReason}</p>
+        {selectedCourse.description && <p>{selectedCourse.description}</p>}
+        {selectedCoursePending && onViewPayments && <button type="button" className="outline" onClick={onViewPayments}>Xem lịch sử thanh toán</button>}
+      </div>}
+    </section>}
+    {selectedCourse && !registrationBlockReason && <div className="registration-options">
     {selectedCourse?.description && <p>{selectedCourse.description}</p>}
     {selectedCourse && <p>{selectedCourse.tuition == null ? 'Đào tạo chưa thiết lập học phí.' :
       'Học phí trọn khóa ' + money(selectedCourse.tuition)}</p>}
@@ -363,8 +383,8 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onE
     </fieldset>}
     {selectedCourse && (!preferredShift || !preferredSchedule) && <small>Chọn { [!preferredShift && 'ca học', !preferredSchedule && 'lịch học'].filter(Boolean).join(' và ') } để thanh toán.</small>}
     {selectedCourse && <div className="action-row detail-section">
-      <button disabled={busy || !registrationReady || !preferredShift || !preferredSchedule || !(Number(selectedCourse.tuition) > 0)} onClick={() => beginRegistration('online')}>Thanh toán học phí</button>
-      <button className="outline" disabled={busy || !registrationReady || !preferredShift || !preferredSchedule || !(Number(selectedCourse.tuition) > 0)}
+      <button disabled={busy || !canRegisterSelected || !preferredShift || !preferredSchedule} onClick={() => beginRegistration('online')}>Thanh toán học phí</button>
+      <button className="outline" disabled={busy || !canRegisterSelected || !preferredShift || !preferredSchedule}
         onClick={() => beginRegistration('counter')}>Đã thanh toán tại quầy</button>
     </div>}
     </div>}

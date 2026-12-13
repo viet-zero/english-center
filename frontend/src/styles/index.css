@@ -847,6 +847,22 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .registration-options .schedule-radio { flex: 0 1 auto; padding: .3rem .55rem; font-size: .9rem; }
 .registration-options > .action-row { margin-top: .2rem; }
 
+/* Keep catalog cards compact even when only one course remains. */
+.registration-gallery { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); align-items: stretch; }
+.registration-gallery .registration-card { min-width: 0; }
+.registration-gallery .registration-card > img { max-height: 11rem; }
+.registration-availability { color: var(--muted); font-size: .9rem; }
+.registration-selection { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; align-items: center; gap: .85rem; max-width: 46rem; margin-top: 1rem; }
+.registration-selection > img { width: 8rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .5rem; }
+.registration-selection h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+.registration-selection p { margin: .25rem 0; }
+.registration-blocked { grid-column: 1 / -1; padding: .8rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--selected); }
+.registration-blocked button { margin-top: .5rem; }
+@media (max-width: 36rem) {
+  .registration-selection { grid-template-columns: 6rem minmax(0, 1fr); }
+  .registration-selection > img { width: 6rem; }
+  .registration-selection > button { grid-column: 1 / -1; justify-self: start; }
+}
 .registration-card { position: relative; }
 .registration-card .registration-card-link { padding: 0; min-height: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; }
 .registration-card-link::after { content: ''; position: absolute; inset: 0; cursor: pointer; }
