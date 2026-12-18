@@ -31,7 +31,7 @@ public class PasswordResetController {
         return Map.of("phone",identity.phone());
     }
 
-    public record Forgot(@NotBlank @jakarta.validation.constraints.Pattern(regexp="[0-9]{9,15}") String phone) {}
+    public record Forgot(@NotBlank @jakarta.validation.constraints.Pattern(regexp=vn.edu.center.validation.PhoneNumbers.PATTERN, message=vn.edu.center.validation.PhoneNumbers.MESSAGE) String phone) {}
     public record Reset(@NotBlank @jakarta.validation.constraints.Pattern(regexp="[A-Za-z0-9_-]{43}") String token,
             @NotBlank @Size(min=8,max=72) String newPassword,
             @NotBlank @Size(max=72) String confirmPassword) {

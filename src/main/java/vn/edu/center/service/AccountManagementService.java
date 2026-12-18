@@ -107,7 +107,7 @@ public class AccountManagementService {
 
     public record Update(
             @NotBlank @Size(max = 150) String fullName,
-            @Pattern(regexp = "(?:[0-9]{9,15})?", message = "Số điện thoại cần có từ 9 đến 15 chữ số.") String phone,
+            @NotBlank(message=vn.edu.center.validation.PhoneNumbers.MESSAGE) @Pattern(regexp=vn.edu.center.validation.PhoneNumbers.PATTERN, message=vn.edu.center.validation.PhoneNumbers.MESSAGE) String phone,
             @Email @Size(max = 254) String email,
             @Size(max = 20) String identityNumber,
             @NotBlank @Pattern(regexp = "ACTIVE|LOCKED") String status,

@@ -1,3 +1,4 @@
+import PhoneField, { validPhone, phoneMessage } from '../components/PhoneField.jsx';
 import React, { useEffect, useState } from 'react';
 import ActionDialog from '../components/ActionDialog.jsx';
 import { api } from '../services/api.js';
@@ -83,6 +84,8 @@ export default function AccountsPage({ initialId, onError }) {
       setFormError('Chọn ít nhất một vai trò cho tài khoản.');
       return;
     }
+    const phone = data.get('phone').trim();
+    if (!validPhone(phone)) { setFormError(phoneMessage); return; }
     const fullName = data.get('fullName').trim();
     if (!fullName) {
       setFormError('Nhập họ và tên.');
@@ -91,7 +94,7 @@ export default function AccountsPage({ initialId, onError }) {
     setBusy(true);
     try {
       await api.updateAccount(selected.id, {
-        fullName, phone: data.get('phone'), email: data.get('email'),
+        fullName, phone, email: data.get('email'),
         identityNumber: data.get('identityNumber'), status: data.get('status'),
         roles, version: selected.version,
       });
@@ -126,8 +129,7 @@ export default function AccountsPage({ initialId, onError }) {
       <fieldset disabled={busy}>
         <div className="fields">
           <label>Họ và tên<input name="fullName" required maxLength={150} defaultValue={selected.fullName} /></label>
-          <label>Số điện thoại<input name="phone" type="tel" pattern="[0-9]{9,15}" maxLength={15}
-            title="Nhập từ 9 đến 15 chữ số" defaultValue={selected.phone ?? ''} /></label>
+          <label>Số điện thoại<PhoneField name="phone" defaultValue={selected.phone ?? ''} autoComplete="tel" /></label>
           <label>Email<input name="email" type="email" maxLength={254} defaultValue={selected.email ?? ''} /></label>
           <label>CCCD<input name="identityNumber" maxLength={20} defaultValue={selected.identityNumber ?? ''} /></label>
           <label>Trạng thái tài khoản<select name="status" defaultValue={selected.status}>

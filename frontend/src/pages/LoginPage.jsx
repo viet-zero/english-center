@@ -1,3 +1,4 @@
+import PhoneField from '../components/PhoneField.jsx';
 import PasswordField from "../components/PasswordField.jsx";
 import React, { useState } from 'react';
 import { api } from '../services/api.js';
@@ -27,7 +28,7 @@ export default function LoginPage({ onLogin }) {
   return <section className="panel login login-card">
     <h1>Đăng nhập</h1>
     <form onSubmit={submit}>
-      <label>Số điện thoại<input name="phone" type="tel" inputMode="numeric" autoComplete="username" required pattern="[0-9]{9,15}" maxLength={15} /></label>
+      <label>Số điện thoại<PhoneField name="phone" autoComplete="username" /></label>
       <PasswordField label="Mật khẩu" name="password" autoComplete="current-password" required />
       <button type="button" className="login-forgot" disabled={busy} onClick={() => setForgot(true)}>Quên mật khẩu?</button>
       {error && <p role="alert">{error}</p>}

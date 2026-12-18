@@ -1,3 +1,4 @@
+import PhoneField, { validPhone, phoneMessage } from '../components/PhoneField.jsx';
 import React, { useState } from 'react';
 import { api } from '../services/api.js';
 
@@ -12,6 +13,7 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
     const fields = new FormData(form);
     const phone = fields.get('phone').trim();
     const fullName = fields.get('fullName').trim();
+    if (!validPhone(phone)) { setError(phoneMessage); return; }
     if (!fullName) { setError('Nhập họ và tên.'); return; }
     setError('');
     setBusy(true);
@@ -32,8 +34,7 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
   }
   return <form onSubmit={submit}><fieldset disabled={busy}>
     <label>Họ và tên<input name="fullName" defaultValue={initialName} required maxLength={150} /></label>
-    <label>Số điện thoại đăng nhập<input name="phone" defaultValue={initialPhone} type="tel" autoComplete="tel"
-      required pattern="[0-9]{9,15}" maxLength={15} title="Nhập từ 9 đến 15 chữ số" /></label>
+    <label>Số điện thoại đăng nhập<PhoneField name="phone" defaultValue={initialPhone} autoComplete="tel" /></label>
     <label>Email nhận link kích hoạt<input name="email" type="email" required maxLength={254} /></label>
     <p>Mã học viên được cấp tự động sau khi lưu.</p>
     {error && <p className="notice" role="alert">{error}</p>}
@@ -62,6 +63,7 @@ export default function AdminPage({ onError, employee = false }) {
     setSaved(false);
     setMessage('');
     onError(null);
+    if (!validPhone(phone)) { setMessage(phoneMessage); return; }
     if (!selected.length) {
       setMessage('Chọn ít nhất một vai trò.');
       form.querySelector('[name="roles"]')?.focus();
@@ -108,8 +110,7 @@ export default function AdminPage({ onError, employee = false }) {
         </fieldset>
         <div className="fields employee-account-fields">
           <label>Họ và tên<input name="fullName" required maxLength={150} /></label>
-          <label>Số điện thoại đăng nhập<input name="phone" type="tel" autoComplete="tel" required
-            pattern="[0-9]{9,15}" maxLength={15} title="Nhập từ 9 đến 15 chữ số" /></label>
+          <label>Số điện thoại đăng nhập<PhoneField name="phone" autoComplete="tel" /></label>
           <label>Email nhận link kích hoạt<input name="email" type="email" required maxLength={254} /></label>
         </div>
         {isTeacher && <label>Bằng cấp / Chứng chỉ

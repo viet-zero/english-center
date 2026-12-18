@@ -57,7 +57,7 @@ public class UserController {
     }
 
     public record QuickStudent(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=150) String fullName,
-            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Pattern(regexp="[0-9]{9,15}") String phone,
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Pattern(regexp=vn.edu.center.validation.PhoneNumbers.PATTERN, message=vn.edu.center.validation.PhoneNumbers.MESSAGE) String phone,
             @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email @jakarta.validation.constraints.Size(max=254) String email) {}
 
     private CreateUserService.AccountRequest inviteAccount(CreateUserService.AccountRequest input) {

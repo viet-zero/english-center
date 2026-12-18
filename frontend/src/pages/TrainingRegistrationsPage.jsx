@@ -522,7 +522,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
       </ActionDialog>}
 
       {newStudent !== null && <ActionDialog title="Tạo học viên mới" busy={busy} onClose={() => setNewStudent(null)}>
-        <StudentAccountForm quick initialPhone={/^\d{9,15}$/.test(newStudent) ? newStudent : ''}
+        <StudentAccountForm quick initialPhone={/^\d{10}$/.test(newStudent) ? newStudent : ''}
           initialName={/\p{L}/u.test(newStudent) && !newStudent.includes('@') ? newStudent : ''}
           submitLabel="Tạo tài khoản và tiếp tục" onBusy={setBusy} onCreated={(created, result) => {
             pickStudent(created);

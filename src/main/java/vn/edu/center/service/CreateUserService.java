@@ -166,7 +166,7 @@ public class CreateUserService {
 
     public record AccountRequest(
             @NotBlank @Size(max = 150) String fullName,
-            @NotBlank @jakarta.validation.constraints.Pattern(regexp="[0-9]{9,15}") String phone,
+            @NotBlank @jakarta.validation.constraints.Pattern(regexp=vn.edu.center.validation.PhoneNumbers.PATTERN, message=vn.edu.center.validation.PhoneNumbers.MESSAGE) String phone,
             @Email @Size(max = 254) String email,
             @Size(max = 20) String identityNumber,
             @NotBlank @Size(max = 100) String username,

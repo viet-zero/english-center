@@ -1,3 +1,4 @@
+import PhoneField from '../components/PhoneField.jsx';
 import PasswordField from "../components/PasswordField.jsx";
 import React, { useState } from 'react';
 import { api } from '../services/api.js';
@@ -55,7 +56,7 @@ export default function PasswordRecoveryPage({ token, onBack }) {
         <p>Điều kiện mật khẩu mới: ít nhất 8 ký tự; tối đa 72 byte UTF-8; có ít nhất một chữ hoa, một chữ thường và một chữ số; xác nhận phải trùng khớp; mật khẩu mới phải khác mật khẩu hiện tại.</p>
         <PasswordField label="Mật khẩu mới" name="newPassword" required minLength={8} maxLength={72} autoComplete="new-password" />
         <PasswordField label="Xác nhận mật khẩu mới" name="confirmPassword" required maxLength={72} autoComplete="new-password" />
-      </> : <label>Số điện thoại đăng nhập<input name="phone" type="tel" inputMode="numeric" required pattern="[0-9]{9,15}" maxLength={15} autoComplete="tel" /></label>}
+      </> : <label>Số điện thoại đăng nhập<PhoneField name="phone" autoComplete="tel" /></label>}
       <button>{busy ? 'Đang xử lý…' : settingPassword ? 'Lưu mật khẩu mới' : 'Gửi mật khẩu tạm'}</button>
     </fieldset></form>}
     {!token && !done && <button className="outline" disabled={busy} onClick={() => {

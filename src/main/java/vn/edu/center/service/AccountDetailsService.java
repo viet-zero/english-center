@@ -28,7 +28,7 @@ public class AccountDetailsService implements UserDetailsService {
     @Transactional(readOnly = true)
     public UserDetails loadByPhone(String input) {
         String phone = input == null ? "" : input.strip();
-        if (!phone.matches("[0-9]{9,15}")) throw new UsernameNotFoundException("Account not found");
+        if (!phone.matches(vn.edu.center.validation.PhoneNumbers.PATTERN)) throw new UsernameNotFoundException("Account not found");
         Account account = accounts.findByPhone(phone)
                 .orElseThrow(() -> new UsernameNotFoundException("Account not found"));
         return new SessionAccount(account, accounts.findRoleIds(account.getId()));
