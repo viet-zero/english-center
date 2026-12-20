@@ -26,9 +26,9 @@ class DemonstrationMySqlTest {
  @DynamicPropertySource static void database(DynamicPropertyRegistry r){r.add("spring.datasource.url",()->System.getenv("DEMO_TEST_DB_URL"));r.add("spring.datasource.username",()->System.getenv().getOrDefault("DEMO_TEST_DB_USERNAME","qa_runner"));r.add("spring.datasource.password",()->System.getenv("DEMO_TEST_DB_PASSWORD"));}
  @Autowired JdbcTemplate sql;@Autowired MockMvc mvc;@Autowired ObjectMapper json;@Autowired PasswordEncoder passwords;
  JsonNode body(MvcResult result)throws Exception{return json.readTree(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));}
- MockHttpSession login(String phone,String password)throws Exception{
+ MockHttpSession login(String username,String password)throws Exception{
   var csrf=mvc.perform(get("/api/auth/csrf")).andReturn();var token=body(csrf);
-  var result=mvc.perform(post("/api/auth/login").session((MockHttpSession)csrf.getRequest().getSession()).header(token.get("headerName").asText(),token.get("token").asText()).param("username",phone).param("password",password)).andReturn();
+  var result=mvc.perform(post("/api/auth/login").session((MockHttpSession)csrf.getRequest().getSession()).header(token.get("headerName").asText(),token.get("token").asText()).param("username",username).param("password",password)).andReturn();
   assertThat(result.getResponse().getStatus()).as("login").isEqualTo(204);return (MockHttpSession)result.getRequest().getSession();
  }
  MvcResult send(MockHttpSession session,String method,String path,Object data)throws Exception{
@@ -58,15 +58,15 @@ class DemonstrationMySqlTest {
   sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash,status) VALUES(?,?,?,?,'ACTIVE')",account,person,"qa.defense."+run,passwords.encode(password));
   sql.update("INSERT INTO tai_khoan_vai_tro(account_id,role_id) VALUES(?,'ADMIN')",account);
   sql.update("INSERT INTO nhan_vien(id,user_id,employee_code,status) VALUES(?,?,?,'ACTIVE')",employee,person,"QA-DEF-"+run);
-  var admin=login(phone,password);
+  var admin=login("qa.defense."+run,password);
   String trainingPerson=UUID.randomUUID().toString(),trainingAccount=UUID.randomUUID().toString(),trainingEmployee=UUID.randomUUID().toString(),trainingPhone="0004"+String.format("%08d",new java.security.SecureRandom().nextInt(100000000)),trainingPassword="LocalTraining!"+UUID.randomUUID().toString().replace("-","").substring(0,12);
   sql.update("INSERT INTO nguoi_dung(id,full_name,phone) VALUES(?, 'Local QA training operator',?)",trainingPerson,trainingPhone);
   sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash,status) VALUES(?,?,?,?,'ACTIVE')",trainingAccount,trainingPerson,"qa.training."+run,passwords.encode(trainingPassword));
   sql.update("INSERT INTO tai_khoan_vai_tro(account_id,role_id) VALUES(?,'TRAINING_STAFF')",trainingAccount);
   sql.update("INSERT INTO nhan_vien(id,user_id,employee_code,status) VALUES(?,?,?,'ACTIVE')",trainingEmployee,trainingPerson,"QA-TRN-"+run);
-  var ordinaryTraining=login(trainingPhone,trainingPassword);
+  var ordinaryTraining=login("qa.training."+run,trainingPassword);
   String blockedSignupPhone="0006"+String.format("%08d",new java.security.SecureRandom().nextInt(100000000));
-  ok(send(ordinaryTraining,"POST","/api/v1/students/quick-create",Map.of("fullName","Học viên QA chờ email "+run,"phone",blockedSignupPhone,"email","blocked."+run+"@example.invalid")),503);
+  ok(send(ordinaryTraining,"POST","/api/v1/students/quick-create",Map.of("fullName","Học viên QA chờ email "+run,"phone",blockedSignupPhone,"email","blocked."+run+"@example.invalid","username","qa.blocked."+run)),503);
   assertThat(sql.queryForObject("SELECT COUNT(*) FROM nguoi_dung WHERE phone=?",Long.class,blockedSignupPhone)).isZero();
   ok(send(admin,"PUT","/api/admin/completion-test-mode",Map.of("enabled",true)),200);
   var beforeRevenue=sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM report_giao_dich",java.math.BigDecimal.class);
@@ -74,19 +74,19 @@ class DemonstrationMySqlTest {
   assertThat(data.get("classes").size()).isEqualTo(5);assertThat(data.get("accounts").size()).isEqualTo(5);
   assertThat(sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM report_giao_dich",java.math.BigDecimal.class)).isEqualByComparingTo(beforeRevenue);
   String dataset=data.get("datasetId").asText();
-  var teacher=login(credential(data,"TEACHER","phone"),credential(data,"TEACHER","password"));
-  var training=login(credential(data,"TRAINING_STAFF","phone"),credential(data,"TRAINING_STAFF","password"));
-  var student=login(credential(data,"STUDENT","phone"),credential(data,"STUDENT","password"));
+  var teacher=login(credential(data,"TEACHER","username"),credential(data,"TEACHER","password"));
+  var training=login(credential(data,"TRAINING_STAFF","username"),credential(data,"TRAINING_STAFF","password"));
+  var student=login(credential(data,"STUDENT","username"),credential(data,"STUDENT","password"));
   var studentSummary=body(mvc.perform(get("/api/enrollments/tuition-summary").session(student)).andReturn());
   assertThat(studentSummary.path("courses").asInt()).isEqualTo(4);
-  var demoAdmin=login(credential(data,"ADMIN","phone"),credential(data,"ADMIN","password"));
-  var accountant=login(credential(data,"ACCOUNTANT","phone"),credential(data,"ACCOUNTANT","password"));
+  var demoAdmin=login(credential(data,"ADMIN","username"),credential(data,"ADMIN","password"));
+  var accountant=login(credential(data,"ACCOUNTANT","username"),credential(data,"ACCOUNTANT","password"));
   String signupPhone="0005"+String.format("%08d",new java.security.SecureRandom().nextInt(100000000)),signupPassword="SignupQA!"+UUID.randomUUID().toString().replace("-","").substring(0,12),signupUsername="qa.signup."+run;
   var signup=send(ordinaryTraining,"POST","/api/users/students",Map.of("account",Map.of("fullName","Học viên QA đăng ký "+run,"phone",signupPhone,"email","signup."+run+"@example.invalid","username",signupUsername,"password",signupPassword),"studentCode","HV-QA-"+run,"emailActivation",false));
   ok(signup,201);var signupResult=body(signup);String signupAccount=signupResult.path("accountId").asText();
   assertThat(signupResult.path("delivery").asText()).isEqualTo("NONE");
   assertThat(passwords.matches(signupPassword,sql.queryForObject("SELECT password_hash FROM tai_khoan WHERE id=?",String.class,signupAccount))).isTrue();
-  var signupSession=login(signupPhone,signupPassword);var signupProfile=body(mvc.perform(get("/api/auth/me").session(signupSession)).andReturn());
+  var signupSession=login(signupUsername,signupPassword);var signupProfile=body(mvc.perform(get("/api/auth/me").session(signupSession)).andReturn());
   assertThat(signupProfile.path("roles").toString()).contains("STUDENT");
   assertThat(signupProfile.path("phone").asText()).isEqualTo(signupPhone);
   ok(mvc.perform(get("/api/admin/accounts").session(signupSession)).andReturn(),403);
@@ -243,7 +243,7 @@ class DemonstrationMySqlTest {
   sql.update("UPDATE nguoi_dung SET phone=?,email=? WHERE id=?",cashPhone,"qa."+run+"@example.invalid",cashPerson);
   sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash,status) VALUES(?,?,?,?,'ACTIVE')",cashAccount,cashPerson,"qa.refund."+run,passwords.encode(cashLogin));
   sql.update("INSERT INTO tai_khoan_vai_tro(account_id,role_id) VALUES(?,'STUDENT')",cashAccount);sql.update("INSERT INTO demo_member(entity_type,entity_id,dataset_id) VALUES('ACCOUNT',?,?)",cashAccount,dataset);
-  var cashStudentSession=login(cashPhone,cashLogin);
+  var cashStudentSession=login("qa.refund."+run,cashLogin);
   String cashEnrollment=sql.queryForObject("SELECT id FROM dang_ky_hoc WHERE student_id=? AND course_id=? AND status='PAID_PENDING_ASSIGNMENT' ORDER BY registered_at DESC LIMIT 1",String.class,cashStudent,emptyCourse);
   var cancel=send(cashStudentSession,"POST","/api/academics/student/requests",Map.of("enrollmentId",cashEnrollment,"kind","CANCEL","reason","QA hủy khóa sau khi thanh toán"));ok(cancel,200);String cancelId=body(cancel).get("id").asText();
   ok(send(cashStudentSession,"POST","/api/academics/student/requests",Map.of("enrollmentId",cashEnrollment,"kind","CANCEL","reason","QA gửi trùng")),409);
@@ -259,11 +259,12 @@ class DemonstrationMySqlTest {
   assertThat(sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM report_giao_dich",java.math.BigDecimal.class)).isEqualByComparingTo(beforeRevenue);
   String resetPhone=credential(data,"STUDENT","phone"),resetAccount=sql.queryForObject("SELECT a.id FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id WHERE u.phone=?",String.class,resetPhone);
   var csrfResponse=mvc.perform(get("/api/auth/csrf")).andReturn();var csrfBody=body(csrfResponse);var anonymous=(MockHttpSession)csrfResponse.getRequest().getSession();
-  var forgot=mvc.perform(post("/api/auth/password/forgot").session(anonymous).header(csrfBody.get("headerName").asText(),csrfBody.get("token").asText()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("phone",resetPhone)))).andReturn();ok(forgot,200);
+  String resetUsername=credential(data,"STUDENT","username");
+  var forgot=mvc.perform(post("/api/auth/password/forgot").session(anonymous).header(csrfBody.get("headerName").asText(),csrfBody.get("token").asText()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("username",resetUsername)))).andReturn();ok(forgot,200);
   String resetUrl=sql.queryForObject("SELECT reset_url FROM demo_email_outbox WHERE account_id=? ORDER BY created_at DESC LIMIT 1",String.class,resetAccount);
   String resetToken=java.net.URI.create(resetUrl).getRawQuery().substring("reset_token=".length()),newPassword="Recovery!"+UUID.randomUUID().toString().replace("-","").substring(0,12);
   var reset=send(anonymous,"POST","/api/auth/password/reset",Map.of("token",resetToken,"newPassword",newPassword,"confirmPassword",newPassword));ok(reset,200);assertThat(body(reset).path("phone").asText()).isEqualTo(resetPhone);
-  var recovered=login(resetPhone,newPassword);assertThat(body(mvc.perform(get("/api/auth/me").session(recovered)).andReturn()).get("phone").asText()).isEqualTo(resetPhone);
+  var recovered=login(resetUsername,newPassword);assertThat(body(mvc.perform(get("/api/auth/me").session(recovered)).andReturn()).get("username").asText()).isEqualTo(resetUsername);
   String output=System.getenv("DEMO_TEST_RESULT");if(output!=null)Files.writeString(Path.of(output),json.writerWithDefaultPrettyPrinter().writeValueAsString(data));
  }
 }

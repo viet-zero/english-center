@@ -20,16 +20,9 @@ public class AccountDetailsService implements UserDetailsService {
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String username) {
-        Account account = accounts.findByUsername(username)
-                .orElseThrow(() -> new UsernameNotFoundException("Account not found"));
-        return new SessionAccount(account, accounts.findRoleIds(account.getId()));
-    }
-
-    @Transactional(readOnly = true)
-    public UserDetails loadByPhone(String input) {
-        String phone = input == null ? "" : input.strip();
-        if (!phone.matches(vn.edu.center.validation.PhoneNumbers.PATTERN)) throw new UsernameNotFoundException("Account not found");
-        Account account = accounts.findByPhone(phone)
+        String login = username == null ? "" : username.strip();
+        if (login.isEmpty() || login.length() > 100) throw new UsernameNotFoundException("Account not found");
+        Account account = accounts.findByUsername(login)
                 .orElseThrow(() -> new UsernameNotFoundException("Account not found"));
         return new SessionAccount(account, accounts.findRoleIds(account.getId()));
     }

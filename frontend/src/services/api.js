@@ -94,7 +94,7 @@ export const api = {
   createCoupon: data => json('/admin/discounts', data),
   updateCoupon: (couponId, data) => json('/admin/discounts/' + id(couponId), data, 'PUT'),
   confirmFree: code => json('/enrollments/checkout/' + id(code) + '/confirm-free', {}),
-  forgotPassword: phone => json('/auth/password/forgot', { phone }),
+  forgotPassword: username => json('/auth/password/forgot', { username }),
   resetPassword: data => json('/auth/password/reset', data),
   tuitionSummary: signal => request('/enrollments/tuition-summary', { signal }),
   searchAccountingInvoices: (q, page, signal, filters = {}) =>

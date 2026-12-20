@@ -94,7 +94,7 @@ export default function AccountsPage({ initialId, onError }) {
     setBusy(true);
     try {
       await api.updateAccount(selected.id, {
-        fullName, phone, email: data.get('email'),
+        fullName, username: data.get('username').trim(), phone, email: data.get('email'),
         identityNumber: data.get('identityNumber'), status: data.get('status'),
         roles, version: selected.version,
       });
@@ -111,7 +111,7 @@ export default function AccountsPage({ initialId, onError }) {
     } catch (error) {
       if (error.status === 409) {
         setFormError(error.message === 'Duplicate data or invalid reference'
-          ? 'Số điện thoại, email hoặc CCCD có thể đã được sử dụng. Kiểm tra thông tin và thử lại.'
+          ? 'Tên đăng nhập hoặc số điện thoại đã được sử dụng. Email liên hệ có thể dùng chung.'
           : error.message);
       } else {
         onError(error);
@@ -128,9 +128,11 @@ export default function AccountsPage({ initialId, onError }) {
       {formError && <p className="notice" role="alert">{formError}</p>}
       <fieldset disabled={busy}>
         <div className="fields">
+          <label>Tên đăng nhập<input name="username" required maxLength={100} defaultValue={selected.username}
+            autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>
           <label>Họ và tên<input name="fullName" required maxLength={150} defaultValue={selected.fullName} /></label>
           <label>Số điện thoại<PhoneField name="phone" defaultValue={selected.phone ?? ''} autoComplete="tel" /></label>
-          <label>Email<input name="email" type="email" maxLength={254} defaultValue={selected.email ?? ''} /></label>
+          <label>Email liên hệ (có thể dùng chung)<input name="email" type="email" maxLength={254} defaultValue={selected.email ?? ''} /></label>
           <label>CCCD<input name="identityNumber" maxLength={20} defaultValue={selected.identityNumber ?? ''} /></label>
           <label>Trạng thái tài khoản<select name="status" defaultValue={selected.status}>
             <option value="ACTIVE">Đang hoạt động</option><option value="LOCKED">Đã khóa</option>

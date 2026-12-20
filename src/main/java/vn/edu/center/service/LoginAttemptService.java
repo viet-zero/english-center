@@ -16,8 +16,7 @@ public class LoginAttemptService {
     public void failed(String username,Exception failure) {
         if (!(failure instanceof BadCredentialsException) || username==null || username.length()>100) return;
         var rows=sql.queryForList("""
-                SELECT a.id,a.status,a.failed_login_count FROM tai_khoan a
-                JOIN nguoi_dung u ON u.id=a.user_id WHERE u.phone=? FOR UPDATE
+                SELECT id,status,failed_login_count FROM tai_khoan WHERE username=? FOR UPDATE
                 """,username.strip());
         if (rows.isEmpty() || !"ACTIVE".equals(rows.getFirst().get("status"))) return;
         var account=rows.getFirst();

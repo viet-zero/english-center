@@ -1,4 +1,3 @@
-import PhoneField from '../components/PhoneField.jsx';
 import PasswordField from "../components/PasswordField.jsx";
 import React, { useState } from 'react';
 import { api } from '../services/api.js';
@@ -15,9 +14,9 @@ export default function LoginPage({ onLogin }) {
     setBusy(true);
     setError('');
     try {
-      onLogin(await api.login(data.get('phone').trim(), data.get('password')));
+      onLogin(await api.login(data.get('username').trim(), data.get('password')));
     } catch (failure) {
-      setError(failure.status === 401 ? 'Số điện thoại hoặc mật khẩu không đúng.' : failure.message);
+      setError(failure.status === 401 ? 'Tên đăng nhập hoặc mật khẩu không đúng.' : failure.message);
     } finally {
       form.elements.password.value = '';
       setBusy(false);
@@ -28,7 +27,8 @@ export default function LoginPage({ onLogin }) {
   return <section className="panel login login-card">
     <h1>Đăng nhập</h1>
     <form onSubmit={submit}>
-      <label>Số điện thoại<PhoneField name="phone" autoComplete="username" /></label>
+      <label>Tên đăng nhập<input name="username" type="text" autoComplete="username"
+        autoCapitalize="none" spellCheck={false} required maxLength={100} /></label>
       <PasswordField label="Mật khẩu" name="password" autoComplete="current-password" required />
       <button type="button" className="login-forgot" disabled={busy} onClick={() => setForgot(true)}>Quên mật khẩu?</button>
       {error && <p role="alert">{error}</p>}

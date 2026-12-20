@@ -52,7 +52,7 @@ public class CreateUserService {
         database.persist(student);
         database.flush();
         assignRole(account.getId(), "STUDENT");
-        return new CreatedUser(account.getUserId(), account.getId(), student.getId());
+        return new CreatedUser(account.getUserId(), account.getId(), student.getId(), account.getUsername());
     }
 
     @Transactional
@@ -84,7 +84,7 @@ public class CreateUserService {
         for (EmployeeRole role : roles) {
             assignRole(account.getId(), role.name());
         }
-        return new CreatedUser(account.getUserId(), account.getId(), employee.getId());
+        return new CreatedUser(account.getUserId(), account.getId(), employee.getId(), account.getUsername());
     }
 
     private Account createUserAndAccount(AccountRequest request) {
@@ -95,8 +95,8 @@ public class CreateUserService {
             throw new IllegalArgumentException("Password exceeds 72 UTF-8 bytes");
         }
 
-        // Database unique constraints reject duplicate username, phone, email and profile code,
-        // including requests that arrive concurrently.
+        // Database constraints keep usernames, phones and profile codes unique,
+        // including concurrent requests. Contact email may be shared.
         User user = new User();
         user.setId(UUID.randomUUID().toString());
         user.setFullName(request.fullName().strip());
@@ -192,5 +192,5 @@ public class CreateUserService {
             @Size(max = 255) String specialization,
             @Size(max = 255) String qualifications) {}
 
-    public record CreatedUser(String userId, String accountId, String profileId) {}
+    public record CreatedUser(String userId, String accountId, String profileId, String username) {}
 }

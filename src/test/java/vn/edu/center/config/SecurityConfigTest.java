@@ -72,7 +72,7 @@ class SecurityConfigTest {
 
     @Test
     void studentSessionCanReadInvoiceButCannotRecordPayment() throws Exception {
-        var session = login("0900000001", "demo-password", 204);
+        var session = login("student", "demo-password", 204);
         mvc.perform(get("/api/auth/me").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("student"))
@@ -85,7 +85,7 @@ class SecurityConfigTest {
 
     @Test
     void accountantNeedsCsrfAndCanLogOut() throws Exception {
-        var session = login("0900000002", "demo-password", 204);
+        var session = login("cashier", "demo-password", 204);
         mvc.perform(get("/api/auth/me").session(session))
                 .andExpect(jsonPath("$.roles[0]").value("ACCOUNTANT"))
                 .andExpect(jsonPath("$.roles[1]").value("TEACHER"));
@@ -102,16 +102,16 @@ class SecurityConfigTest {
 
     @Test
     void rejectsLockedAccountsAndIncorrectCredentials() throws Exception {
-        login("0900000003", "demo-password", 401);
-        login("0900000001", "incorrect", 401);
+        login("locked", "demo-password", 401);
+        login("student", "incorrect", 401);
         login("0900000099", "demo-password", 401);
         mvc.perform(get("/api/invoices/INV01")).andExpect(status().isUnauthorized());
     }
 
     @Test
     void managementCanConsultClassesAndRevenueButOnlyTrainingCanWriteCatalog() throws Exception {
-        var manager = login("0900000004", "demo-password", 204);
-        var training = login("0900000005", "demo-password", 204);
+        var manager = login("manager", "demo-password", 204);
+        var training = login("training", "demo-password", 204);
         var managerCsrf = token(manager);
         var trainingCsrf = token(training);
         mvc.perform(get("/api/admin/catalog/courses/COURSE/classes").session(manager)).andExpect(status().isOk());
@@ -131,8 +131,8 @@ class SecurityConfigTest {
 
     @Test
     void onlyTrainingCanCreateCashHandoverAndOnlyAccountingCanConfirmReceipt() throws Exception {
-        var accountant = login("0900000002", "demo-password", 204);
-        var training = login("0900000005", "demo-password", 204);
+        var accountant = login("cashier", "demo-password", 204);
+        var training = login("training", "demo-password", 204);
         var accountantCsrf = token(accountant);
         var trainingCsrf = token(training);
         mvc.perform(post("/api/training/cash-handover/batches").session(trainingCsrf.session())
@@ -147,9 +147,9 @@ class SecurityConfigTest {
 
     @Test
     void retentionBalancesAreAccountantOnlyAndResumeRequestsAreStudentOnly() throws Exception {
-        var accountant=login("0900000002","demo-password",204);
-        var training=login("0900000005","demo-password",204);
-        var student=login("0900000001","demo-password",204);
+        var accountant=login("cashier","demo-password",204);
+        var training=login("training","demo-password",204);
+        var student=login("student","demo-password",204);
         mvc.perform(get("/api/accounting/retention-credits").session(accountant)).andExpect(status().isOk());
         mvc.perform(get("/api/accounting/retention-credits").session(training)).andExpect(status().isForbidden());
         mvc.perform(get("/api/accounting/retention-credits").session(student)).andExpect(status().isForbidden());
@@ -171,9 +171,13 @@ class SecurityConfigTest {
         account.setStatus(status);
         account.setPasswordHash(passwords.encode("demo-password"));
         when(accounts.findByUsername(username)).thenReturn(Optional.of(account));
-        when(accounts.findByPhone(phone)).thenReturn(Optional.of(account));
         when(accounts.findRoleIds(username)).thenReturn(List.of(roles));
         when(sql.queryForMap(anyString(), eq(username))).thenReturn(Map.of("full_name", username, "phone", phone));
+    }
+
+    @Test void phoneDoesNotActAsAnAliasForASeparateUsername() throws Exception {
+        login("0900000001", "demo-password", 401);
+        login(" student ", "demo-password", 204);
     }
 
     private MockHttpSession login(String username, String password, int expected) throws Exception {

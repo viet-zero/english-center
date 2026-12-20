@@ -12,21 +12,23 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
     const form = event.currentTarget;
     const fields = new FormData(form);
     const phone = fields.get('phone').trim();
+    const username = fields.get('username').trim();
     const fullName = fields.get('fullName').trim();
     if (!validPhone(phone)) { setError(phoneMessage); return; }
     if (!fullName) { setError('Nhập họ và tên.'); return; }
+    if (!username) { setError('Nhập tên đăng nhập.'); return; }
     setError('');
     setBusy(true);
     onBusy?.(true);
     try {
       const email = fields.get('email').trim();
-      const result = quick ? await api.quickCreateStudent({ fullName, phone, email })
-        : await api.createStudent({ emailActivation: true, account: { fullName, phone, username: phone, email } });
+      const result = quick ? await api.quickCreateStudent({ fullName, username, phone, email })
+        : await api.createStudent({ emailActivation: true, account: { fullName, phone, username, email } });
       form.reset();
       onCreated({ id: result.profileId, fullName, phone }, result);
     } catch (failure) {
       setError(failure.status === 409 && failure.message === 'Duplicate data or invalid reference'
-        ? 'Số điện thoại hoặc email đã được dùng.' : failure.message);
+        ? 'Tên đăng nhập hoặc số điện thoại đã được dùng. Email có thể dùng chung.' : failure.message);
     } finally {
       setBusy(false);
       onBusy?.(false);
@@ -34,9 +36,11 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
   }
   return <form onSubmit={submit}><fieldset disabled={busy}>
     <label>Họ và tên<input name="fullName" defaultValue={initialName} required maxLength={150} /></label>
-    <label>Số điện thoại đăng nhập<PhoneField name="phone" defaultValue={initialPhone} autoComplete="tel" /></label>
+    <label>Tên đăng nhập<input name="username" required maxLength={100} autoComplete="off"
+      autoCapitalize="none" spellCheck={false} /></label>
+    <label>Số điện thoại liên hệ<PhoneField name="phone" defaultValue={initialPhone} autoComplete="tel" /></label>
     <label>Email nhận link kích hoạt<input name="email" type="email" required maxLength={254} /></label>
-    <p>Mã học viên được cấp tự động sau khi lưu.</p>
+    <p>Tên đăng nhập phải duy nhất; email có thể dùng chung. Mã học viên được cấp tự động sau khi lưu.</p>
     {error && <p className="notice" role="alert">{error}</p>}
     <button>{busy ? 'Đang tạo…' : submitLabel}</button>
   </fieldset></form>;
@@ -47,6 +51,7 @@ export default function AdminPage({ onError, employee = false }) {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [message, setMessage] = useState('');
+  const [createdUsername, setCreatedUsername] = useState('');
 
   async function submit(event) {
     event.preventDefault();
@@ -55,7 +60,7 @@ export default function AdminPage({ onError, employee = false }) {
     const phone = fields.get('phone').trim();
     const account = {
       fullName: fields.get('fullName').trim(),
-      username: phone,
+      username: fields.get('username').trim(),
       phone,
       email: fields.get('email').trim(),
     };
@@ -73,6 +78,7 @@ export default function AdminPage({ onError, employee = false }) {
       setMessage('Nhập họ và tên.');
       return;
     }
+    if (!account.username) { setMessage('Nhập tên đăng nhập.'); return; }
     setBusy(true);
     try {
       const result = await api.createEmployee({
@@ -81,12 +87,13 @@ export default function AdminPage({ onError, employee = false }) {
         });
       form.reset();
       setSaved(result.delivery);
+      setCreatedUsername(result.username);
       setIsTeacher(false);
     } catch (error) {
       if (error.status === 409 && error.message === 'Duplicate data or invalid reference') {
         setMessage(employee
-          ? 'Số điện thoại hoặc email đã được dùng. Kiểm tra trong Quản lý tài khoản.'
-          : 'Số điện thoại, email hoặc mã học viên đã được dùng.');
+          ? 'Tên đăng nhập hoặc số điện thoại đã được dùng. Email có thể dùng chung.'
+          : 'Tên đăng nhập, số điện thoại hoặc mã học viên đã được dùng.');
       } else {
         onError(error);
       }
@@ -110,20 +117,25 @@ export default function AdminPage({ onError, employee = false }) {
         </fieldset>
         <div className="fields employee-account-fields">
           <label>Họ và tên<input name="fullName" required maxLength={150} /></label>
-          <label>Số điện thoại đăng nhập<PhoneField name="phone" autoComplete="tel" /></label>
+          <label>Tên đăng nhập<input name="username" required maxLength={100} autoComplete="off"
+            autoCapitalize="none" spellCheck={false} /></label>
+          <label>Số điện thoại liên hệ<PhoneField name="phone" autoComplete="tel" /></label>
           <label>Email nhận link kích hoạt<input name="email" type="email" required maxLength={254} /></label>
         </div>
         {isTeacher && <label>Bằng cấp / Chứng chỉ
           <input name="qualifications" placeholder="Ví dụ IELTS 8.0, TESOL hoặc CELTA" required maxLength={255} />
         </label>}
-        <p>Mã nhân viên được cấp tự động sau khi lưu.</p>
+        <p>Tên đăng nhập phải duy nhất; email có thể dùng chung. Mã nhân viên được cấp tự động sau khi lưu.</p>
         {message && <p className="notice" role="alert">{message}</p>}
         <button>{busy ? 'Đang tạo…' : title}</button>
       </fieldset>
-    </form> : <div style={{ maxWidth: '38rem', marginInline: 'auto' }}><StudentAccountForm onCreated={(_person, result) => setSaved(result.delivery)} /></div>}
+    </form> : <div style={{ maxWidth: '38rem', marginInline: 'auto' }}><StudentAccountForm onCreated={(_person, result) => {
+      setSaved(result.delivery); setCreatedUsername(result.username);
+    }} /></div>}
     {saved && <p role="status">{saved === 'SENT' ? 'Đã tạo tài khoản. Brevo đã nhận yêu cầu gửi email kích hoạt.'
       : saved === 'FAILED' ? 'Đã tạo tài khoản nhưng chưa gửi được email. Sau khi dịch vụ gửi hoạt động, học viên có thể dùng Quên mật khẩu để lấy liên kết mới.'
       : saved === 'DEMO' ? 'Đã tạo tài khoản. Liên kết đã vào hộp thư giả lập.'
       : 'Đã tạo tài khoản.'}</p>}
+    {saved && createdUsername && <p>Tên đăng nhập: <strong>{createdUsername}</strong></p>}
   </section>;
 }

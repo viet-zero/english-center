@@ -19,8 +19,7 @@ class PhoneValidationTest {
             new CreateUserService.StudentRequest(account, null, false),
             new UserController.CreateEmployeeBody(new CreateUserService.EmployeeRequest(
                     account, null, null, null, null), Set.of(CreateUserService.EmployeeRole.ACCOUNTANT), false),
-            new UserController.QuickStudent("Nguyễn Văn An", phone, "an@example.invalid"),
-            new vn.edu.center.controller.PasswordResetController.Forgot(phone),
+            new UserController.QuickStudent("Nguyễn Văn An", phone, "an@example.invalid", "hocvien.an"),
             new AccountManagementService.Update("Nguyễn Văn An", phone, "an@example.invalid",
                     null, "ACTIVE", Set.of("STUDENT"), 0L)
         };
@@ -39,6 +38,13 @@ class PhoneValidationTest {
     @Test void tenDigitsRetainLeadingZero() {
         try (factory) {
             for (Object input : inputs("0123456789")) assertTrue(factory.getValidator().validate(input).isEmpty());
+        }
+    }
+    @Test void passwordRecoveryIdentifiesAUsernameRatherThanAPhone() {
+        try (factory) {
+            var validator=factory.getValidator();
+            assertTrue(validator.validate(new vn.edu.center.controller.PasswordResetController.Forgot("hocvien.an")).isEmpty());
+            assertFalse(validator.validate(new vn.edu.center.controller.PasswordResetController.Forgot(" ")).isEmpty());
         }
     }
 }

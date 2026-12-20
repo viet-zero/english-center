@@ -64,9 +64,10 @@ public class PasswordResetService {
         var subject = "Kích hoạt tài khoản English Center";
         if (mail.configured()) {
             try {
-                var url = transactions.execute(status -> issueInvitation(account, email.strip(), subject, false));
-                return url != null && mail.send(email.strip(), subject, "Đặt mật khẩu cho tài khoản English Center bằng liên kết dùng một lần:\n"
-                        + url + "\nSau khi đặt mật khẩu, đăng nhập bằng số điện thoại đã đăng ký.") ? "SENT" : "FAILED";
+                var invitation = transactions.execute(status -> issueInvitation(account, email.strip(), subject, false));
+                return invitation != null && mail.send(email.strip(), subject,
+                        "Tên đăng nhập: " + invitation.username() + "\nĐặt mật khẩu bằng liên kết dùng một lần:\n"
+                        + invitation.url() + "\nSau khi đặt mật khẩu, sử dụng tên đăng nhập ở trên.") ? "SENT" : "FAILED";
             } catch (org.springframework.dao.DataAccessException failure) {
                 return "FAILED";
             }
@@ -79,42 +80,46 @@ public class PasswordResetService {
         }
     }
 
-    private String issueInvitation(String id, String email, String subject, boolean outbox) {
+    private Invitation issueInvitation(String id, String email, String subject, boolean outbox) {
         var rows = sql.queryForList("""
-                SELECT u.email FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id
+                SELECT u.email,a.username FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id
                 WHERE a.id=? AND a.is_first_login=TRUE AND a.status='ACTIVE' FOR UPDATE
-                """, String.class, id);
-        if (rows.isEmpty() || !email.equals(rows.getFirst())) return null;
-        return issue(id, email, subject, outbox, 1440);
+                """, id);
+        if (rows.isEmpty() || !email.equals(rows.getFirst().get("email"))) return null;
+        return new Invitation((String) rows.getFirst().get("username"), issue(id, email, subject, outbox, 1440));
     }
 
-    public void forgot(String phone) {
+    private record Invitation(String username, String url) {}
+
+    public void forgot(String username) {
         boolean live = mail.configured() && allowedDeliveryUrl;
         if (!demo && !live) return;
-        var recovery = transactions.execute(status -> recover(phone, live));
+        var recovery = transactions.execute(status -> recover(username, live));
         if (live && recovery != null) {
             var temporaryPassword = org.springframework.web.util.UriComponentsBuilder.fromUriString(recovery.url())
                     .build().getQueryParams().getFirst("reset_token");
             mail.send(recovery.recipient(), "Mật khẩu tạm English Center",
-                    "Mật khẩu tạm dùng một lần. Yêu cầu mã mới sẽ vô hiệu mã trước đó:\n" + temporaryPassword
+                    "Tên đăng nhập: " + recovery.username()
+                    + "\nMật khẩu tạm dùng một lần. Yêu cầu mã mới sẽ vô hiệu mã trước đó:\n" + temporaryPassword
                     + "\nMở " + baseUrl + " rồi chọn Quên mật khẩu → Tôi có mật khẩu tạm để đặt mật khẩu mới.");
         }
     }
 
-    private Recovery recover(String phone, boolean live) {
-        var ids=sql.queryForList("""
-                SELECT a.id FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id WHERE u.phone=?
-                """,String.class,phone);
-        if (ids.size()!=1) return null;
-        String id=ids.getFirst();
-        var account=sql.queryForMap("SELECT user_id,status,lock_reason FROM tai_khoan WHERE id=? FOR UPDATE",id);
-        var recipients=sql.queryForList("SELECT email FROM nguoi_dung WHERE id=? AND phone=? AND email IS NOT NULL AND TRIM(email) <> '' FOR UPDATE",String.class,account.get("user_id"),phone);
+    private Recovery recover(String username, boolean live) {
+        if (username == null || username.isBlank() || username.strip().length() > 100) return null;
+        var matches=sql.queryForList("""
+                SELECT id,user_id,username,status,lock_reason FROM tai_khoan WHERE username=? FOR UPDATE
+                """,username.strip());
+        if (matches.size()!=1) return null;
+        var account=matches.getFirst();
+        String id=(String) account.get("id");
+        var recipients=sql.queryForList("SELECT email FROM nguoi_dung WHERE id=? AND email IS NOT NULL AND TRIM(email) <> '' FOR UPDATE",String.class,account.get("user_id"));
         if (recipients.isEmpty() || ("LOCKED".equals(account.get("status")) && !"FAILED_ATTEMPTS".equals(account.get("lock_reason")))) return null;
         String recipient = recipients.getFirst();
-        return new Recovery(recipient, issue(id, recipient, "Đặt lại mật khẩu English Center", !live, 30));
+        return new Recovery((String) account.get("username"), recipient, issue(id, recipient, "Đặt lại mật khẩu English Center", !live, 30));
     }
 
-    private record Recovery(String recipient, String url) {}
+    private record Recovery(String username, String recipient, String url) {}
 
     private String issue(String id, String recipient, String subject, boolean outbox, int validMinutes) {
         byte[] bytes=new byte[32];

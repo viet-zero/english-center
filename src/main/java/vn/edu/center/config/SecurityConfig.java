@@ -19,7 +19,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, vn.edu.center.service.AccountDetailsService accounts, vn.edu.center.service.LoginAttemptService attempts, vn.edu.center.service.DemoScopeService demoScope) throws Exception {
-        http.userDetailsService(accounts::loadByPhone);
+        http.userDetailsService(accounts);
         http.csrf(csrf -> csrf.ignoringRequestMatchers("/api/payments/sepay/webhook"));
         http.authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()

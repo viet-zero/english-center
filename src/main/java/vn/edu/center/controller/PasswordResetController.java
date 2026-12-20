@@ -16,22 +16,22 @@ public class PasswordResetController {
 
     @PostMapping("/api/auth/password/forgot")
     public Map<String,String> forgot(@Valid @RequestBody Forgot body) {
-        resets.forgot(body.phone());
+        resets.forgot(body.username());
         return Map.of("message",PasswordResetService.MESSAGE);
     }
 
     @PostMapping("/api/auth/password/reset")
-    public Map<String,String> reset(Principal principal,HttpServletRequest http,@Valid @RequestBody Reset body) {
+    public PasswordResetService.ResetIdentity reset(Principal principal,HttpServletRequest http,@Valid @RequestBody Reset body) {
         var identity=resets.reset(body.token(),body.newPassword(),body.confirmPassword());
         if (principal!=null && identity.username().equals(principal.getName())) {
             var session=http.getSession(false);
             if (session!=null) session.invalidate();
             SecurityContextHolder.clearContext();
         }
-        return Map.of("phone",identity.phone());
+        return identity;
     }
 
-    public record Forgot(@NotBlank @jakarta.validation.constraints.Pattern(regexp=vn.edu.center.validation.PhoneNumbers.PATTERN, message=vn.edu.center.validation.PhoneNumbers.MESSAGE) String phone) {}
+    public record Forgot(@NotBlank @Size(max=100) String username) {}
     public record Reset(@NotBlank @jakarta.validation.constraints.Pattern(regexp="[A-Za-z0-9_-]{43}") String token,
             @NotBlank @Size(min=8,max=72) String newPassword,
             @NotBlank @Size(max=72) String confirmPassword) {

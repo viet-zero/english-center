@@ -31,14 +31,15 @@ public class DemoPreparationService {
    do{phone="0002"+String.format("%08d",new java.security.SecureRandom().nextInt(100000000));}while(sql.queryForObject("SELECT COUNT(*) FROM nguoi_dung WHERE phone=?",Long.class,phone)>0);
    sql.update("INSERT INTO nguoi_dung(id,full_name,phone) VALUES(?,?,?)",person,"DEMO "+tag+" "+role,phone);
    sql.update("UPDATE nguoi_dung SET email=? WHERE id=?","demo."+tag+"."+role.toLowerCase(Locale.ROOT)+"@example.invalid",person);
-   sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash,status,is_first_login) VALUES(?,?,?,?,'ACTIVE',0)",account,person,"demo."+tag+"."+role.toLowerCase(Locale.ROOT),passwords.encode(password));
+   String username="demo."+tag+"."+role.toLowerCase(Locale.ROOT);
+   sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash,status,is_first_login) VALUES(?,?,?,?,'ACTIVE',0)",account,person,username,passwords.encode(password));
    sql.update("INSERT INTO tai_khoan_vai_tro(account_id,role_id) VALUES(?,?)",account,role);member(dataset,"ACCOUNT",account);
    if(role.equals("STUDENT")){
     sql.update("INSERT INTO hoc_vien(id,user_id,student_code,entrance_score,entrance_grading_model,enrollment_date,status) VALUES(?,?,?,7,'GENERAL_10',?,'ACTIVE')",profile,person,"DEMO-HV-"+tag,LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")));member(dataset,"STUDENT",profile);
    }else{
     sql.update("INSERT INTO nhan_vien(id,user_id,employee_code,position,qualifications,hire_date,status) VALUES(?,?,?,?,?,?, 'ACTIVE')",profile,person,"DEMO-"+role.substring(0,2)+"-"+tag,role,"Dữ liệu trình diễn",LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")));member(dataset,"EMPLOYEE",profile);
    }
-   actors.put(role,profile);credentials.add(Map.of("role",role,"phone",phone,"password",password));
+   actors.put(role,profile);credentials.add(Map.of("role",role,"username",username,"phone",phone,"password",password));
   }
   var dates=new ArrayList<LocalDate>();var cursor=LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMonths(1);
   while(dates.size()<6){if(Set.of(DayOfWeek.MONDAY,DayOfWeek.WEDNESDAY,DayOfWeek.FRIDAY).contains(cursor.getDayOfWeek()))dates.add(cursor);cursor=cursor.plusDays(1);}

@@ -44,6 +44,10 @@ public class AccountManagementService {
             throw new IllegalStateException("Tài khoản đã thay đổi. Hãy tải lại danh sách.");
         }
         String userId = (String) account.get("user_id");
+        if (request.username() != null) {
+            if (request.username().isBlank()) throw new IllegalArgumentException("Nhập tên đăng nhập.");
+            sql.update("UPDATE tai_khoan SET username=? WHERE id=?", request.username().strip(), id);
+        }
         boolean student = sql.queryForObject("SELECT COUNT(*) FROM hoc_vien WHERE user_id = ?", Long.class, userId) > 0;
         boolean employee = sql.queryForObject("""
                 SELECT COUNT(*) FROM nhan_vien WHERE user_id = ? AND status = 'ACTIVE' AND deleted = false
@@ -112,7 +116,13 @@ public class AccountManagementService {
             @Size(max = 20) String identityNumber,
             @NotBlank @Pattern(regexp = "ACTIVE|LOCKED") String status,
             @NotEmpty Set<@NotBlank String> roles,
-            @NotNull @PositiveOrZero Long version) {}
+            @NotNull @PositiveOrZero Long version,
+            @Size(max = 100) String username) {
+        public Update(String fullName, String phone, String email, String identityNumber,
+                String status, Set<String> roles, Long version) {
+            this(fullName, phone, email, identityNumber, status, roles, version, null);
+        }
+    }
 
     public record PasswordChange(
             @NotBlank @Size(max = 72) String currentPassword,
