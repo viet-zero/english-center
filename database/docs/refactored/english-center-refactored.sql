@@ -1497,3 +1497,12 @@ CREATE TABLE `yeu_cau_hoc_vien` (
 -- Minimal non-secret bootstrap rows for a clean empty database.
 INSERT IGNORE INTO vai_tro(id,name,description) VALUES ('ADMIN','Administrator',NULL),('TRAINING_STAFF','Training staff',NULL),('ACCOUNTANT','Accountant',NULL),('TEACHER','Teacher',NULL),('STUDENT','Student',NULL);
 INSERT IGNORE INTO cau_hinh_bao_luu(id,max_elapsed_percent,validity_months,max_holds_per_enrollment) VALUES (1,50,6,1);
+
+-- New accounts: normalized given name + creation year in Vietnam + sequence.
+-- Existing account names, credentials and profile records are unchanged.
+CREATE TABLE IF NOT EXISTS account_username_sequence (
+    prefix VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    last_number BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (prefix),
+    CONSTRAINT chk_username_sequence_nonnegative CHECK (last_number >= 0)
+) ENGINE=InnoDB;

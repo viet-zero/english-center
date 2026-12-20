@@ -1,7 +1,8 @@
 # Tên đăng nhập và email liên hệ
 
 - Đăng nhập bằng `tai_khoan.username` duy nhất. Họ tên là thông tin hồ sơ.
-- Tạo học viên/nhân viên và tạo nhanh đều nhập tên đăng nhập riêng, không tự thay bằng số điện thoại.
+- Tạo học viên/nhân viên, tạo nhanh và tạo tài khoản demo đều tự sinh tên đăng nhập: tên cuối không dấu, viết thường + năm tạo tại Việt Nam + số thứ tự ít nhất 3 chữ số, ví dụ `Nguyễn Văn An` → `an2026001`. Một tên chuẩn hóa trong cùng năm dùng chung bộ đếm; người trùng tên kế tiếp là `an2026002`.
+- Máy chủ cấp tên cuối cùng; trường username từ client không quyết định tên mới. Giao diện hiển thị tên sau tạo, email kích hoạt nêu tên đó. Bộ đếm `account_username_sequence` khóa theo tên/năm trong giao dịch tạo tài khoản, tránh trùng khi tạo đồng thời; giao dịch lỗi hoàn tác cả bộ đếm. Tên đã được dùng sẽ được bỏ qua. Tên dài tối đa 60 chữ cái; tên không chuyển được sang chữ Latin dùng `user`.
 - Email liên hệ được dùng chung giữa nhiều hồ sơ. Các giới hạn số điện thoại hiện có giữ nguyên.
 - Quản trị viên có thể sửa tên đăng nhập trong Quản lý tài khoản. Sửa tài khoản vô hiệu các phiên cũ như trước.
 - Quên mật khẩu nhận tên đăng nhập, chỉ cấp mã/liên kết cho tài khoản đó. Email hướng dẫn nêu rõ tên đăng nhập; token vẫn gắn account ID.
@@ -12,6 +13,8 @@
 Chạy `database/migrations/58-username-login-shared-email.sql` trên schema ứng dụng trước khi dùng email trùng. Migration chỉ bỏ UNIQUE trên riêng cột email của `nguoi_dung`, giữ/chuyển sang index tra cứu thường; không sửa hay xóa bản ghi. Chạy lại không tạo index trùng.
 
 Bản cài mới từ `database/english-center.sql` và DDL `database/docs/refactored/english-center-refactored.sql` đã dùng index email thường. Các bản dump lịch sử cần áp dụng migration 58 sau các migration liên quan.
+
+Trước khi triển khai tự sinh tên, chạy `database/migrations/59-generated-usernames.sql`. Migration chỉ tạo bộ đếm nếu chưa có, không đổi tên tài khoản cũ. Số thứ tự bắt đầu 001 theo từng tên/năm, tăng tiếp sau 999 thành 1000; tên không tự đổi khi sửa họ tên hay sang năm mới. Bộ đếm được lưu trong MySQL nên khởi động lại ứng dụng không đặt lại số.
 
 ## Kiểm tra bắt buộc
 

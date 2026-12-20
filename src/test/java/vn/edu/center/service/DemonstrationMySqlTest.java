@@ -86,7 +86,7 @@ class DemonstrationMySqlTest {
   ok(signup,201);var signupResult=body(signup);String signupAccount=signupResult.path("accountId").asText();
   assertThat(signupResult.path("delivery").asText()).isEqualTo("NONE");
   assertThat(passwords.matches(signupPassword,sql.queryForObject("SELECT password_hash FROM tai_khoan WHERE id=?",String.class,signupAccount))).isTrue();
-  var signupSession=login(signupUsername,signupPassword);var signupProfile=body(mvc.perform(get("/api/auth/me").session(signupSession)).andReturn());
+  var signupSession=login(signupResult.path("username").asText(),signupPassword);var signupProfile=body(mvc.perform(get("/api/auth/me").session(signupSession)).andReturn());
   assertThat(signupProfile.path("roles").toString()).contains("STUDENT");
   assertThat(signupProfile.path("phone").asText()).isEqualTo(signupPhone);
   ok(mvc.perform(get("/api/admin/accounts").session(signupSession)).andReturn(),403);

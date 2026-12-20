@@ -21,35 +21,35 @@ class UserControllerIdentityTest {
             "Học viên An", "0901234567", "family@example.test", null, "hocvien.an", null);
 
     @Test
-    void activationKeepsSelectedUsernameAndSharedContactEmail() {
+    void activationReturnsGeneratedUsernameAndKeepsSharedContactEmail() {
         when(users.createStudent(anyString(), any())).thenReturn(
-                new CreateUserService.CreatedUser("u1", "a1", "s1", "hocvien.an"));
+                new CreateUserService.CreatedUser("u1", "a1", "s1", "an2026001"));
         when(resets.invite("a1", account.email())).thenReturn("DEMO");
 
         var result = controller.createStudent(actor, new CreateUserService.StudentRequest(account, null, true));
         var sent = ArgumentCaptor.forClass(CreateUserService.StudentRequest.class);
         verify(users).createStudent(eq(actor.getName()), sent.capture());
-        assertEquals("hocvien.an", sent.getValue().account().username());
+        assertNull(sent.getValue().account().username());
         assertEquals("family@example.test", sent.getValue().account().email());
-        assertEquals("hocvien.an", result.username());
+        assertEquals("an2026001", result.username());
         verify(resets).requireActivationDelivery();
         verify(resets).invite("a1", account.email());
     }
 
     @Test
-    void quickCreateKeepsUsernameInsteadOfReplacingItWithPhone() {
+    void quickCreateDoesNotRequireOrForwardAManualUsername() {
         when(users.createStudent(anyString(), any())).thenReturn(
                 new CreateUserService.CreatedUser("u2", "a2", "s2", "hocvien.binh"));
         controller.quickCreate(actor, new UserController.QuickStudent(
-                "Học viên Bình", "0901234568", account.email(), "hocvien.binh"));
+                "Học viên Bình", "0901234568", account.email(), null));
         var sent = ArgumentCaptor.forClass(CreateUserService.StudentRequest.class);
         verify(users).createStudent(eq(actor.getName()), sent.capture());
-        assertEquals("hocvien.binh", sent.getValue().account().username());
+        assertNull(sent.getValue().account().username());
         assertEquals(account.email(), sent.getValue().account().email());
     }
 
     @Test
-    void employeeActivationKeepsSelectedUsername() {
+    void employeeActivationLeavesUsernameAllocationToTheService() {
         var roles = Set.of(CreateUserService.EmployeeRole.ACCOUNTANT);
         when(users.createEmployee(anyString(), any(), eq(roles))).thenReturn(
                 new CreateUserService.CreatedUser("u3", "a3", "e3", account.username()));
@@ -57,7 +57,7 @@ class UserControllerIdentityTest {
                 new CreateUserService.EmployeeRequest(account, null, null, null, null), roles, true));
         var sent = ArgumentCaptor.forClass(CreateUserService.EmployeeRequest.class);
         verify(users).createEmployee(eq(actor.getName()), sent.capture(), eq(roles));
-        assertEquals(account.username(), sent.getValue().account().username());
+        assertNull(sent.getValue().account().username());
         assertEquals(account.email(), sent.getValue().account().email());
     }
 }

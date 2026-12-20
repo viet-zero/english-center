@@ -13,13 +13,13 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class DemoPreparationService {
  private final JdbcTemplate sql;private final PasswordEncoder passwords;private final CompletionTestModeService mode;
- private final BusinessTimeService time;private final CompletionService completion;private final DemoScopeService scope;
- public DemoPreparationService(JdbcTemplate sql,PasswordEncoder passwords,CompletionTestModeService mode,BusinessTimeService time,CompletionService completion,DemoScopeService scope){
-  this.sql=sql;this.passwords=passwords;this.mode=mode;this.time=time;this.completion=completion;this.scope=scope;
+ private final BusinessTimeService time;private final CompletionService completion;private final DemoScopeService scope;private final UsernameGenerator usernames;
+ public DemoPreparationService(JdbcTemplate sql,PasswordEncoder passwords,CompletionTestModeService mode,BusinessTimeService time,CompletionService completion,DemoScopeService scope,UsernameGenerator usernames){
+  this.sql=sql;this.passwords=passwords;this.mode=mode;this.time=time;this.completion=completion;this.scope=scope;this.usernames=usernames;
  }
  private String id(){return UUID.randomUUID().toString();}
  private void member(String dataset,String type,String id){sql.update("INSERT INTO demo_member(entity_type,entity_id,dataset_id) VALUES(?,?,?)",type,id,dataset);}
- @Transactional
+ @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
  public Map<String,Object> prepare(String employee){
   if(!mode.available() || !mode.enabled())throw new ResponseStatusException(HttpStatus.CONFLICT,"Bật chế độ Test trước khi chuẩn bị dữ liệu demo.");
   scope.forbidDemoCreate();
@@ -31,7 +31,7 @@ public class DemoPreparationService {
    do{phone="0002"+String.format("%08d",new java.security.SecureRandom().nextInt(100000000));}while(sql.queryForObject("SELECT COUNT(*) FROM nguoi_dung WHERE phone=?",Long.class,phone)>0);
    sql.update("INSERT INTO nguoi_dung(id,full_name,phone) VALUES(?,?,?)",person,"DEMO "+tag+" "+role,phone);
    sql.update("UPDATE nguoi_dung SET email=? WHERE id=?","demo."+tag+"."+role.toLowerCase(Locale.ROOT)+"@example.invalid",person);
-   String username="demo."+tag+"."+role.toLowerCase(Locale.ROOT);
+   String username=usernames.next("DEMO "+tag+" "+role);
    sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash,status,is_first_login) VALUES(?,?,?,?,'ACTIVE',0)",account,person,username,passwords.encode(password));
    sql.update("INSERT INTO tai_khoan_vai_tro(account_id,role_id) VALUES(?,?)",account,role);member(dataset,"ACCOUNT",account);
    if(role.equals("STUDENT")){

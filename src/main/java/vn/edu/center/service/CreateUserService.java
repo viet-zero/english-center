@@ -30,14 +30,16 @@ import vn.edu.center.entity.User;
 @Validated
 public class CreateUserService {
     private final EntityManager database;
+    private final UsernameGenerator usernames;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public CreateUserService(EntityManager database) {
+    public CreateUserService(EntityManager database, UsernameGenerator usernames) {
         this.database = database;
+        this.usernames = usernames;
     }
 
     // Pass the authenticated username from the server, never from the request body.
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public CreatedUser createStudent(String actorUsername, @NotNull @Valid StudentRequest request) {
         requireRole(actorUsername, "TRAINING_STAFF");
         requireExistingRole("STUDENT");
@@ -55,7 +57,7 @@ public class CreateUserService {
         return new CreatedUser(account.getUserId(), account.getId(), student.getId(), account.getUsername());
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public CreatedUser createEmployee(String actorUsername, @NotNull @Valid EmployeeRequest request,
             @NotEmpty Set<@NotNull EmployeeRole> roles) {
         requireRole(actorUsername, "ADMIN");
@@ -108,7 +110,7 @@ public class CreateUserService {
         Account account = new Account();
         account.setId(UUID.randomUUID().toString());
         account.setUserId(user.getId());
-        account.setUsername(request.username().strip());
+        account.setUsername(usernames.next(request.fullName()));
         account.setPasswordHash(passwordEncoder.encode(request.password()));
         account.setFirstLogin(true);
         account.setStatus("ACTIVE");
@@ -169,7 +171,7 @@ public class CreateUserService {
             @NotBlank @jakarta.validation.constraints.Pattern(regexp=vn.edu.center.validation.PhoneNumbers.PATTERN, message=vn.edu.center.validation.PhoneNumbers.MESSAGE) String phone,
             @Email @Size(max = 254) String email,
             @Size(max = 20) String identityNumber,
-            @NotBlank @Size(max = 100) String username,
+            @Size(max = 100) String username,
             @Size(max = 72) String password) {
         @Override
         public String toString() {

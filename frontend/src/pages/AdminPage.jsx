@@ -12,23 +12,21 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
     const form = event.currentTarget;
     const fields = new FormData(form);
     const phone = fields.get('phone').trim();
-    const username = fields.get('username').trim();
     const fullName = fields.get('fullName').trim();
     if (!validPhone(phone)) { setError(phoneMessage); return; }
     if (!fullName) { setError('Nhập họ và tên.'); return; }
-    if (!username) { setError('Nhập tên đăng nhập.'); return; }
     setError('');
     setBusy(true);
     onBusy?.(true);
     try {
       const email = fields.get('email').trim();
-      const result = quick ? await api.quickCreateStudent({ fullName, username, phone, email })
-        : await api.createStudent({ emailActivation: true, account: { fullName, phone, username, email } });
+      const result = quick ? await api.quickCreateStudent({ fullName, phone, email })
+        : await api.createStudent({ emailActivation: true, account: { fullName, phone, email } });
       form.reset();
       onCreated({ id: result.profileId, fullName, phone }, result);
     } catch (failure) {
       setError(failure.status === 409 && failure.message === 'Duplicate data or invalid reference'
-        ? 'Tên đăng nhập hoặc số điện thoại đã được dùng. Email có thể dùng chung.' : failure.message);
+        ? 'Số điện thoại đã được dùng. Email có thể dùng chung.' : failure.message);
     } finally {
       setBusy(false);
       onBusy?.(false);
@@ -36,11 +34,9 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
   }
   return <form onSubmit={submit}><fieldset disabled={busy}>
     <label>Họ và tên<input name="fullName" defaultValue={initialName} required maxLength={150} /></label>
-    <label>Tên đăng nhập<input name="username" required maxLength={100} autoComplete="off"
-      autoCapitalize="none" spellCheck={false} /></label>
     <label>Số điện thoại liên hệ<PhoneField name="phone" defaultValue={initialPhone} autoComplete="tel" /></label>
     <label>Email nhận link kích hoạt<input name="email" type="email" required maxLength={254} /></label>
-    <p>Tên đăng nhập phải duy nhất; email có thể dùng chung. Mã học viên được cấp tự động sau khi lưu.</p>
+    <p>Tên đăng nhập tự sinh theo tên không dấu + năm tạo + số thứ tự, ví dụ an2026001. Email có thể dùng chung. Mã học viên được cấp tự động sau khi lưu.</p>
     {error && <p className="notice" role="alert">{error}</p>}
     <button>{busy ? 'Đang tạo…' : submitLabel}</button>
   </fieldset></form>;
@@ -60,7 +56,6 @@ export default function AdminPage({ onError, employee = false }) {
     const phone = fields.get('phone').trim();
     const account = {
       fullName: fields.get('fullName').trim(),
-      username: fields.get('username').trim(),
       phone,
       email: fields.get('email').trim(),
     };
@@ -78,7 +73,6 @@ export default function AdminPage({ onError, employee = false }) {
       setMessage('Nhập họ và tên.');
       return;
     }
-    if (!account.username) { setMessage('Nhập tên đăng nhập.'); return; }
     setBusy(true);
     try {
       const result = await api.createEmployee({
@@ -92,8 +86,8 @@ export default function AdminPage({ onError, employee = false }) {
     } catch (error) {
       if (error.status === 409 && error.message === 'Duplicate data or invalid reference') {
         setMessage(employee
-          ? 'Tên đăng nhập hoặc số điện thoại đã được dùng. Email có thể dùng chung.'
-          : 'Tên đăng nhập, số điện thoại hoặc mã học viên đã được dùng.');
+          ? 'Số điện thoại đã được dùng. Email có thể dùng chung.'
+          : 'Số điện thoại hoặc mã học viên đã được dùng.');
       } else {
         onError(error);
       }
@@ -117,15 +111,13 @@ export default function AdminPage({ onError, employee = false }) {
         </fieldset>
         <div className="fields employee-account-fields">
           <label>Họ và tên<input name="fullName" required maxLength={150} /></label>
-          <label>Tên đăng nhập<input name="username" required maxLength={100} autoComplete="off"
-            autoCapitalize="none" spellCheck={false} /></label>
           <label>Số điện thoại liên hệ<PhoneField name="phone" autoComplete="tel" /></label>
           <label>Email nhận link kích hoạt<input name="email" type="email" required maxLength={254} /></label>
         </div>
         {isTeacher && <label>Bằng cấp / Chứng chỉ
           <input name="qualifications" placeholder="Ví dụ IELTS 8.0, TESOL hoặc CELTA" required maxLength={255} />
         </label>}
-        <p>Tên đăng nhập phải duy nhất; email có thể dùng chung. Mã nhân viên được cấp tự động sau khi lưu.</p>
+        <p>Tên đăng nhập tự sinh theo tên không dấu + năm tạo + số thứ tự, ví dụ an2026001. Email có thể dùng chung. Mã nhân viên được cấp tự động sau khi lưu.</p>
         {message && <p className="notice" role="alert">{message}</p>}
         <button>{busy ? 'Đang tạo…' : title}</button>
       </fieldset>

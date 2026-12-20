@@ -25,13 +25,15 @@ class CreateUserServiceTest {
     private final Query permission = mock(Query.class, withSettings().mockMaker("mock-maker-subclass").defaultAnswer(RETURNS_SELF));
     private final Query assignment = mock(Query.class, withSettings().mockMaker("mock-maker-subclass").defaultAnswer(RETURNS_SELF));
     private final Query sequence = mock(Query.class, withSettings().mockMaker("mock-maker-subclass"));
-    private final CreateUserService service = new CreateUserService(database);
+    private final UsernameGenerator usernames = mock(UsernameGenerator.class, withSettings().mockMaker("mock-maker-subclass"));
+    private final CreateUserService service = new CreateUserService(database, usernames);
     private final CreateUserService.AccountRequest account =
             new CreateUserService.AccountRequest("Demo User", null, null, null,
                     "demo.user", "example-password");
 
     @BeforeEach
     void setUp() {
+        when(usernames.next(anyString())).thenReturn("user2026001");
         when(database.createNativeQuery(startsWith("SELECT COUNT(*)"))).thenReturn(permission);
         when(database.createNativeQuery(startsWith("INSERT INTO"))).thenReturn(assignment);
         when(database.createNativeQuery("INSERT INTO ma_nhan_vien_tu_tang () VALUES ()")).thenReturn(sequence);
@@ -52,6 +54,9 @@ class CreateUserServiceTest {
         assertEquals(created.userId(), savedStudent.getValue().getUserId());
         assertEquals("HV100000", savedStudent.getValue().getStudentCode());
         assertTrue(savedAccount.getValue().isFirstLogin());
+        assertEquals("user2026001", savedAccount.getValue().getUsername());
+        assertEquals("user2026001", created.username());
+        verify(usernames).next(account.fullName());
         assertTrue(new BCryptPasswordEncoder().matches(account.password(),
                 savedAccount.getValue().getPasswordHash()));
         verify(permission).setParameter("role", "TRAINING_STAFF");
@@ -65,6 +70,7 @@ class CreateUserServiceTest {
                 Set.of(CreateUserService.EmployeeRole.TEACHER, CreateUserService.EmployeeRole.ACCOUNTANT));
         verify(database).persist(any(User.class));
         verify(database).persist(any(Account.class));
+        verify(usernames).next(account.fullName());
         var employee = ArgumentCaptor.forClass(Employee.class);
         verify(database).persist(employee.capture());
         assertEquals("KT100000", employee.getValue().getEmployeeCode());

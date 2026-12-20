@@ -47,4 +47,12 @@ class PhoneValidationTest {
             assertFalse(validator.validate(new vn.edu.center.controller.PasswordResetController.Forgot(" ")).isEmpty());
         }
     }
+    @Test void creatingAnAccountDoesNotRequireAManualUsername() {
+        try (factory) {
+            var validator=factory.getValidator();
+            var account=new CreateUserService.AccountRequest("Nguyễn Văn An","0901234567","family@example.test",null,null,null);
+            assertTrue(validator.validate(new CreateUserService.StudentRequest(account,null,true)).isEmpty());
+            assertTrue(validator.validate(new UserController.QuickStudent("Nguyễn Văn An","0901234567","family@example.test",null)).isEmpty());
+        }
+    }
 }

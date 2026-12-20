@@ -527,7 +527,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
           submitLabel="Tạo tài khoản và tiếp tục" onBusy={setBusy} onCreated={(created, result) => {
             pickStudent(created);
             setNewStudent(null);
-            if (result.delivery === 'FAILED') setMessage('Đã tạo tài khoản. Chưa gửi được email kích hoạt.');
+            setMessage(`Đã tạo tài khoản. Tên đăng nhập: ${result.username}.${result.delivery === 'FAILED' ? ' Chưa gửi được email kích hoạt.' : ''}`);
           }} />
       </ActionDialog>}
       {assigning && <ActionDialog title={'Xếp lớp cho ' + assigning.fullName} busy={busy} onClose={() => setOptions(null)}>

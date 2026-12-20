@@ -43,13 +43,13 @@ public class UserController {
 
     @PostMapping("/api/v1/students/quick-create")
     public ResponseEntity<?> quickCreate(Principal principal, @Valid @RequestBody QuickStudent input) {
-        var account = new CreateUserService.AccountRequest(input.fullName(),input.phone(),input.email(),null,input.username(),null);
+        var account = new CreateUserService.AccountRequest(input.fullName(),input.phone(),input.email(),null,null,null);
         try {
             var created = createStudent(principal,new StudentRequest(account,null,true));
             return ResponseEntity.status(HttpStatus.CREATED).body(created);
         } catch (org.springframework.dao.DataIntegrityViolationException | org.hibernate.exception.ConstraintViolationException conflict) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
-                    "Tên đăng nhập hoặc số điện thoại đã được sử dụng. Email liên hệ có thể dùng chung."));
+                    "Số điện thoại đã được sử dụng. Email liên hệ có thể dùng chung."));
         } catch (org.springframework.web.server.ResponseStatusException unavailable) {
             if (!unavailable.getStatusCode().equals(HttpStatus.SERVICE_UNAVAILABLE)) throw unavailable;
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(unavailable.getBody());
@@ -59,7 +59,7 @@ public class UserController {
     public record QuickStudent(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=150) String fullName,
             @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Pattern(regexp=vn.edu.center.validation.PhoneNumbers.PATTERN, message=vn.edu.center.validation.PhoneNumbers.MESSAGE) String phone,
             @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email @jakarta.validation.constraints.Size(max=254) String email,
-            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=100) String username) {}
+            @jakarta.validation.constraints.Size(max=100) String username) {}
 
     private CreateUserService.AccountRequest inviteAccount(CreateUserService.AccountRequest input) {
         if (input.email() == null || input.email().isBlank()) {
@@ -67,7 +67,7 @@ public class UserController {
         }
         resets.requireActivationDelivery();
         return new CreateUserService.AccountRequest(input.fullName(), input.phone(), input.email(),
-                input.identityNumber(), input.username(), java.util.UUID.randomUUID().toString());
+                input.identityNumber(), null, java.util.UUID.randomUUID().toString());
     }
 
     private AccountCreated result(CreatedUser user, String delivery) {

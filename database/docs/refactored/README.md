@@ -4,6 +4,8 @@ Các tài liệu trong thư mục này được sinh từ `information_schema` v
 
 Cập nhật M58: DDL cài mới và mục index của `nguoi_dung` trong từ điển đã đổi email thành index thường để nhiều hồ sơ dùng chung email liên hệ. Metadata và các thống kê còn lại vẫn là ảnh chụp sau M57; cơ sở dữ liệu đang chạy cần áp dụng `../../migrations/58-username-login-shared-email.sql`.
 
+Cập nhật M59: DDL cài mới bổ sung bảng kỹ thuật `account_username_sequence` để cấp tên đăng nhập tự động cho tài khoản mới. Không đổi tên tài khoản cũ. Các thống kê/ERD M57 chưa bao gồm bảng kỹ thuật này; cơ sở dữ liệu đang chạy cần migration `../../migrations/59-generated-usernames.sql`.
+
 - `data-dictionary.md`: chức năng, dòng dữ liệu, cột, kiểu, PK/FK, CHECK và dấu vết tham chiếu Java.
 - `core-entities-22.md` và `erd-core22.*`: lát cắt 22 thực thể nghiệp vụ thực tế cho báo cáo; bảng phụ trợ vẫn có trong từ điển và ERD chuyên đề.
 - `physical-table-classification.md`: phân biệt bảng hoạt động, lưu trữ, demo và kỹ thuật; số lượng là số BASE TABLE thực.
