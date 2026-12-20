@@ -62,6 +62,27 @@ class SecurityConfigTest {
     }
 
     @Test
+    void retiredAcademicDemoEndpointsRejectEvenAuthorizedRolesWithValidCsrf() throws Exception {
+        var manager = login("manager", "demo-password", 204);
+        var adminCsrf = token(manager);
+        for (String path : List.of("/api/admin/completion-test-mode", "/api/admin/demo", "/api/admin/demo/DATASET")) {
+            mvc.perform(get(path).session(manager)).andExpect(status().isForbidden());
+            mvc.perform(put(path).session(adminCsrf.session()).header(adminCsrf.header(),adminCsrf.value())
+                    .contentType("application/json").content("{\"enabled\":true}"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(path).session(adminCsrf.session()).header(adminCsrf.header(),adminCsrf.value())
+                    .contentType("application/json").content("{}"))
+                    .andExpect(status().isForbidden());
+        }
+        var training = login("training", "demo-password", 204);
+        var trainingCsrf = token(training);
+        mvc.perform(post("/api/training/completion/classes/CLASS/finalize-test")
+                .session(trainingCsrf.session()).header(trainingCsrf.header(),trainingCsrf.value())
+                .contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void spaRoutesForwardWithoutExposingProtectedApis() throws Exception {
         mvc.perform(get("/dao-tao/registrations")).andExpect(status().isOk())
                 .andExpect(forwardedUrl("/index.html"));

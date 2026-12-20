@@ -21,7 +21,6 @@ import PasswordRecoveryPage from './pages/PasswordRecoveryPage.jsx';
 import CouponsPage from './pages/CouponsPage.jsx';
 import PasswordPage from './pages/PasswordPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
-import DemonstrationPage from './pages/DemonstrationPage.jsx';
 import ManagementCatalogPage from './pages/ManagementCatalogPage.jsx';
 import CoursesPage from './pages/CoursesPage.jsx';
 import StudentOrdersPage from './pages/StudentOrdersPage.jsx';
@@ -45,7 +44,7 @@ const menus = {
   TEACHER: ['Giảng viên', [['week', 'Thời khóa biểu'], ['teach', 'Lớp giảng dạy'], ['results', 'Kết quả'], ['mock-sessions', 'Thi thử theo khóa'], ['notifications', 'Thông báo']]],
   TRAINING_STAFF: ['Đào tạo', [['my-work', 'Lịch làm việc của tôi'], ['week', 'Lịch giảng dạy'], ['catalog', 'Danh mục đào tạo'], ['rooms', 'Xếp phòng'], ['exams', 'Lịch thi'], ['registrations', 'Đăng ký khóa học'], ['placement', 'Xếp lớp theo ca'], ['requests', 'Duyệt yêu cầu học viên'], ['results', 'Chốt kết quả cuối khóa'], ['create-student', 'Tạo tài khoản học viên'], ['mock-sessions', 'Thi thử theo khóa'], ['notifications', 'Thông báo']]],
   ACCOUNTANT: ['Kế toán', [['payment', 'Ghi nhận học phí'], ['requests', 'Hoàn tiền & bảo lưu'], ['revenue', 'Báo cáo doanh thu và tài chính'], ['invoice-lookup', 'Tra cứu hóa đơn'], ['online', 'Giao dịch và đối soát online'], ['notifications', 'Thông báo'], ['profile', 'Hồ sơ']]],
-  ADMIN: ['Quản trị viên', [['demonstration','Trình diễn đồ án'], ['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['admin-catalog', 'Tra cứu khóa học và lớp'], ['revenue', 'Báo cáo tài chính'], ['coupons', 'Mã giảm giá'], ['notifications', 'Thông báo']]],
+  ADMIN: ['Quản trị viên', [['accounts', 'Quản lý tài khoản'], ['admin', 'Tạo tài khoản'], ['work', 'Lịch làm việc nhân viên'], ['admin-catalog', 'Tra cứu khóa học và lớp'], ['revenue', 'Báo cáo tài chính'], ['coupons', 'Mã giảm giá'], ['notifications', 'Thông báo']]],
 };
 const scopes = { STUDENT: 'student', TEACHER: 'teacher', TRAINING_STAFF: 'training' };
 const ClassPlacementPage = React.lazy(() => import('./pages/ClassPlacementPage.jsx'));
@@ -173,9 +172,6 @@ export default function App() {
   const roles = user?.roles.filter(role => menus[role]) ?? [];
   const [, prefix, ...segments] = location.pathname.split('/');
   const role = roles.find(value => routePrefixes[value] === prefix) ?? roles[0];
-  const [completionTestMode, setCompletionTestMode] = useState(null);
-  const [completionTestAvailable, setCompletionTestAvailable] = useState(null);
-  const [savingCompletionTestMode, setSavingCompletionTestMode] = useState(false);
 
   useEffect(()=>{
     if(!user||!role){setWorkCounts({});return;}
@@ -186,7 +182,6 @@ export default function App() {
     window.addEventListener('work-queue-refresh',refresh);
     return()=>{controller.abort();clearInterval(timer);window.removeEventListener('work-queue-refresh',refresh);};
   },[user?.username,role,location.pathname]);
-  const [completionTestModeError, setCompletionTestModeError] = useState('');
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -205,20 +200,6 @@ export default function App() {
     setError(failure?.message ?? '');
   }, []);
 
-  useEffect(() => {
-    if (role !== 'ADMIN') { setCompletionTestMode(null); setCompletionTestAvailable(null); setCompletionTestModeError(''); return; }
-    let active = true;
-    setCompletionTestMode(null);
-    setCompletionTestAvailable(null);
-    setCompletionTestModeError('');
-    api.completionTestMode().then(data => { if (active) { setCompletionTestAvailable(Boolean(data.available)); setCompletionTestMode(Boolean(data.enabled)); } })
-      .catch(failure => {
-        if (!active) return;
-        setCompletionTestModeError(failure?.message ?? 'Không tải được trạng thái Test.');
-        onError(failure);
-      });
-    return () => { active = false; };
-  }, [role, user?.username, onError]);
 
   useEffect(() => {
     let active = true;
@@ -245,16 +226,7 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    if (role !== 'ADMIN') return;
-    const sync = event => {
-      setCompletionTestAvailable(Boolean(event.detail.available));
-      setCompletionTestMode(Boolean(event.detail.enabled));
-      setCompletionTestModeError('');
-    };
-    window.addEventListener('completion-test-mode-changed', sync);
-    return () => window.removeEventListener('completion-test-mode-changed', sync);
-  }, [role]);
+
   if (resetToken) return <>
     <header><div className="header-inner"><div className="brand"><img className="brand-logo" src="/red-english-logo.png?v=2" alt="Red English" width="1254" height="1254" /></div></div></header>
     <main><PasswordRecoveryPage token={resetToken} onBack={() => {
@@ -276,37 +248,6 @@ export default function App() {
     <button type="button" className="outline" onClick={logout} disabled={loggingOut}>Đăng xuất</button>
   </ActionDialog>;
 
-  async function toggleCompletionTestMode() {
-    if (savingCompletionTestMode) return;
-    if (completionTestMode === null) {
-      setSavingCompletionTestMode(true);
-      setCompletionTestModeError('');
-      try {
-        const result = await api.completionTestMode();
-        setCompletionTestAvailable(Boolean(result.available));
-        setCompletionTestMode(Boolean(result.enabled));
-        setError('');
-      } catch (failure) {
-        setCompletionTestModeError(failure?.message ?? 'Không tải được trạng thái Test.');
-        onError(failure);
-      } finally { setSavingCompletionTestMode(false); }
-      return;
-    }
-    const enabled = !completionTestMode;
-    const prompt = enabled
-      ? 'Bật điều khiển trình diễn cho dữ liệu DEMO? Điểm, học phí và điều kiện cấp chứng nhận vẫn được kiểm tra.'
-      : 'Tắt Test? Kết quả và chứng chỉ đã tạo sẽ không bị xóa.';
-    if (!window.confirm(prompt)) return;
-    setSavingCompletionTestMode(true);
-    setError('');
-    try {
-      const result = await api.setCompletionTestMode(enabled);
-      setCompletionTestAvailable(Boolean(result.available));
-      setCompletionTestMode(Boolean(result.enabled));
-      setCompletionTestModeError('');
-    } catch (failure) { setCompletionTestModeError(failure?.message ?? 'Không đổi được chế độ Test.'); onError(failure); }
-    finally { setSavingCompletionTestMode(false); }
-  }
   const links = role ? [...menus[role][1], ['password', role === 'STUDENT' ? 'Hồ sơ & Đổi mật khẩu' : 'Đổi mật khẩu']] : [];
   const path = segments.filter(Boolean).join('/');
   const currentPath = role === 'STUDENT' && ['lich-su-thanh-toan/cho-thanh-toan', studentPaths.paid].includes(path) ? studentPaths.history : role === 'STUDENT' && path === studentPaths.study ? studentPaths.week : path;
@@ -393,18 +334,6 @@ export default function App() {
         }}>
           {roles.map(value => <option key={value} value={value}>{menus[value][0]}</option>)}
         </select></label>}
-        {role === 'ADMIN' && <button type="button" className="sidebar-test-toggle" aria-pressed={Boolean(completionTestMode)}
-          disabled={savingCompletionTestMode || completionTestAvailable === false || (completionTestMode === null && !completionTestModeError)}
-          onClick={toggleCompletionTestMode}
-          title={completionTestModeError || (completionTestAvailable === false
-            ? 'Chế độ Test chỉ khả dụng khi kết nối cơ sở dữ liệu QA cục bộ.'
-            : completionTestMode === null ? 'Đang kiểm tra trạng thái Test' : 'Bật hoặc tắt chế độ Test')}>
-          {savingCompletionTestMode ? 'Test · Đang xử lý…' : completionTestAvailable === false
-            ? 'Test · Chỉ dùng trên QA cục bộ'
-            : completionTestMode === null
-              ? completionTestModeError ? 'Test · Lỗi tải · Thử lại' : 'Test · Đang kiểm tra…'
-              : completionTestMode ? '✓ Test · Đang bật' : '○ Test · Đang tắt'}
-        </button>}
         {role === 'STUDENT' && <StudentProfile user={user} compact />}
         <nav aria-label="Chức năng" className="sidebar-navigation"><div className="nav-group">
           {functionLinks.map(([key,label])=>{
@@ -491,7 +420,6 @@ export default function App() {
             scope={role === 'ACCOUNTANT' ? 'accountant' : 'training'} onError={onError}
             student={role === 'ACCOUNTANT' && context?.key === 'requests' ? context.id : null}
             onClearStudent={() => navigate('requests')} />)}
-        {page === 'demonstration' && role === 'ADMIN' && <DemonstrationPage />}
         {page === 'accounts' && <AccountsPage key={context?.id ?? 'accounts'} initialId={context?.key === 'accounts' ? context.id : null} onError={onError} />}
         {page === 'password' && role === 'STUDENT' && <section className="panel">
           <StudentProfile user={user} />

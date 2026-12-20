@@ -30,7 +30,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, vn.edu.center.controller.FrontendController.ROUTES).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/password/forgot", "/api/auth/password/reset").permitAll()
                 .requestMatchers("/api/admin/work-schedule", "/api/admin/work-schedule/**").hasRole("ADMIN")
-                .requestMatchers("/api/admin/completion-test-mode", "/api/admin/demo", "/api/admin/demo/**").hasRole("ADMIN")
+                .requestMatchers("/api/admin/completion-test-mode", "/api/admin/demo", "/api/admin/demo/**",
+                        "/api/training/completion/classes/*/finalize-test").denyAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/auth/password").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/admin/catalog/**").hasRole("ADMIN")
