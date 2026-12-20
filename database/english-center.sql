@@ -714,7 +714,7 @@ CREATE TABLE `nguoi_dung` (
   `email` varchar(254) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `identity_number` (`identity_number`),
-  UNIQUE KEY `phone` (`phone`),
+  KEY `idx_nguoi_dung_phone_contact` (`phone`),
   KEY `email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

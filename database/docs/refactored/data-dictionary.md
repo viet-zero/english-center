@@ -979,7 +979,7 @@ Số dòng là COUNT(*) trực tiếp trên từng đối tượng trong schema 
 - Chức năng: Danh tính và thông tin liên hệ dùng chung.
 - Khóa chính: `id`.
 - Khóa ngoại: ``: `` → `.`.
-- Index: INDEX `email`(`email`) cho email liên hệ dùng chung; UNIQUE `identity_number`(`identity_number`); UNIQUE `phone`(`phone`); UNIQUE `PRIMARY`(`id`).
+- Index: INDEX `email`(`email`) cho email liên hệ dùng chung; UNIQUE `identity_number`(`identity_number`); INDEX `idx_nguoi_dung_phone_contact`(`phone`); UNIQUE `PRIMARY`(`id`).
 - Tệp migration có tham chiếu tên bảng: 53-portal-notifications.
 - DDL tĩnh nhận diện được: không dò thấy CREATE/ALTER/RENAME/DROP theo tên; có thể được tạo từ SQL cài đặt ban đầu hoặc SQL động.
 - Backend: có tham chiếu tĩnh tại src\main\java\vn\edu\center\controller\AuthController.java, src\main\java\vn\edu\center\controller\CashHandoverController.java, src\main\java\vn\edu\center\controller\ExamManagementController.java, src\main\java\vn\edu\center\controller\ManagementCatalogController.java, src\main\java\vn\edu\center\controller\MockExamController.java, src\main\java\vn\edu\center\controller\TimetableController.java, src\main\java\vn\edu\center\entity\User.java, src\main\java\vn\edu\center\repository\AccountRepository.java, src\main\java\vn\edu\center\repository\CourseRepository.java, src\main\java\vn\edu\center\repository\EnrollmentRepository.java, src\main\java\vn\edu\center\service\AcademicService.java, src\main\java\vn\edu\center\service\AccountingService.java, src\main\java\vn\edu\center\service\AccountManagementService.java, src\main\java\vn\edu\center\service\CompletionService.java, src\main\java\vn\edu\center\service\DemoPreparationService.java, src\main\java\vn\edu\center\service\DemoScopeService.java, src\main\java\vn\edu\center\service\EnrollmentService.java, src\main\java\vn\edu\center\service\LoginAttemptService.java, src\main\java\vn\edu\center\service\PasswordResetService.java, src\main\java\vn\edu\center\service\StaffEnrollmentService.java, src\main\java\vn\edu\center\service\StudentRequestService.java.
@@ -991,7 +991,7 @@ Số dòng là COUNT(*) trực tiếp trên từng đối tượng trong schema 
 | `birth_date` | `date` | YES | `Ôêà` |  |  |  |
 | `gender` | `varchar(20)` | YES | `Ôêà` |  |  |  |
 | `identity_number` | `varchar(20)` | YES | `Ôêà` | UNI |  |  |
-| `phone` | `varchar(20)` | YES | `Ôêà` | UNI |  |  |
+| `phone` | `varchar(20)` | YES | `Ôêà` | MUL |  |  |
 | `email` | `varchar(254)` | YES | `Ôêà` | UNI |  |  |
 
 ## `password_reset`

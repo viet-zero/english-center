@@ -57,6 +57,12 @@ class UsernameSharedEmailMySqlTest {
         sql.execute("INSERT INTO vai_tro VALUES('ADMIN'),('STUDENT')");
         migrate();
         sql.update("UPDATE nguoi_dung SET email='family@example.invalid' WHERE id='person-b'");
+        try(var connection=data.getConnection()) {
+            var phoneMigration=new FileSystemResource(Path.of("database/migrations/60-shared-contact-phone.sql"));
+            ScriptUtils.executeSqlScript(connection,phoneMigration);
+            ScriptUtils.executeSqlScript(connection,phoneMigration);
+        }
+        sql.update("UPDATE nguoi_dung SET phone='0900000001' WHERE id='person-b'");
     }
 
     private void migrate() throws Exception {
@@ -119,7 +125,7 @@ class UsernameSharedEmailMySqlTest {
 
     @Test void accountRenameKeepsSharedContactAndRejectsDuplicateUsernameAtomically() {
         var accounts=new AccountManagementService(sql,passwords);
-        var rename=new AccountManagementService.Update("Binh","0900000002","family@example.invalid",null,"ACTIVE",Set.of("STUDENT"),0L,"hocvien.binh.moi");
+        var rename=new AccountManagementService.Update("Binh","0900000001","family@example.invalid",null,"ACTIVE",Set.of("STUDENT"),0L,"hocvien.binh.moi");
         transactions.executeWithoutResult(status->accounts.update("b",rename));
         assertThat(sql.queryForObject("SELECT username FROM tai_khoan WHERE id='b'",String.class)).isEqualTo("hocvien.binh.moi");
         assertThat(sql.queryForObject("SELECT auth_version FROM tai_khoan WHERE id='b'",Long.class)).isEqualTo(1);
@@ -128,6 +134,15 @@ class UsernameSharedEmailMySqlTest {
         assertThat(sql.queryForObject("SELECT username FROM tai_khoan WHERE id='b'",String.class)).isEqualTo("hocvien.binh.moi");
         assertThat(sql.queryForObject("SELECT full_name FROM nguoi_dung WHERE id='person-b'",String.class)).isEqualTo("Binh");
         assertThat(sql.queryForObject("SELECT email FROM nguoi_dung WHERE id='person-b'",String.class)).isEqualTo("family@example.invalid");
+    }
+
+    @Test void sharedPhoneNeverMergesIdentityAndRetainsLookupIndex() {
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM nguoi_dung WHERE phone='0900000001' AND email='family@example.invalid'",Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(DISTINCT id) FROM tai_khoan WHERE user_id IN ('person-a','person-b')",Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='nguoi_dung' AND column_name='phone' AND non_unique=0",Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='nguoi_dung' AND column_name='phone' AND non_unique=1",Integer.class)).isPositive();
+        assertThatThrownBy(()->sql.update("UPDATE tai_khoan SET username='hocvien.an' WHERE id='b'"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @AfterEach void cleanup() {

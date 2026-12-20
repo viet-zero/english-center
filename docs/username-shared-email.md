@@ -27,3 +27,7 @@ Màn hình đầu chỉ có hành động chính Gửi mật khẩu tạm. Backe
 Ở bước tiếp theo, giao diện hiện rõ tên đăng nhập đang khôi phục và gửi kèm tên đó khi đặt mật khẩu. Backend đối chiếu tên với chủ sở hữu mã tạm; dùng mã của tài khoản khác bị từ chối và không tiêu thụ mã đó. Email ghi rõ tên đăng nhập, mã một lần và liên kết đặt mật khẩu. Liên kết kích hoạt cũ vẫn dùng được.
 
 Điều kiện mật khẩu được hiển thị từng dòng; giữ nguyên giới hạn độ dài, chữ hoa/thường/số và kiểm tra khác mật khẩu hiện tại. Không cần migration database cho thay đổi này.
+
+## Số điện thoại liên hệ dùng chung
+
+Áp dụng migration 60-shared-contact-phone.sql để bỏ UNIQUE riêng trên phone và giữ index thường. Email và số điện thoại có thể dùng chung; API vẫn bắt buộc số điện thoại đúng 10 chữ số. Không thay đổi tên đăng nhập, mật khẩu, học phí hoặc giao dịch của tài khoản có sẵn. Tên đăng nhập vẫn duy nhất và là định danh cho đăng nhập/khôi phục. Tra cứu học viên trả danh sách, người dùng chọn đúng mã học viên; hóa đơn và khoản thu tiếp tục liên kết theo student_id/enrollment_id, không theo số điện thoại.

@@ -97,7 +97,7 @@ public class CreateUserService {
             throw new IllegalArgumentException("Password exceeds 72 UTF-8 bytes");
         }
 
-        // Database constraints keep usernames, phones and profile codes unique,
+        // Database constraints keep usernames and profile codes unique,
         // including concurrent requests. Contact email may be shared.
         User user = new User();
         user.setId(UUID.randomUUID().toString());

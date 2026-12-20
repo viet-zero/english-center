@@ -111,7 +111,7 @@ export default function AccountsPage({ initialId, onError }) {
     } catch (error) {
       if (error.status === 409) {
         setFormError(error.message === 'Duplicate data or invalid reference'
-          ? 'Tên đăng nhập hoặc số điện thoại đã được sử dụng. Email liên hệ có thể dùng chung.'
+          ? 'Tên đăng nhập hoặc thông tin hồ sơ bị trùng. Số điện thoại và email có thể dùng chung.'
           : error.message);
       } else {
         onError(error);

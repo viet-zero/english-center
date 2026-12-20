@@ -26,7 +26,7 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
       onCreated({ id: result.profileId, fullName, phone }, result);
     } catch (failure) {
       setError(failure.status === 409 && failure.message === 'Duplicate data or invalid reference'
-        ? 'Số điện thoại đã được dùng. Email có thể dùng chung.' : failure.message);
+        ? 'Thông tin hồ sơ bị trùng hoặc không hợp lệ. Số điện thoại và email có thể dùng chung.' : failure.message);
     } finally {
       setBusy(false);
       onBusy?.(false);
@@ -36,7 +36,7 @@ export function StudentAccountForm({ initialName = '', initialPhone = '', submit
     <label>Họ và tên<input name="fullName" defaultValue={initialName} required maxLength={150} /></label>
     <label>Số điện thoại liên hệ<PhoneField name="phone" defaultValue={initialPhone} autoComplete="tel" /></label>
     <label>Email nhận link kích hoạt<input name="email" type="email" required maxLength={254} /></label>
-    <p>Tên đăng nhập tự sinh theo tên không dấu + năm tạo + số thứ tự, ví dụ an2026001. Email có thể dùng chung. Mã học viên được cấp tự động sau khi lưu.</p>
+    <p>Tên đăng nhập tự sinh theo tên không dấu + năm tạo + số thứ tự, ví dụ an2026001. Số điện thoại và email có thể dùng chung. Mã học viên được cấp tự động sau khi lưu.</p>
     {error && <p className="notice" role="alert">{error}</p>}
     <button>{busy ? 'Đang tạo…' : submitLabel}</button>
   </fieldset></form>;
@@ -85,9 +85,7 @@ export default function AdminPage({ onError, employee = false }) {
       setIsTeacher(false);
     } catch (error) {
       if (error.status === 409 && error.message === 'Duplicate data or invalid reference') {
-        setMessage(employee
-          ? 'Số điện thoại đã được dùng. Email có thể dùng chung.'
-          : 'Số điện thoại hoặc mã học viên đã được dùng.');
+        setMessage('Thông tin hồ sơ bị trùng hoặc không hợp lệ. Số điện thoại và email có thể dùng chung.');
       } else {
         onError(error);
       }
@@ -117,7 +115,7 @@ export default function AdminPage({ onError, employee = false }) {
         {isTeacher && <label>Bằng cấp / Chứng chỉ
           <input name="qualifications" placeholder="Ví dụ IELTS 8.0, TESOL hoặc CELTA" required maxLength={255} />
         </label>}
-        <p>Tên đăng nhập tự sinh theo tên không dấu + năm tạo + số thứ tự, ví dụ an2026001. Email có thể dùng chung. Mã nhân viên được cấp tự động sau khi lưu.</p>
+        <p>Tên đăng nhập tự sinh theo tên không dấu + năm tạo + số thứ tự, ví dụ an2026001. Số điện thoại và email có thể dùng chung. Mã nhân viên được cấp tự động sau khi lưu.</p>
         {message && <p className="notice" role="alert">{message}</p>}
         <button>{busy ? 'Đang tạo…' : title}</button>
       </fieldset>

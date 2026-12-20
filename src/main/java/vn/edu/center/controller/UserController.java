@@ -49,7 +49,7 @@ public class UserController {
             return ResponseEntity.status(HttpStatus.CREATED).body(created);
         } catch (org.springframework.dao.DataIntegrityViolationException | org.hibernate.exception.ConstraintViolationException conflict) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
-                    "Số điện thoại đã được sử dụng. Email liên hệ có thể dùng chung."));
+                    "Thông tin hồ sơ bị trùng hoặc không hợp lệ. Số điện thoại và email có thể dùng chung."));
         } catch (org.springframework.web.server.ResponseStatusException unavailable) {
             if (!unavailable.getStatusCode().equals(HttpStatus.SERVICE_UNAVAILABLE)) throw unavailable;
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(unavailable.getBody());
