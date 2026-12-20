@@ -93,6 +93,9 @@ class UsernameSharedEmailMySqlTest {
         String binhHash=sql.queryForObject("SELECT password_hash FROM tai_khoan WHERE id='b'",String.class);
         resets.forgot(" hocvien.an ");
         String next="ChangedIdentity2026!";
+        assertThatThrownBy(()->transactions.execute(status->resets.reset(binhToken,next,next,"hocvien.an")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("không thuộc tên đăng nhập");
+        assertThat(sql.queryForObject("SELECT used_at IS NULL FROM password_reset WHERE account_id='b'",Boolean.class)).isTrue();
         var identity=transactions.execute(status->resets.reset(token("a"),next,next));
         assertThat(identity.username()).isEqualTo("hocvien.an");
         assertThat(passwords.matches(next,sql.queryForObject("SELECT password_hash FROM tai_khoan WHERE id='a'",String.class))).isTrue();
@@ -101,8 +104,8 @@ class UsernameSharedEmailMySqlTest {
         assertThat(sql.queryForObject("SELECT used_at IS NULL FROM password_reset WHERE account_id='b'",Boolean.class)).isTrue();
         assertThat(token("b")).isEqualTo(binhToken);
         assertThatThrownBy(()->transactions.execute(status->resets.reset(token("a"),next,next))).isInstanceOf(IllegalStateException.class);
-        resets.forgot("family@example.invalid");
-        resets.forgot("0900000001");
+        assertThatThrownBy(()->resets.forgot("family@example.invalid")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(()->resets.forgot("0900000001")).isInstanceOf(IllegalArgumentException.class);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM demo_email_outbox",Integer.class)).isEqualTo(2);
     }
 

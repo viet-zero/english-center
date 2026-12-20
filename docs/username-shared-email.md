@@ -19,3 +19,11 @@ Trước khi triển khai tự sinh tên, chạy `database/migrations/59-generat
 ## Kiểm tra bắt buộc
 
 Tạo hai tài khoản tên khác nhau, số điện thoại hợp lệ khác nhau và cùng email; đăng nhập riêng từng tài khoản; tên trùng bị từ chối. Cấp lại mật khẩu theo tên A chỉ thay đổi token/mật khẩu của A; tài khoản B và phiên của B không bị thay đổi. Kiểm tra sửa tên/email, số lần đăng nhập sai và đăng xuất/vô hiệu phiên.
+
+## Luồng khôi phục mật khẩu
+
+Màn hình đầu chỉ có hành động chính Gửi mật khẩu tạm. Backend xác nhận tên tài khoản đủ điều kiện và tiếp nhận yêu cầu gửi thư trước khi trả lại username chuẩn để giao diện chuyển bước. Tên không hợp lệ hoặc gửi thư thất bại được báo lỗi; giao diện giữ nguyên bước nhập tên.
+
+Ở bước tiếp theo, giao diện hiện rõ tên đăng nhập đang khôi phục và gửi kèm tên đó khi đặt mật khẩu. Backend đối chiếu tên với chủ sở hữu mã tạm; dùng mã của tài khoản khác bị từ chối và không tiêu thụ mã đó. Email ghi rõ tên đăng nhập, mã một lần và liên kết đặt mật khẩu. Liên kết kích hoạt cũ vẫn dùng được.
+
+Điều kiện mật khẩu được hiển thị từng dòng; giữ nguyên giới hạn độ dài, chữ hoa/thường/số và kiểm tra khác mật khẩu hiện tại. Không cần migration database cho thay đổi này.

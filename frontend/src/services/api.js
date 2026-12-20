@@ -20,7 +20,7 @@ export async function request(path, options) {
       409: 'Dữ liệu đã thay đổi hoặc không đáp ứng điều kiện xử lý.',
     };
     const problem = await response.json().catch(() => null);
-    const examInputError = response.status === 400 && (path.startsWith('/admin/demo') || path.startsWith('/training/exams') || /^\/training\/courses\/[^/]+\/scheduled-classes$/.test(path)) &&
+    const examInputError = response.status === 400 && (path.startsWith('/auth/password/') || path.startsWith('/admin/demo') || path.startsWith('/training/exams') || /^\/training\/courses\/[^/]+\/scheduled-classes$/.test(path)) &&
       problem?.detail !== 'Invalid request data';
     const message = ([409, 503].includes(response.status) || examInputError) && problem?.detail
       ? problem.detail

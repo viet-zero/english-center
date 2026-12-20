@@ -91,18 +91,22 @@ public class PasswordResetService {
 
     private record Invitation(String username, String url) {}
 
-    public void forgot(String username) {
+    public String forgot(String username) {
         boolean live = mail.configured() && allowedDeliveryUrl;
-        if (!demo && !live) return;
+        if (!demo && !live) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Chưa thể gửi mật khẩu tạm. Vui lòng liên hệ trung tâm.");
         var recovery = transactions.execute(status -> recover(username, live));
-        if (live && recovery != null) {
+        if (recovery == null) throw new RecoveryInputException("Tên đăng nhập không tồn tại hoặc tài khoản chưa đủ điều kiện khôi phục.");
+        if (live) {
             var temporaryPassword = org.springframework.web.util.UriComponentsBuilder.fromUriString(recovery.url())
                     .build().getQueryParams().getFirst("reset_token");
-            mail.send(recovery.recipient(), "Mật khẩu tạm English Center",
+            boolean sent=mail.send(recovery.recipient(), "Mật khẩu tạm English Center",
                     "Tên đăng nhập: " + recovery.username()
                     + "\nMật khẩu tạm dùng một lần. Yêu cầu mã mới sẽ vô hiệu mã trước đó:\n" + temporaryPassword
-                    + "\nMở " + baseUrl + " rồi chọn Quên mật khẩu → Tôi có mật khẩu tạm để đặt mật khẩu mới.");
+                    + "\nLiên kết đặt mật khẩu cho đúng tài khoản: " + recovery.url()
+                    + "&reset_username=" + java.net.URLEncoder.encode(recovery.username(),java.nio.charset.StandardCharsets.UTF_8));
+            if(!sent) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Chưa gửi được mật khẩu tạm. Vui lòng thử lại sau.");
         }
+        return recovery.username();
     }
 
     private Recovery recover(String username, boolean live) {
@@ -140,12 +144,17 @@ public class PasswordResetService {
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
-    public ResetIdentity reset(String token,String next,String confirm) {
+    public ResetIdentity reset(String token,String next,String confirm) { return reset(token,next,confirm,null); }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public ResetIdentity reset(String token,String next,String confirm,String expectedUsername) {
         String digest=hash(token);
         var ids=sql.queryForList("SELECT account_id FROM password_reset WHERE token_hash=?",String.class,digest);
         if (ids.isEmpty()) throw invalid();
         String id=ids.getFirst();
         var account=sql.queryForMap("SELECT username,user_id AS userId,password_hash,status,lock_reason FROM tai_khoan WHERE id=? FOR UPDATE",id);
+        if(expectedUsername!=null && !expectedUsername.strip().equals(account.get("username")))
+            throw new RecoveryInputException("Mật khẩu tạm không thuộc tên đăng nhập đang khôi phục. Hãy kiểm tra lại email.");
         var reset=sql.queryForMap("""
                 SELECT token_hash,used_at,expires_at>CURRENT_TIMESTAMP(6) AS active FROM password_reset WHERE account_id=? FOR UPDATE
                 """,id);
@@ -167,6 +176,10 @@ public class PasswordResetService {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8))); }
         catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
+    public static class RecoveryInputException extends IllegalArgumentException {
+        public RecoveryInputException(String message) { super(message); }
+    }
+
     private IllegalStateException invalid() {
         return new IllegalStateException("Liên kết không hợp lệ, đã được dùng hoặc đã hết hạn.");
     }
