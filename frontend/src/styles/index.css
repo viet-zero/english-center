@@ -103,7 +103,8 @@ header { background: var(--brand); color: #fff; border-bottom: 1px solid #921c2e
 .choice-pill:has(input:checked) { color: var(--heading); background: var(--selected); }
 .action-dialog::backdrop { background: #0008; backdrop-filter: blur(3px); }
 .action-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
-.action-dialog-header h2 { margin: .4rem 0; }
+.action-dialog-header h2 { min-width: 0; margin: .4rem 0; overflow-wrap: anywhere; }
+.action-dialog-header > form { flex: none; }
 .revenue-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
 .revenue-toolbar-actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: space-between; }
 .report-date { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem; align-items: end; }
@@ -601,7 +602,11 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   .session .inline-search { flex: 1 1 0; }
   .session .inline-search > input { padding-inline: 1.65rem .25rem; }
   .session .inline-search-results {
-    position: fixed; inset: 64px .45rem auto; width: auto; max-height: min(55dvh, 24rem);
+    position: fixed; inset: max(64px, 4rem) .45rem auto; width: auto; max-height: min(55dvh, 24rem);
+  }
+  .notification-list {
+    position: fixed; inset: max(64px, 4rem) .45rem auto; width: auto;
+    max-height: min(65dvh, calc(100dvh - 4.5rem));
   }
   .notifications summary { width: 2.75rem; height: 2.75rem; }
   .header-avatar { width: 2rem; height: 2rem; }
@@ -818,6 +823,7 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .exam-form-fields legend { margin-bottom: .6rem; font-weight: 700; }
 .exam-form-fields .action-row { grid-column: 1 / -1; }
 .teacher-class-page label { min-width: 0; }
+.teacher-class-page > h1 { overflow-wrap: anywhere; }
 .grade-actions { margin: 1rem 0; }
 .teacher-class-page .detail-section > label { display: block; margin-bottom: .8rem; }
 
@@ -920,7 +926,9 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   .cash-handover-alert { flex-wrap: wrap; gap: .4rem .55rem; }
   .cash-handover-alert-text { flex-basis: calc(100% - 2rem); min-width: 0; }
   .cash-handover-alert > strong { margin-left: 1.9rem; }
-  .cash-handover-row { grid-template-columns: 1fr auto; }
+  .cash-handover-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .cash-handover-row > * { min-width: 0; }
+  .cash-handover-row code { overflow-wrap: anywhere; }
   .cash-handover-row > :nth-child(2), .cash-handover-row > :nth-child(3) { grid-column: 1; }
   .cash-handover-row > :nth-child(4) { grid-column: 2; grid-row: 1 / span 2; }
   .cash-handover-row > :nth-child(5) { grid-column: 1 / -1; }
@@ -1223,3 +1231,49 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .recovery-card .recovery-rules li { margin: .15rem 0; }
 .recovery-card .recovery-navigation { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; margin-top: 1rem; }
 .recovery-card .recovery-navigation button { padding: .25rem 0; border: 0; background: transparent; color: inherit; text-decoration: underline; font-size: .9rem; }
+
+/* Compact phone layouts without scaling the page or restricting browser zoom. */
+@media screen and (width < 768px) {
+  .portal > main { padding: .5rem; }
+  .portal > main .panel:not(dialog) { padding: .75rem; }
+  .portal > main :is(.fields, .class-grid, .totals) { gap: .65rem; }
+  .panel.action-dialog { width: calc(100% - 1rem); max-width: 42rem; padding: .8rem; }
+  .action-dialog-header { gap: .65rem; margin-bottom: .55rem; }
+  .action-dialog-header h2 { font-size: clamp(1.1rem, 4.5vw, 1.4rem); }
+  .account-menu-panel { min-width: min(13rem, calc(100vw - 1rem)); max-width: calc(100vw - 1rem); }
+
+  .portal > main :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+  .session .inline-search > input { font-size: 1rem; }
+
+  .placement-totals, .placement-shifts { gap: .55rem; margin-block: .75rem; }
+  .placement-totals > div, .totals > div { padding: .55rem; }
+  .placement-totals dt { font-size: .85rem; overflow-wrap: anywhere; }
+  .placement-shifts .placement-shift { gap: .5rem; padding: .7rem; }
+  .placement-shift-title strong { font-size: 1.05rem; }
+  .placement-shift-metrics { gap: .35rem; }
+  .placement-shift-metrics b { font-size: 1.2rem; }
+  .dashboard-stat { width: 100%; padding: .65rem; }
+  .dashboard-stat strong { font-size: 1.3rem; overflow-wrap: anywhere; }
+  .completion-stat { padding: .55rem; }
+  .completion-stat strong { font-size: 1.3rem; }
+  .completion-box { padding: .75rem; }
+  .completion-students td { grid-template-columns: minmax(5rem, .85fr) minmax(0, 1.15fr); }
+  .accounting-metric { min-height: 0; }
+  .course-tile-body { gap: .5rem; padding: .75rem; }
+  .teacher-class-card { gap: .5rem; padding: .75rem; }
+  .teacher-class-tabs { gap: .4rem; }
+  .teacher-class-tabs button { padding-inline: .55rem; }
+  .training-course-preview { grid-template-columns: 4.5rem minmax(0, 1fr); gap: .5rem; }
+}
+
+@media screen and (max-width: 22.5rem) {
+  .cash-handover-row { grid-template-columns: minmax(0, 1fr); }
+  .cash-handover-row > :nth-child(4) { grid-column: 1; grid-row: auto; overflow-wrap: anywhere; }
+  .cash-handover-row > button { width: 100%; }
+}
+
+@media screen and (max-width: 18rem) {
+  .placement-totals, .dashboard-stats, .completion-statistics, .accounting-metrics,
+  .request-stats, .request-type-cards, .accounting-data-table tr { grid-template-columns: minmax(0, 1fr); }
+  .completion-students td { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
+}
