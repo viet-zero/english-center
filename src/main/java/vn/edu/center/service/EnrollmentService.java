@@ -55,7 +55,11 @@ public class EnrollmentService {
     static final String ACTIVE_STUDY = """
             (e.status='CONFIRMED' AND c.status<>'CANCELLED' AND c.finalized_at IS NULL AND c.end_date>=DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id)))
             """;
-    public record Conflict(String id, String name) {}
+    public record Conflict(String id, String name, String classCode,
+            @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING,pattern="yyyy-MM-dd")
+            java.time.LocalDate endsOn) {
+        public Conflict(String id, String name) { this(id, name, null, null); }
+    }
     public record ScheduleCheck(java.util.List<Conflict> conflicts) {}
 
     public ScheduleCheck checkSchedule(String student, String course, String shift, java.util.Set<Integer> requestedDays) {
@@ -63,23 +67,37 @@ public class EnrollmentService {
         var period = RoomSchedulingService.Shift.valueOf(StudySchedule.requireShift(shift));
         // Use actual future lessons for placed students, and saved preferences before placement.
         var candidates = sql.queryForList("""
-            SELECT DISTINCT k.id,k.name FROM dang_ky_hoc e JOIN lop_hoc c ON c.id=e.class_id JOIN khoa_hoc k ON k.id=c.course_id
+            SELECT DISTINCT k.id,k.name,c.class_code AS classCode,c.end_date AS endsOn
+            FROM dang_ky_hoc e JOIN lop_hoc c ON c.id=e.class_id JOIN khoa_hoc k ON k.id=c.course_id
             JOIN lich_hoc l ON l.class_id=c.id AND l.status<>'CANCELLED' AND l.lesson_date>=DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=l.class_id))
             WHERE e.student_id=? AND k.id<>? AND %s
               AND l.start_time<? AND l.end_time>? AND FIND_IN_SET(WEEKDAY(l.lesson_date)+2,?)
             UNION
-            SELECT DISTINCT k.id,k.name FROM don_thanh_toan o %s
+            SELECT DISTINCT k.id,k.name,NULL AS classCode,NULL AS endsOn FROM don_thanh_toan o %s
             LEFT JOIN hoa_don invoice ON invoice.id=o.invoice_id
             LEFT JOIN dang_ky_hoc reg ON reg.id=invoice.enrollment_id AND reg.student_id=o.student_id
             WHERE o.student_id=? AND k.id<>? AND COALESCE(reg.preferred_shift,o.preferred_shift)=?
               AND %s
               AND EXISTS(SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS(d INT PATH '$')) day_choice
                          WHERE FIND_IN_SET(day_choice.d,COALESCE(reg.preferred_days,o.preferred_days)))
-            ORDER BY name,id
+            ORDER BY name,id,classCode
             """.formatted(ACTIVE_STUDY,ORDER_COURSE_JOINS,UNPLACED_ORDER),student,course,period.end(),period.start(),StudySchedule.csv(days),
             student,course,shift,"["+StudySchedule.csv(days)+"]");
-        var conflicts = candidates.stream().map(row -> new Conflict((String)row.get("id"),(String)row.get("name"))).toList();
+        var conflicts = candidates.stream().map(row -> new Conflict((String)row.get("id"),(String)row.get("name"),
+                (String)row.get("classCode"), row.get("endsOn") == null ? null :
+                ((java.sql.Date)row.get("endsOn")).toLocalDate())).toList();
         return new ScheduleCheck(conflicts);
+    }
+
+    private void requireAvailableSchedule(String student, String course, String shift, java.util.Set<Integer> days) {
+        var conflicts = checkSchedule(student,course,shift,days).conflicts();
+        if (!conflicts.isEmpty()) {
+            throw new IllegalStateException("Lịch học đã chọn trùng với "
+                    + conflicts.stream().map(item -> item.name() +
+                        (item.classCode() == null ? "" : " (lớp " + item.classCode() + ")"))
+                        .distinct().collect(java.util.stream.Collectors.joining(", "))
+                    + ". Hãy chọn ca hoặc nhóm ngày khác, hoặc đăng ký lại sau khi hoàn tất lịch học hiện tại.");
+        }
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -88,12 +106,7 @@ public class EnrollmentService {
         students.findLockedById(studentId).orElseThrow();
         if (classId != null) courseId = courseId(classes.findById(classId).orElseThrow());
         var selectedDays=StudySchedule.requirePreferredDays(preferredDays);
-        var check = checkSchedule(studentId,courseId,shift,selectedDays);
-        if (!check.conflicts().isEmpty()) {
-            throw new IllegalStateException("Lịch học trùng với "
-                + check.conflicts().stream().map(Conflict::name).collect(java.util.stream.Collectors.joining(", "))
-                + ". Hãy chọn lịch học khác trước khi đăng ký.");
-        }
+        requireAvailableSchedule(studentId,courseId,shift,selectedDays);
         Checkout result;
         if (classId == null) result = createCourseOrder(studentId,courseId,couponCode,shift,selectedDays,counter);
         else if (counter) result = openCounter(studentId,courseId,classId,shift,selectedDays.size(),null,false,selectedDays,true,null);
@@ -204,6 +217,10 @@ public class EnrollmentService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Checkout openCounter(String studentId,String courseId,String classId,String shift,Integer sessions,String creator,boolean autoPlace,java.util.Set<Integer> preferredDays,boolean cashCollection,String couponCode) {
         var days=StudySchedule.requirePreferredDays(preferredDays);
+        // Use the same student lock as placement and student checkout. Recheck before any invoice or order is written.
+        students.findLockedById(studentId).orElseThrow();
+        String selectedCourse=classId==null ? courseId : courseId(classes.findById(classId).orElseThrow());
+        requireAvailableSchedule(studentId,selectedCourse,shift,days);
         Checkout order=openCounter(studentId,courseId,classId,shift,sessions,creator,autoPlace,cashCollection,couponCode);
         if (order.invoiceId()!=null) {
             String dayCsv = StudySchedule.csv(days);

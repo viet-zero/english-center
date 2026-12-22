@@ -54,8 +54,10 @@ export const api = {
   workEmployees: () => request('/admin/work-schedule/employees'),
   createWorkShift: body => json('/admin/work-schedule', body),
   openCounter: (classId, preferredShift) => json('/enrollments/counter', { classId, preferredShift }),
-  courseScheduleCheck: (courseId, preferredShift, preferredDays) =>
-    json('/enrollments/course-schedule-check', { courseId, preferredShift, preferredDays }),
+  courseScheduleCheck: (courseId, preferredShift, preferredDays, signal) =>
+    json('/enrollments/course-schedule-check', { courseId, preferredShift, preferredDays }, 'POST', signal),
+  staffScheduleCheck: ({ studentId, courseId, preferredShift, preferredDays }, signal) =>
+    json('/training/registrations/schedule-check', { studentId, courseId, preferredShift, preferredDays }, 'POST', signal),
   openCourseCounter: (courseId, preferredShift, preferredDays, couponCode) => json('/enrollments/course-counter',
     { courseId, preferredShift, preferredDays, couponCode: couponCode?.trim() || undefined }),
   openCourseCheckout: (courseId, couponCode, preferredShift, preferredDays) => json('/enrollments/course-checkout',

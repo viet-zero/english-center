@@ -94,6 +94,21 @@ public class StaffEnrollmentController {
     public List<Map<String,Object>> openClasses(@RequestParam String courseId,
             @RequestParam(defaultValue="false") boolean includeFull) { return staff.openClasses(courseId,includeFull); }
 
+    @PostMapping("/api/training/registrations/schedule-check")
+    public vn.edu.center.service.EnrollmentService.ScheduleCheck scheduleCheck(
+            @jakarta.validation.Valid @RequestBody RegistrationSchedule body) {
+        return staff.checkSchedule(body.studentId(),body.courseId(),body.preferredShift(),body.preferredDays());
+    }
+
+    public record RegistrationSchedule(
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=36) String studentId,
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=36) String courseId,
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Pattern(regexp="MORNING|AFTERNOON|EVENING") String preferredShift,
+            @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max=7)
+            java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2)
+                @jakarta.validation.constraints.Max(8) Integer> preferredDays) {}
+
     @PostMapping("/api/training/registrations/counter")
     @org.springframework.transaction.annotation.Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Object counter(java.security.Principal principal, @jakarta.validation.Valid @RequestBody CounterRegistration body) {

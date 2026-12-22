@@ -148,9 +148,15 @@ class EnglishCenterApplicationTests {
         sql.update("INSERT INTO dang_ky_hoc(id,student_id,class_id,course_id,applied_tuition,status) VALUES (?,?,?,?,100000,'CONFIRMED')",
                 current, student, current, current);
         assertThat(enrollments.checkSchedule(student, later, "MORNING", days).conflicts())
-                .containsExactly(new EnrollmentService.Conflict(current, "Course " + current));
+                .containsExactly(new EnrollmentService.Conflict(current, "Course " + current, current, monday.plusDays(1)));
         assertThatThrownBy(() -> enrollments.openStudentPayment(student,later,null,null,"MORNING",days,true))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("trùng");
+        for (boolean cash : List.of(true, false)) {
+            assertThatThrownBy(() -> placement.openCounter(student,later,null,"MORNING",3,teacher,false,days,cash))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("trùng").hasMessageContaining(current);
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM don_thanh_toan WHERE student_id=?",Integer.class,student)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM hoa_don WHERE student_id=?",Integer.class,student)).isZero();
 
         sql.update("UPDATE dang_ky_hoc SET status='COMPLETED' WHERE id=?", current);
         assertThat(enrollments.checkSchedule(student,later,"MORNING",days).conflicts()).isEmpty();

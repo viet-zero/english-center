@@ -12,6 +12,8 @@ import SearchableSelect, { normalizeSearch } from '../components/SearchableSelec
 import CourseCover from '../components/CourseCover.jsx';
 import { money } from './TuitionPage.jsx';
 import { api } from '../services/api.js';
+import useRegistrationSchedule from '../hooks/useRegistrationSchedule.js';
+import RegistrationScheduleNotice from '../components/RegistrationScheduleNotice.jsx';
 
 const shifts = Object.fromEntries(Object.entries(studyShifts).map(([key, shift]) => [key, shift.label]));
 const pageSize = 20;
@@ -169,6 +171,9 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
   const [method, setMethod] = useState('CASH');
   const [transfer, setTransfer] = useState(null);
   const [transferError, setTransferError] = useState('');
+  const registrationSchedule = useRegistrationSchedule({ studentId: person?.id, courseId: registrationCourse,
+    shift, days: preferredDays, staff: true,
+    enabled: register && !changingStudent && Boolean(activeOverview) && !byCourse.has(registrationCourse), onError });
 
   async function resumeTransfer(item) {
     if (submittingRegistration.current) return;
@@ -322,6 +327,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
 
   function prepareCounter(event) {
     event.preventDefault();
+    if (registrationSchedule.blocked) return;
     if (!validEntranceScore) {setRegistrationError('Điểm đầu vào không hợp lệ theo thang điểm khóa học.');return;}
     if (!shift || !scheduleForDays(preferredDays)) {
       setRegistrationError('Bắt buộc chọn ca học và một nhóm lịch học trước khi tạo đơn thanh toán.');
@@ -344,6 +350,9 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
     setBusy(true);
     setRegistrationError('');
     try {
+      const check = await api.staffScheduleCheck(draft.request);
+      registrationSchedule.update(check);
+      if (check.conflicts.length) return;
       const result = await api.staffCounter(draft.request);
       if (draft.request.method === 'CASH') {
         setCashRegistration({ ...result, studentName: draft.studentName, courseName: draft.courseName });
@@ -502,6 +511,9 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
                   </label>)}
                 </div>
               </fieldset>
+              <RegistrationScheduleNotice schedule={registrationSchedule} busy={busy}
+                onChooseAnother={() => { setShift(''); setPreferredDays([]); }}
+                onRegisterLater={() => setRegister(false)} />
               <label>Ghi chú nguyện vọng<textarea rows={3} value={preferenceNote} maxLength={500}
                 onChange={event => setPreferenceNote(event.target.value)} /></label>
             </fieldset>
@@ -515,7 +527,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
             <strong>Học phí cần thu {registrationDue == null ? '—' : money(registrationDue)}</strong>
             {selectedRegistrationCoupon && <small>{selectedRegistrationCoupon.name} · mã {selectedRegistrationCoupon.code} · giảm {money(selectedRegistrationCoupon.discountAmount)}</small>}
             <button type="button" className="secondary" disabled={busy} onClick={() => setRegister(false)}>Quay lại</button>
-            <button disabled={busy || changingStudent || !person || !hasTuition || !activeOverview || byCourse.has(registrationCourse) || !shift || !scheduleForDays(preferredDays) || !validEntranceScore}>
+            <button disabled={busy || changingStudent || !person || !hasTuition || !activeOverview || byCourse.has(registrationCourse) || !shift || !scheduleForDays(preferredDays) || !validEntranceScore || registrationSchedule.blocked}>
               {busy ? 'Đang xử lý…' : 'Xác nhận đăng ký'}
             </button>
           </div>

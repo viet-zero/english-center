@@ -37,7 +37,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringJUnitWebConfig(classes = {SecurityConfig.class, AccountDetailsService.class,
-        AuthController.class, vn.edu.center.controller.FrontendController.class, SecurityConfigTest.WebConfig.class})
+        AuthController.class, vn.edu.center.controller.FrontendController.class,
+        vn.edu.center.controller.StaffEnrollmentController.class, SecurityConfigTest.WebConfig.class})
 @org.springframework.test.context.ActiveProfiles("production")
 @TestExecutionListeners(listeners={ServletTestExecutionListener.class,DependencyInjectionTestExecutionListener.class},mergeMode=MergeMode.REPLACE_DEFAULTS)
 class SecurityConfigTest {
@@ -45,11 +46,12 @@ class SecurityConfigTest {
     @Autowired private AccountRepository accounts;
     @Autowired private PasswordEncoder passwords;
     @Autowired private JdbcTemplate sql;
+    @Autowired private vn.edu.center.service.StaffEnrollmentService staff;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        reset(accounts, sql, context.getBean(vn.edu.center.service.LoginAttemptService.class));
+        reset(accounts, sql, staff, context.getBean(vn.edu.center.service.LoginAttemptService.class));
         when(context.getBean(vn.edu.center.service.LoginAttemptService.class).succeeded(any())).thenReturn(true);
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class))
@@ -59,6 +61,39 @@ class SecurityConfigTest {
         stubAccount("manager", "0900000004", "ACTIVE", "ADMIN");
         stubAccount("training", "0900000005", "ACTIVE", "TRAINING_STAFF");
         stubAccount("locked", "0900000003", "LOCKED", "STUDENT");
+    }
+
+    @Test
+    void registrationSchedulePreviewRequiresTrainingRoleAndCsrf() throws Exception {
+        String body="{\"studentId\":\"learner\",\"courseId\":\"course\",\"preferredShift\":\"MORNING\",\"preferredDays\":[2,4,6]}";
+        when(staff.checkSchedule("learner","course","MORNING",java.util.Set.of(2,4,6)))
+                .thenReturn(new vn.edu.center.service.EnrollmentService.ScheduleCheck(List.of(
+                    new vn.edu.center.service.EnrollmentService.Conflict("other","Khóa đang học","LH-01",java.time.LocalDate.of(2027,7,6)))));
+        for(String username:List.of("student","cashier","manager")) {
+            var csrf=token(login(username,"fixture-password",204));
+            mvc.perform(post("/api/training/registrations/schedule-check").session(csrf.session())
+                    .header(csrf.header(),csrf.value()).contentType("application/json").content(body))
+                    .andExpect(status().isForbidden());
+        }
+        var training=login("training","fixture-password",204);
+        mvc.perform(post("/api/training/registrations/schedule-check").session(training)
+                .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        var csrf=token(training);
+        mvc.perform(post("/api/training/registrations/schedule-check").session(csrf.session())
+                .header(csrf.header(),csrf.value()).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.conflicts[0].classCode").value("LH-01"))
+                .andExpect(jsonPath("$.conflicts[0].endsOn").value("2027-07-06"));
+        verify(staff,times(1)).checkSchedule("learner","course","MORNING",java.util.Set.of(2,4,6));
+    }
+
+    @Test
+    void registrationSchedulePreviewRejectsMissingDays() throws Exception {
+        var csrf=token(login("training","fixture-password",204));
+        mvc.perform(post("/api/training/registrations/schedule-check").session(csrf.session())
+                .header(csrf.header(),csrf.value()).contentType("application/json")
+                .content("{\"studentId\":\"learner\",\"courseId\":\"course\",\"preferredShift\":\"MORNING\",\"preferredDays\":[]}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(staff);
     }
 
     @Test
@@ -225,6 +260,16 @@ class SecurityConfigTest {
     @EnableWebMvc
     @EnableWebSecurity
     static class WebConfig {
+        @Bean
+        vn.edu.center.service.StaffEnrollmentService staff() {
+            return mock(vn.edu.center.service.StaffEnrollmentService.class,withSettings().mockMaker("mock-maker-subclass"));
+        }
+
+        @Bean
+        vn.edu.center.service.PaymentService payments() {
+            return mock(vn.edu.center.service.PaymentService.class,withSettings().mockMaker("mock-maker-subclass"));
+        }
+
         @Bean
         JdbcTemplate sql() {
             return mock(JdbcTemplate.class,withSettings().mockMaker("mock-maker-subclass"));

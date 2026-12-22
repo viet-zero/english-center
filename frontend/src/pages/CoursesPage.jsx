@@ -10,6 +10,8 @@ import StatusToast from '../components/StatusToast.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import CounterCheckoutDialog from '../components/CounterCheckoutDialog.jsx';
 import PaymentCountdown from '../components/PaymentCountdown.jsx';
+import useRegistrationSchedule from '../hooks/useRegistrationSchedule.js';
+import RegistrationScheduleNotice from '../components/RegistrationScheduleNotice.jsx';
 
 const isPaid = status => ['PAID_PENDING_ASSIGNMENT', 'ENROLLED'].includes(status);
 const hasSubmittedPayment = order => order.status === 'REVIEW' ||
@@ -51,7 +53,12 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
     : !(Number(selectedCourse.tuition) > 0)
       ? 'Khóa học chưa công bố học phí. Bạn có thể xem thông tin và đăng ký sau khi Đào tạo cập nhật.' : '';
   const canRegisterSelected = Boolean(selectedCourse && registrationReady && !registrationBlockReason);
+  const registrationSchedule = useRegistrationSchedule({ courseId, shift: preferredShift, days: preferredDays,
+    enabled: canRegisterSelected, onError });
   const courseAvailability = course => submitted.includes(course.id) ? 'Đã có đơn chờ xử lý'
+    : course.id === courseId && registrationSchedule.checking ? 'Đang kiểm tra lịch học'
+    : course.id === courseId && registrationSchedule.conflicts.length ? 'Trùng lịch đã chọn'
+    : course.id === courseId && registrationSchedule.error ? 'Chưa kiểm tra được lịch học'
     : Number(course.tuition) > 0 ? 'Có thể đăng ký' : 'Chưa công bố học phí';
   const selectedCoupon = couponOptions.find(option => option.code === couponCode);
   const dueAfterDiscount = selectedCourse
@@ -229,8 +236,6 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
     setOrderNotice('');
   }
 
-  const [schedulePrompt, setSchedulePrompt] = useState(null);
-
   async function proceedWithRegistration(method) {
     if (method === 'counter') {
       prepareCounterInvoice();
@@ -242,11 +247,11 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
   }
 
   function beginRegistration(method) {
-    if (!canRegisterSelected) return;
+    if (!canRegisterSelected || registrationSchedule.blocked) return;
     load(async () => {
       const check = await api.courseScheduleCheck(courseId, preferredShift, preferredDays);
-      if (check.conflicts.length) setSchedulePrompt({ ...check, method });
-      else await proceedWithRegistration(method);
+      registrationSchedule.update(check);
+      if (!check.conflicts.length) await proceedWithRegistration(method);
     });
   }
 
@@ -376,20 +381,16 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
       </label>)}
       </div>
     </fieldset>}
+    <RegistrationScheduleNotice schedule={registrationSchedule} busy={busy}
+      onChooseAnother={() => { setPreferredShift(''); setPreferredSchedule(''); }}
+      onRegisterLater={() => chooseCourse('')} />
     {selectedCourse && (!preferredShift || !preferredSchedule) && <small>Chọn { [!preferredShift && 'ca học', !preferredSchedule && 'lịch học'].filter(Boolean).join(' và ') } để thanh toán.</small>}
     {selectedCourse && <div className="action-row detail-section">
-      <button disabled={busy || !canRegisterSelected || !preferredShift || !preferredSchedule} onClick={() => beginRegistration('online')}>Thanh toán học phí</button>
-      <button className="outline" disabled={busy || !canRegisterSelected || !preferredShift || !preferredSchedule}
+      <button disabled={busy || !canRegisterSelected || !preferredShift || !preferredSchedule || registrationSchedule.blocked} onClick={() => beginRegistration('online')}>Thanh toán học phí</button>
+      <button className="outline" disabled={busy || !canRegisterSelected || !preferredShift || !preferredSchedule || registrationSchedule.blocked}
         onClick={() => beginRegistration('counter')}>Đã thanh toán tại quầy</button>
     </div>}
     </div>}
-    {schedulePrompt && <ActionDialog title="Trùng lịch học" onClose={() => setSchedulePrompt(null)}>
-      <p>Ca và ngày đã chọn trùng với {schedulePrompt.conflicts.map(item => item.name).join(', ')}.</p>
-      <p>Hệ thống không nhận đăng ký trùng lịch. Hãy chọn ca hoặc ngày học khác.</p>
-      <div className="action-row">
-        <button type="button" className="outline" onClick={() => setSchedulePrompt(null)}>Chọn lại lịch</button>
-      </div>
-    </ActionDialog>}
     {counterDraft && <CounterCheckoutDialog draft={counterDraft} busy={busy} error={paymentError}
       onConfirm={requestCounterInvoice} onClose={() => {
         setCounterDraft(null);

@@ -43,6 +43,10 @@ public class StaffEnrollmentService {
     }
 
 
+    public EnrollmentService.ScheduleCheck checkSchedule(String student,String course,String shift,java.util.Set<Integer> days) {
+        return enrollments.checkSchedule(student,course,shift,days);
+    }
+
     public void requireOwnCounter(long code, String employee) {
         if (sql.queryForObject("""
                 SELECT COUNT(*) FROM don_thanh_toan WHERE order_code=? AND provider='COUNTER' AND created_by_staff_id=?

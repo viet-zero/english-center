@@ -19,6 +19,20 @@ function mockApi(t, steps) {
 
 const csrf = token => ({ path: '/auth/csrf', body: { headerName: 'X-CSRF-TOKEN', token } });
 
+test('both registration previews send selected days and forward cancellation', async t => {
+  const signal = new AbortController().signal;
+  const selection = { courseId: 'course', preferredShift: 'MORNING', preferredDays: [2, 4, 6] };
+  const result = { conflicts: [{ id: 'other', name: 'Khóa đang học', classCode: 'LH-01', endsOn: '2027-07-06' }] };
+  const check = (staff = false) => options => {
+    assert.equal(options.signal, signal);
+    assert.deepEqual(JSON.parse(options.body), staff ? { studentId: 'learner', ...selection } : selection);
+  };
+  mockApi(t, [csrf('student-schedule'), { path: '/enrollments/course-schedule-check', method: 'POST', body: result, check: check() },
+    csrf('staff-schedule'), { path: '/training/registrations/schedule-check', method: 'POST', body: result, check: check(true) }]);
+  assert.deepEqual(await api.courseScheduleCheck('course', 'MORNING', [2, 4, 6], signal), result);
+  assert.deepEqual(await api.staffScheduleCheck({ studentId: 'learner', ...selection }, signal), result);
+});
+
 test('teacher receives the exam timing explanation instead of a permission error', async t => {
   const message='Kỳ thi chưa kết thúc. Chỉ lưu điểm sau giờ kết thúc kỳ thi.';
   mockApi(t,[csrf('grade'),{path:'/academics/teacher/classes/class/exams/exam/grades/enrollment',method:'PUT',status:409,body:{detail:message}}]);
