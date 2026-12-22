@@ -7,7 +7,6 @@ import { money } from './TuitionPage.jsx';
 const resolutions = {
   TRANSFER: 'Đã chuyển lớp',
   ADJUST: 'Đã đối soát chênh lệch',
-  REFUND_DEMO: 'Đã ghi nhận hoàn tiền demo',
   REFUND_CONFIRMED: 'Đã xác nhận hoàn tiền',
 };
 const time = value => value ? new Date(value).toLocaleString('vi-VN') : '—';

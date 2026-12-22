@@ -36,22 +36,12 @@ public class NotificationService {
     }
 
     public void notifyRole(String roleId, String eventKey, String type, String message, String href) {
-        String dataset=new DemoScopeService(sql).actorDataset();
-        var scopes=sql.queryForList("""
-                SELECT m.dataset_id FROM don_thanh_toan o JOIN demo_member m ON m.entity_type='STUDENT' AND m.entity_id=o.student_id
-                WHERE ? IN (CONCAT('course-order-created:',o.order_code),CONCAT('course-order-paid:',o.order_code))
-                UNION SELECT m.dataset_id FROM yeu_cau_hoc_vien r JOIN dang_ky_hoc e ON e.id=r.enrollment_id
-                JOIN demo_member m ON m.entity_type='STUDENT' AND m.entity_id=e.student_id
-                WHERE ? IN (CONCAT('student-request:',r.id),CONCAT('student-resume-request:',r.id),CONCAT('refund-approved:',r.id),CONCAT('retention-receivable:',r.id))
-                """,String.class,eventKey,eventKey);
-        if(!scopes.isEmpty())dataset=scopes.getFirst();
         sql.update("""
                 INSERT IGNORE INTO thong_bao(recipient_user_id,event_key,type,message,href)
                 SELECT DISTINCT a.user_id,?,?,?,? FROM tai_khoan a
                 JOIN tai_khoan_vai_tro r ON r.account_id=a.id
-                LEFT JOIN demo_member dm ON dm.entity_type='ACCOUNT' AND dm.entity_id=a.id
-                WHERE r.role_id=? AND a.status='ACTIVE' AND dm.dataset_id <=> ?
-                """, stableKey(eventKey), type, message, href, roleId,dataset);
+                WHERE r.role_id=? AND a.status='ACTIVE'
+                """, stableKey(eventKey), type, message, href, roleId);
     }
 
     public void notifyTeacherForClass(String classId, String eventKey, String type, String message, String href) {

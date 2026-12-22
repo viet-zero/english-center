@@ -67,11 +67,11 @@ public class WorkQueueService {
             }
             case "ACCOUNTANT" -> {
                 result.put("payment",count("SELECT COUNT(DISTINCT reference) FROM bien_nhan_thanh_toan WHERE reason IS NOT NULL AND resolution IS NULL"));
-                result.put("requests",count(new DemoScopeService(sql).scopeRead("""
+                result.put("requests",count("""
                         SELECT COUNT(DISTINCT r.id) FROM yeu_cau_hoc_vien r
                         JOIN dang_ky_hoc e ON e.id=r.enrollment_id
                         WHERE r.kind='CANCEL' AND r.status='APPROVED'
-                        """,false)));
+                        """));
                 result.put("online",count("SELECT COUNT(DISTINCT reference) FROM sepay_su_kien WHERE status='UNMATCHED'"));
             }
             case "ADMIN" -> result.put("accounts",count("SELECT COUNT(DISTINCT id) FROM tai_khoan WHERE status='LOCKED'"));

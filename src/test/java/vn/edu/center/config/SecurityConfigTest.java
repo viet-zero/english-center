@@ -63,7 +63,7 @@ class SecurityConfigTest {
 
     @Test
     void retiredAcademicDemoEndpointsRejectEvenAuthorizedRolesWithValidCsrf() throws Exception {
-        var manager = login("manager", "demo-password", 204);
+        var manager = login("manager", "fixture-password", 204);
         var adminCsrf = token(manager);
         for (String path : List.of("/api/admin/completion-test-mode", "/api/admin/demo", "/api/admin/demo/DATASET")) {
             mvc.perform(get(path).session(manager)).andExpect(status().isForbidden());
@@ -74,7 +74,7 @@ class SecurityConfigTest {
                     .contentType("application/json").content("{}"))
                     .andExpect(status().isForbidden());
         }
-        var training = login("training", "demo-password", 204);
+        var training = login("training", "fixture-password", 204);
         var trainingCsrf = token(training);
         mvc.perform(post("/api/training/completion/classes/CLASS/finalize-test")
                 .session(trainingCsrf.session()).header(trainingCsrf.header(),trainingCsrf.value())
@@ -93,7 +93,7 @@ class SecurityConfigTest {
 
     @Test
     void studentSessionCanReadInvoiceButCannotRecordPayment() throws Exception {
-        var session = login("student", "demo-password", 204);
+        var session = login("student", "fixture-password", 204);
         mvc.perform(get("/api/auth/me").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("student"))
@@ -106,7 +106,7 @@ class SecurityConfigTest {
 
     @Test
     void accountantNeedsCsrfAndCanLogOut() throws Exception {
-        var session = login("cashier", "demo-password", 204);
+        var session = login("cashier", "fixture-password", 204);
         mvc.perform(get("/api/auth/me").session(session))
                 .andExpect(jsonPath("$.roles[0]").value("ACCOUNTANT"))
                 .andExpect(jsonPath("$.roles[1]").value("TEACHER"));
@@ -123,16 +123,16 @@ class SecurityConfigTest {
 
     @Test
     void rejectsLockedAccountsAndIncorrectCredentials() throws Exception {
-        login("locked", "demo-password", 401);
+        login("locked", "fixture-password", 401);
         login("student", "incorrect", 401);
-        login("0900000099", "demo-password", 401);
+        login("0900000099", "fixture-password", 401);
         mvc.perform(get("/api/invoices/INV01")).andExpect(status().isUnauthorized());
     }
 
     @Test
     void managementCanConsultClassesAndRevenueButOnlyTrainingCanWriteCatalog() throws Exception {
-        var manager = login("manager", "demo-password", 204);
-        var training = login("training", "demo-password", 204);
+        var manager = login("manager", "fixture-password", 204);
+        var training = login("training", "fixture-password", 204);
         var managerCsrf = token(manager);
         var trainingCsrf = token(training);
         mvc.perform(get("/api/admin/catalog/courses/COURSE/classes").session(manager)).andExpect(status().isOk());
@@ -152,8 +152,8 @@ class SecurityConfigTest {
 
     @Test
     void onlyTrainingCanCreateCashHandoverAndOnlyAccountingCanConfirmReceipt() throws Exception {
-        var accountant = login("cashier", "demo-password", 204);
-        var training = login("training", "demo-password", 204);
+        var accountant = login("cashier", "fixture-password", 204);
+        var training = login("training", "fixture-password", 204);
         var accountantCsrf = token(accountant);
         var trainingCsrf = token(training);
         mvc.perform(post("/api/training/cash-handover/batches").session(trainingCsrf.session())
@@ -168,9 +168,9 @@ class SecurityConfigTest {
 
     @Test
     void retentionBalancesAreAccountantOnlyAndResumeRequestsAreStudentOnly() throws Exception {
-        var accountant=login("cashier","demo-password",204);
-        var training=login("training","demo-password",204);
-        var student=login("student","demo-password",204);
+        var accountant=login("cashier","fixture-password",204);
+        var training=login("training","fixture-password",204);
+        var student=login("student","fixture-password",204);
         mvc.perform(get("/api/accounting/retention-credits").session(accountant)).andExpect(status().isOk());
         mvc.perform(get("/api/accounting/retention-credits").session(training)).andExpect(status().isForbidden());
         mvc.perform(get("/api/accounting/retention-credits").session(student)).andExpect(status().isForbidden());
@@ -190,15 +190,15 @@ class SecurityConfigTest {
         account.setId(username);
         account.setUsername(username);
         account.setStatus(status);
-        account.setPasswordHash(passwords.encode("demo-password"));
+        account.setPasswordHash(passwords.encode("fixture-password"));
         when(accounts.findByUsername(username)).thenReturn(Optional.of(account));
         when(accounts.findRoleIds(username)).thenReturn(List.of(roles));
         when(sql.queryForMap(anyString(), eq(username))).thenReturn(Map.of("full_name", username, "phone", phone));
     }
 
     @Test void phoneDoesNotActAsAnAliasForASeparateUsername() throws Exception {
-        login("0900000001", "demo-password", 401);
-        login(" student ", "demo-password", 204);
+        login("0900000001", "fixture-password", 401);
+        login(" student ", "fixture-password", 204);
     }
 
     private MockHttpSession login(String username, String password, int expected) throws Exception {
@@ -225,7 +225,6 @@ class SecurityConfigTest {
     @EnableWebMvc
     @EnableWebSecurity
     static class WebConfig {
-        @Bean vn.edu.center.service.DemoScopeService demoScope() { return mock(vn.edu.center.service.DemoScopeService.class, withSettings().mockMaker("mock-maker-subclass")); }
         @Bean
         JdbcTemplate sql() {
             return mock(JdbcTemplate.class,withSettings().mockMaker("mock-maker-subclass"));

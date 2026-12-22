@@ -23,7 +23,6 @@ public class CouponService {
     }
 
     public List<Map<String,Object>> eligibleForStudent(String studentId,String courseId) {
-        if(new DemoScopeService(sql).dataset("STUDENT",studentId)!=null)return List.of();
         Integer activeStudent=sql.queryForObject(
                 "SELECT COUNT(*) FROM hoc_vien WHERE id=? AND status='ACTIVE'",Integer.class,studentId);
         if (activeStudent==null || activeStudent==0) return List.of();
@@ -103,7 +102,6 @@ public class CouponService {
 
     // Called inside the enrollment transaction. Lock is held until registration and usage commit together.
     public Pricing price(String student,String course,int tuition,String code) {
-        if(code!=null&&!code.isBlank()&&new DemoScopeService(sql).dataset("STUDENT",student)!=null)throw new IllegalStateException("Dữ liệu demo không sử dụng mã giảm giá thật.");
         if (code==null || code.isBlank()) return new Pricing(tuition,0,null,null);
         var rows=sql.queryForList("""
                 SELECT *,starts_at<=CURRENT_TIMESTAMP(6) AND expires_at>CURRENT_TIMESTAMP(6) AS valid

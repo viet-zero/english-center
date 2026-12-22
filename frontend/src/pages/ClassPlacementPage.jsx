@@ -7,6 +7,8 @@ import { normalizeSearch } from '../components/SearchableSelect.jsx';
 import PaginatedTable from '../components/PaginatedTable.jsx';
 import { api } from '../services/api.js';
 import { filterPlacementHistory, placementHistoryLabels } from '../services/placementHistory.js';
+import { inPlacementShift as inShift, inQueueShift as belongsToQueue, queueShift,
+  assignedPlaces as occupiedSeats, availablePlaces as freeSeats, placementGroups, placementMetrics } from '../services/placementSummary.js';
 
 const shifts = Object.entries(studyShifts).map(([id, item]) => [id, item.label]);
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh',
@@ -17,9 +19,6 @@ const days = value => value?.split(',').map(day => day === '8' ? 'Chủ nhật' 
 const isOpen = item => item.canAccept === true || Number(item.canAccept) === 1;
 const hasRoom = item => isOpen(item) && Number(item.occupied) < Number(item.capacity);
 const remainingSeats = item => hasRoom(item) ? Number(item.capacity) - Number(item.occupied) : 0;
-const belongsToQueue = (item, shift) => shift === 'ALL' || (item.preferredShift ?? '') === shift;
-const inShift = (item, shift) => shift === 'ALL' || (shift ? item.shifts?.split(',').includes(shift) : !item.shifts);
-const vacantSeats = item => item.status === 'CANCELLED' ? 0 : Math.max(0, Number(item.capacity) - Number(item.occupied));
 const statuses = { OPEN: 'Mở đăng ký', IN_PROGRESS: 'Đang học', CLOSED: 'Đóng đăng ký', CANCELLED: 'Đã hủy', FINALIZED: 'Đã chốt kết quả' };
 const classStatus = item => item.finalizedAt ? 'FINALIZED' : item.status;
 const clock = id => studyShifts[id] ? studyShifts[id].start + '–' + studyShifts[id].end : '';
@@ -181,12 +180,11 @@ export default function ClassPlacementPage({ onError }) {
   const remaining = selectedClass ? remainingSeats(selectedClass) : 0;
   const selectedCourse = courses.find(item => item.id === courseId);
   const waitingGroups = overview?.waiting ?? [];
+  const visibleShifts = placementGroups(overview, shifts, shift);
   const waitingCount = (value, id) => waitingGroups.filter(row =>
-    (!id || row.courseId === id) && (value === 'ALL' || (row.shift ?? '') === value))
+    (!id || row.courseId === id) && (value === 'ALL' || queueShift(row) === value))
     .reduce((sum, row) => sum + Number(row.total), 0);
   const shiftClasses = (value, id) => overviewClasses.filter(item => (!id || item.courseId === id) && inShift(item, value));
-  const occupiedSeats = rows => rows.reduce((sum, item) => sum + Number(item.occupied), 0);
-  const freeSeats = rows => rows.reduce((sum, item) => sum + vacantSeats(item), 0);
   const listedCourses = courses.filter(course => !courseFilter || course.id === courseFilter).map(course => ({
     ...course, pending: waitingCount(shift, course.id), classes: shiftClasses(shift, course.id),
   })).filter(course => {
@@ -199,11 +197,12 @@ export default function ClassPlacementPage({ onError }) {
   });
   const readyToAdd = Math.min(matches?.length ?? 0, remaining);
   const scopedReady = overview != null;
+  const metrics = placementMetrics(overview);
   const totals = [
-    ['Học viên chờ xếp', overview?.totals?.waiting],
-    ['Tổng lớp', overview?.totals?.classes],
-    ['Học viên đã xếp', overview?.totals?.assigned],
-    ['Tổng chỗ trống', overview?.totals?.seats],
+    ['Lượt chờ xếp', metrics.waiting],
+    ['Tổng lớp', metrics.classes],
+    ['Lượt đã xếp', metrics.assigned],
+    ['Chỗ có thể xếp', metrics.seats],
   ];
   const dayGroups = Object.entries(waiting.reduce((groups,item) => {
     const key = item.preferredDays ?? '';
@@ -268,7 +267,7 @@ export default function ClassPlacementPage({ onError }) {
   return <section className="panel">
     <h1>Xếp lớp theo ca</h1>
     <h2>Tổng quan toàn trung tâm</h2>
-    <p className="muted">Tổng học viên tính theo người. Chỗ trống là sức chứa còn lại của các lớp chưa hủy.</p>
+    <p className="muted">Thống kê theo lượt đăng ký khóa học; một học viên có thể có nhiều lượt. Chỗ có thể xếp chỉ tính lớp còn nhận học viên.</p>
     <dl className="training-stats placement-totals">
       {totals.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{scopedReady ? value : '…'}</dd></div>)}
     </dl>
@@ -284,7 +283,7 @@ export default function ClassPlacementPage({ onError }) {
       </select></label>
       <label>Ca học<select value={shift} disabled={busy || historyBusy} onChange={event => selectShift(event.target.value)}>
         <option value="ALL">Tất cả ca</option>
-        {shifts.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+        {visibleShifts.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
       <label>Trạng thái lớp<select value={statusFilter} disabled={busy || historyBusy} onChange={event => {
         setStatusFilter(event.target.value); setClassId(''); setChecked([]);
@@ -297,19 +296,19 @@ export default function ClassPlacementPage({ onError }) {
         placeholder="Tên khóa, mã lớp, giảng viên hoặc phòng" /></label>
     </div>
     <nav className="placement-shifts" aria-label="Ca học">
-      {shifts.map(([value, label]) =>
+      {visibleShifts.map(([value, label]) =>
           <button key={value} type="button" className="secondary placement-shift" aria-pressed={shift === value}
             disabled={busy || historyBusy} onClick={() => selectShift(value)}>
             <span className="placement-shift-title"><strong>{label}</strong><small>{clock(value)}</small></span>
             <span className="placement-shift-metrics">
               <span><b>{scopedReady ? waitingCount(value) : '…'}</b>Đang chờ</span>
               <span><b>{scopedReady ? shiftClasses(value).length : '…'}</b>Lớp</span>
-              <span><b>{scopedReady ? occupiedSeats(shiftClasses(value)) : '…'}</b>Đã xếp</span>
-              <span><b>{scopedReady ? freeSeats(shiftClasses(value)) : '…'}</b>Chỗ trống</span>
+              <span><b>{scopedReady ? occupiedSeats(shiftClasses(value)) : '…'}</b>Lượt đã xếp</span>
+              <span><b>{scopedReady ? freeSeats(shiftClasses(value)) : '…'}</b>Chỗ có thể xếp</span>
             </span>
           </button>)}
     </nav>
-    <h2 className="detail-section">Khóa học · {studyShifts[shift]?.label ?? 'Tất cả ca'}</h2>
+    <h2 className="detail-section">Khóa học · {visibleShifts.find(([id]) => id === shift)?.[1] ?? 'Tất cả ca'}</h2>
     {scopedReady && !listedCourses.length && <p>Không có khóa học phù hợp với bộ lọc.</p>}
     <div className="class-grid">
       {listedCourses.map(course => <button type="button" key={course.id} className="outline placement-course" aria-pressed={courseId === course.id}
@@ -317,7 +316,7 @@ export default function ClassPlacementPage({ onError }) {
           <CourseCover src={course.imageUrl} />
           <strong>{course.name}</strong>
           <span>{course.classes.length} lớp · {course.pending} đang chờ</span>
-          <span>{occupiedSeats(course.classes)} đã xếp · {freeSeats(course.classes)} chỗ trống</span>
+          <span>{occupiedSeats(course.classes)} lượt đã xếp · {freeSeats(course.classes)} chỗ có thể xếp</span>
         </button>)}
     </div>
     {data && <>

@@ -49,7 +49,7 @@ public class PaymentService {
     }
 
     private Payment recordAuthorizedPayment(String invoiceId,String employeeId,BigDecimal amount,String method,String referenceCode,boolean training) {
-        new DemoScopeService(sql).actorInvoice(invoiceId);
+
         if (amount == null || amount.signum() <= 0
                 || referenceCode == null || referenceCode.isBlank() || referenceCode.length() > 100
                 || !Set.of("CASH", "BANK_TRANSFER").contains(method == null ? "" : method)) {
@@ -125,8 +125,8 @@ public class PaymentService {
         catch (ArithmeticException invalid) { throw new IllegalStateException("Số tiền VietQR phải là số nguyên VND hợp lệ."); }
         if (amount<=0) throw new IllegalStateException("Hóa đơn không còn số tiền phải thu.");
         String student=sql.queryForObject("SELECT student_id FROM hoa_don WHERE id=?",String.class,invoiceId);
-        new DemoScopeService(sql).actorInvoice(invoiceId);
-        var link = sepay.createForOrder(code,amount,new DemoScopeService(sql).dataset("STUDENT",student)!=null);
+
+        var link = sepay.create(code,amount);
         sql.update("""
                 UPDATE don_thanh_toan SET checkout_url=?,receiving_account=?,link_id=? WHERE order_code=?
                 """,link.checkoutUrl(),link.accountNumber(),link.paymentLinkId(),code);
@@ -135,12 +135,24 @@ public class PaymentService {
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public boolean recordCounterTransfer(long code, String invoiceId, String account, long amount, String reference) {
-        new DemoScopeService(sql).actorInvoice(invoiceId);
+
         invoices.lockStudentForInvoice(invoiceId);
         var courseStatus = invoices.lockCounterCourseStatus(invoiceId);
         var invoice = invoices.findLockedById(invoiceId).orElseThrow();
         var current = counterStatus(code);
         BigDecimal verified = BigDecimal.valueOf(amount);
+        // Reconcile the first matching bank event against the staff declaration.
+        // Later distinct transfers remain unmatched for overpayment review.
+        if (Set.of("PAID_PENDING_ASSIGNMENT","ENROLLED").contains(current.status())
+                && account.equals(current.receivingAccount())) {
+            var declared=payments.findByReferenceCode("SELF-CONFIRMED-COUNTER-"+code);
+            if(declared.isPresent() && invoiceId.equals(declared.get().getInvoiceId())
+                    && "SUCCESS".equals(declared.get().getStatus())
+                    && verified.compareTo(declared.get().getAmount())==0
+                    && sql.queryForObject("SELECT COUNT(*) FROM sepay_su_kien WHERE payment_code=? AND status='PROCESSED'",Long.class,"EC"+code)==0)
+                return true;
+        }
+
         if (!"PENDING".equals(current.status()) || !account.equals(current.receivingAccount())
                 || courseStatus.filter(status -> !"ACTIVE".equals(status)).isPresent()
                 || "PAID".equals(invoice.getStatus()) || invoices.countOtherPaidCourseInvoices(invoiceId)>0) {
@@ -153,25 +165,15 @@ public class PaymentService {
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
-    public CounterPayment reportCounterTransfer(long code, boolean selfConfirm) {
+    public CounterPayment reportCounterTransfer(long code) {
         var payment = counterStatus(code);
         if (!"PENDING".equals(payment.status())) return payment;
-        if (payment.qrUrl() == null || payment.receivingAccount() == null) {
+        if (payment.qrUrl() == null || payment.receivingAccount() == null)
             throw new IllegalStateException("Đơn chưa có mã VietQR.");
-        }
-        if (selfConfirm) {
-            String invoiceId = sql.queryForObject(
-                    "SELECT invoice_id FROM don_thanh_toan WHERE order_code=? AND provider='COUNTER'", String.class, code);
-            if (!recordCounterTransfer(code, invoiceId, payment.receivingAccount(), payment.amount().longValueExact(),
-                    "SELF-CONFIRMED-COUNTER-" + code) && "PENDING".equals(counterStatus(code).status())) {
-                throw new IllegalStateException("Không thể xác nhận đơn này. Hãy kiểm tra hóa đơn.");
-            }
-        } else {
-            sql.update("""
-                    UPDATE don_thanh_toan SET transfer_reported_at=COALESCE(transfer_reported_at,CURRENT_TIMESTAMP(6))
-                    WHERE order_code=? AND provider='COUNTER' AND status='PENDING'
-                    """,code);
-        }
+        String invoiceId=sql.queryForObject("SELECT invoice_id FROM don_thanh_toan WHERE order_code=? AND provider='COUNTER'",String.class,code);
+        if (!recordCounterTransfer(code,invoiceId,payment.receivingAccount(),payment.amount().longValueExact(),
+                "SELF-CONFIRMED-COUNTER-"+code) && "PENDING".equals(counterStatus(code).status()))
+            throw new IllegalStateException("Không thể xác nhận đơn này. Hãy kiểm tra hóa đơn.");
         return counterStatus(code);
     }
 
@@ -198,6 +200,8 @@ public class PaymentService {
         if (waiting && invoices.markCounterOrderPaid(invoiceId)>0) {
             waiting = !staff.tryCounterPlacement(invoiceId);
         }
+        if (waiting) notifications.notifyRole("TRAINING_STAFF","invoice-awaiting-placement:"+invoiceId,"PLACEMENT",
+                "Đăng ký khóa học đã thanh toán và đang chờ xếp lớp.","placement");
         String message = "Học phí đã cập nhật cho hóa đơn " + InvoiceCode.format(invoices.findNumberById(invoiceId));
         notifications.notifyStudent(invoice.getStudentId(),
                 waiting ? message + ". Đăng ký đang chờ xếp lớp." : message);

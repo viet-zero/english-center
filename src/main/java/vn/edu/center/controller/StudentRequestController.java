@@ -14,10 +14,9 @@ import vn.edu.center.service.*;
 public class StudentRequestController {
     private final StudentRequestService requests;
     private final CurrentUserService users;
-    private final SePayClient payments;
 
-    public StudentRequestController(StudentRequestService requests, CurrentUserService users, SePayClient payments) {
-        this.requests = requests; this.users = users; this.payments = payments;
+    public StudentRequestController(StudentRequestService requests, CurrentUserService users) {
+        this.requests = requests; this.users = users;
     }
 
     @GetMapping("/api/academics/student/requests")
@@ -69,7 +68,7 @@ public class StudentRequestController {
 
     @GetMapping("/api/payments/student-refunds")
     public Map<String, Object> refunds() {
-        return Map.of("demo", payments.isDemo(), "items", requests.refunds());
+        return Map.of("items", requests.refunds());
     }
 
     @GetMapping("/api/accounting/retention-credits")
@@ -78,7 +77,6 @@ public class StudentRequestController {
     @PostMapping("/api/payments/student-refunds/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void refund(Principal principal, @PathVariable String id, @Valid @RequestBody Refund body) {
-        if (!payments.isDemo()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         requests.refund(id, users.employeeId(principal), body.note(),body.method()==null ? "BANK_TRANSFER" : body.method());
     }
 
@@ -88,6 +86,6 @@ public class StudentRequestController {
     public record ResumeSubmission(@NotBlank @Size(max=36) String retentionId,
             @NotBlank @Size(max=36) String courseId,@NotBlank @Size(max=1000) String reason) {}
     public record Decision(@NotNull Boolean approved, @NotBlank @Size(max=1000) String note, @Size(max=36) String targetClassId) {}
-    public record Refund(@NotBlank @Size(max=1000) String note,
+    public record Refund(@AssertTrue(message="Phải xác nhận tiền đã chi trả.") @NotNull Boolean confirmedPaid, @NotBlank @Size(max=1000) String note,
             @Pattern(regexp="CASH|BANK_TRANSFER") String method) {}
 }

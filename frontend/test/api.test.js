@@ -32,7 +32,7 @@ test('student logs in and opens checkout and reads the paid invoice', async t =>
       assert.equal(options.headers['X-CSRF-TOKEN'], 'before-login');
       assert.equal(options.headers['Content-Type'], 'application/x-www-form-urlencoded');
       assert.equal(options.body.get('username'), 'student');
-      assert.equal(options.body.get('password'), 'demo');
+      assert.equal(options.body.get('password'), 'fixture-password');
     } },
     { path: '/auth/me', body: { roles: ['STUDENT'] } },
     { path: '/catalog/courses', body: [{ id: 'course' }] },
@@ -45,7 +45,7 @@ test('student logs in and opens checkout and reads the paid invoice', async t =>
     { path: '/enrollments/checkout/123', body: { status: 'ENROLLED', invoiceId: 'invoice' } },
     { path: '/invoices/invoice', body: { remainingAmount: 0 } },
   ]);
-  assert.deepEqual((await api.login('student', 'demo')).roles, ['STUDENT']);
+  assert.deepEqual((await api.login('student', 'fixture-password')).roles, ['STUDENT']);
   const [course] = await api.courses();
   const [classroom] = await api.courseClasses(course.id);
   const order = await api.openCheckout(classroom.id);
@@ -125,23 +125,15 @@ test('checkout coupon is sent as a code and the server supplies discounted prici
   assert.equal(order.discountAmount, 2000);
 });
 
-test('Test mode broadcasts server-confirmed state and does not broadcast rejected changes', async t => {
-  const previous = globalThis.window;
-  const target = new EventTarget();
-  globalThis.window = target;
-  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
-  const events = [];
-  target.addEventListener('completion-test-mode-changed', event => events.push(event.detail));
-  const state = { available: true, enabled: true };
+test('student transfer confirmation returns the paid placement state without a bank callback', async t => {
   mockApi(t, [
-    csrf('test-mode'),
-    { path: '/admin/completion-test-mode', method: 'PUT', body: state,
-      check: options => assert.deepEqual(JSON.parse(options.body), { enabled: true }) },
-    csrf('test-mode-rejected'),
-    { path: '/admin/completion-test-mode', method: 'PUT', status: 403 },
+    csrf('transfer'),
+    { path: '/enrollments/checkout/456/report-transfer', method: 'POST', body: { orderCode: 456, status: 'PAID_PENDING_ASSIGNMENT', amount: 100000 }, check: options => {
+      assert.equal(options.headers['X-CSRF-TOKEN'], 'transfer');
+      assert.deepEqual(JSON.parse(options.body), {});
+    } },
   ]);
-  assert.deepEqual(await api.setCompletionTestMode(true), state);
-  assert.deepEqual(events, [state]);
-  await assert.rejects(api.setCompletionTestMode(false), error => error.status === 403);
-  assert.deepEqual(events, [state]);
+  const order=await api.reportTransfer(456);
+  assert.equal(order.status,'PAID_PENDING_ASSIGNMENT');
+  assert.equal(order.amount,100000);
 });

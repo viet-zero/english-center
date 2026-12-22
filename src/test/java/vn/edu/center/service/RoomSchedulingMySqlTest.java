@@ -53,7 +53,6 @@ class RoomSchedulingMySqlTest {
             sql.update("INSERT INTO lop_hoc VALUES ('class1','course1','teacher1',20,?,?,'OPEN',NULL), ('class2','course2','teacher2',20,?,?,'OPEN',NULL)",
                     first, first.plusWeeks(4), first, first.plusWeeks(4));
 
-            sql.execute("CREATE TABLE demo_member(entity_type VARCHAR(16),entity_id VARCHAR(36),dataset_id VARCHAR(36))");
             sql.execute("CREATE VIEW class_business_time AS SELECT id AS class_id,UTC_TIMESTAMP()+INTERVAL 7 HOUR AS business_now FROM lop_hoc");
             var service = new RoomSchedulingService(sql, event -> {});
             var tx = new TransactionTemplate(new DataSourceTransactionManager(source));

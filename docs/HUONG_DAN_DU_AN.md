@@ -1,3 +1,7 @@
+> Bản local hiện tại đã bỏ chế độ demo. Xem [NORMAL_OPERATION_2026-12-21.md](NORMAL_OPERATION_2026-12-21.md).
+> Nội dung launcher/migration demo trong tài liệu lịch sử bên dưới đã ngừng sử dụng.
+> Bộ cài hiện hành là database/english-center.sql (41 bảng, 5 VIEW); không import vào production.
+
 # Hướng dẫn dự án English Center
 
 Tài liệu này giúp bạn chạy bản demo, đăng nhập bằng tài khoản thử, lần theo luồng React → Spring Boot → MySQL và sửa đúng nơi trong mã nguồn. Ứng dụng tách giao diện, API/nghiệp vụ và database thành ba phần; một thao tác trên giao diện thường gọi API rồi API mới kiểm tra quyền, xử lý nghiệp vụ và lưu dữ liệu.
@@ -15,7 +19,7 @@ Spring Boot 3 (src/main/java)
   Controller → DTO/validation → Service/transaction → Repository/JdbcTemplate
        │ JPA và SQL
        ▼
-MySQL (database/schema.sql + migration 06–20)
+MySQL (bộ cài duy nhất database/english-center.sql)
 ```
 
 React hiển thị màn hình, lấy dữ liệu và gửi biểu mẫu. Controller nhận HTTP. Service giữ quy tắc nghiệp vụ, transaction và kiểm tra quyền theo người đang đăng nhập. Repository/entity hoặc `JdbcTemplate` đọc ghi MySQL. Database giữ dữ liệu lâu dài và các ràng buộc như duy nhất, khóa ngoại, giới hạn lượt.
@@ -178,53 +182,17 @@ Entity/DTO còn nhiều getter, setter, constructor và record; đó là dữ li
 
 Các entity chính: `User`, `Account`, `Role`, `Student`, `Employee`, `Course`, `Module`, `Classroom`, `Enrollment`, `Invoice`, `InvoiceItem`, `Payment`. Repository tương ứng tìm/lưu qua JPA; một số truy vấn nghiệp vụ dùng SQL trực tiếp.
 
-Khi thêm trường dữ liệu: (1) tạo migration mới; (2) cập nhật entity; (3) cập nhật repository hoặc query `JdbcTemplate`; (4) cập nhật DTO/controller/service; (5) cập nhật giao diện nếu cần nhập/hiển thị; (6) chạy migration trên database demo và bật backend với `ddl-auto=validate` để bắt lỗi lệch schema.
+Khi thay đổi schema: (1) cập nhật bộ cài duy nhất và lập phương án nâng cấp dữ liệu riêng; (2) cập nhật entity; (3) cập nhật repository hoặc query `JdbcTemplate`; (4) cập nhật DTO/controller/service; (5) cập nhật giao diện nếu cần nhập/hiển thị; (6) chạy migration trên database demo và bật backend với `ddl-auto=validate` để bắt lỗi lệch schema.
 
 Không dùng `spring.jpa.hibernate.ddl-auto=update` để quản lý database thật. `application.properties` mặc định là `validate`, nhưng `start-demo.ps1` đặt `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`. Ưu tiên migration rõ ràng.
 
 ## 7. SQL và database
 
-`database/schema.sql` là schema nền. Đầu file tự ghi “draft/not executed”, trong khi `database/DEMO.md` hướng dẫn dùng nó cho schema demo trống. Chỉ thực hiện theo hướng dẫn trên database demo riêng `english_center_demo`, không chạy khởi tạo/seed trên dữ liệu thật.
-
-Các file đánh số là migration tăng dần. Chạy đúng thứ tự, mỗi file một lần; không chạy lại migration đã áp dụng. Sao lưu database demo trước các migration đổi tên bảng hoặc thay khóa.
-
-| File | Thay đổi chính |
-|---|---|
-| `schema.sql` | Các bảng nền: tài khoản/role, học viên/nhân viên, khóa/học phần/lớp, lịch, đăng ký, hóa đơn, phòng. |
-| `06-academics.sql` | Số hóa đơn và lịch thi. |
-| `07-learning.sql` | Nội dung lớp, tài liệu, bài tập, bài nộp. |
-| `08-exam-management.sql` | Hình thức thi và giám thị. |
-| `09-notifications.sql` | Thông báo và chỉ mục tra cứu. |
-| `10-booking-staff-exam-invigilators.sql` | Người xếp lịch và nhiều giám thị cho kỳ thi. |
-| `11-seat-holds-attendance-alerts.sql` | Giữ chỗ và dữ liệu phục vụ cảnh báo điểm danh. |
-| `12-payos.sql` | Đơn thanh toán/biên nhận PayOS ban đầu. |
-| `13-payment-review.sql` | Đối soát giao dịch, chuyển lớp/hoàn demo. |
-| `14-account-management.sql` | Phiên bản tài khoản để vô hiệu hóa session cũ. |
-| `15-student-requests.sql` | Yêu cầu hủy/bảo lưu và hoàn tiền. |
-| `16-completion-certificates.sql` | Chính sách chốt kết quả và chứng chỉ. |
-| `17-cash-shifts.sql` | Ca thu tiền mặt và báo cáo doanh thu. |
-| `18-sepay.sql` | Đổi PayOS sang SePay và bảng sự kiện webhook; chạy sau 17. |
-| `19-password-recovery.sql` | Đếm login sai, khóa tài khoản và token khôi phục. |
-| `20-discount-codes.sql` | Mã giảm giá và lượt dùng. |
-| `21-paid-pending-assignment.sql` | Trạng thái chờ thanh toán và chờ xếp lớp. |
-| `22-staff-codes-and-schedule.sql` | Mã nhân viên tự tăng, lịch làm việc, ca học đăng ký và số điện thoại demo. |
-| `23-course-tuition.sql` | Thêm học phí trọn khóa và lấy giá mặc định cho khóa cũ có đúng một học phần đang mở. |
-| `24-course-registration-scope.sql` | Phân biệt đăng ký trọn khóa mới với hồ sơ lịch sử. |
-| `51-completion-test-mode.sql` | Cài công tắc Test toàn hệ thống cho chốt lớp và cấp chứng chỉ kiểm thử. |
-
-`demo-seed.sql` tạo tài khoản, role và dữ liệu lớp/phòng mẫu. `demo-catalog.sql` và `demo-learning.sql` thêm dữ liệu mẫu tùy chọn. `demo-*.mjs` là smoke/integration test, có thể ghi thêm đơn/biên nhận/đăng ký vào DB; chỉ chạy trên `english_center_demo` sau khi đọc mục tương ứng trong `database/DEMO.md`.
-
-### Cài database demo mới
-
-Để nạp bộ tình huống thu tại quầy vào database demo đã có các migration đến 20, xem mục **Bộ dữ liệu mẫu thu tại quầy** trong [DEMO.md](../database/DEMO.md). Bộ mẫu dùng phòng trực tiếp, tiền mặt và chuyển khoản do kế toán ghi nhận.
-
-1. Bật MySQL, tạo database trống `english_center_demo` và chọn nó làm schema mặc định trong Workbench.
-2. Chạy `database/schema.sql`.
-3. Chạy migration `06` đến `24` đúng thứ tự, mỗi file một lần.
-4. Chạy `database/demo-seed.sql` để nạp tài khoản test và lớp mẫu.
-5. Nếu cần thêm dữ liệu, chạy `demo-catalog.sql`; bài học mẫu dùng `demo-learning.sql` sau khi lớp đã tồn tại.
-
-Nếu DB đã đến migration nào, chỉ chạy migration chưa áp dụng. Xem `database/DEMO.md` trước từng smoke test để biết dữ liệu/biến môi trường mà bài đó cần.
+Chỉ dùng `database/english-center.sql` để cài database MySQL 8 trống. File đã gồm
+48 bảng, 5 VIEW, khóa/ràng buộc/index, năm vai trò và cấu hình bảo lưu. Không chạy
+chuỗi migration hay seed SQL cũ. Xem `database/README.md` cho cài mới và kiểm thử.
+Các danh sách migration/học phần/ca thu tiền ở tài liệu lịch sử không còn là quy
+trình cài đặt hiện hành. Không import bộ cài này vào database đang có dữ liệu.
 
 ## 8. Chạy chương trình trên Windows
 

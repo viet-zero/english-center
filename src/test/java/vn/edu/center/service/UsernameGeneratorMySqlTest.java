@@ -1,6 +1,5 @@
 package vn.edu.center.service;
 
-import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -13,11 +12,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.*;
@@ -42,12 +39,7 @@ class UsernameGeneratorMySqlTest {
         sql=new JdbcTemplate(data);
         transaction=new TransactionTemplate(new DataSourceTransactionManager(data));
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        sql.execute("CREATE TABLE tai_khoan(id VARCHAR(36) PRIMARY KEY,username VARCHAR(100) NOT NULL UNIQUE) ENGINE=InnoDB");
-        try(var connection=data.getConnection()) {
-            var migration=new FileSystemResource(Path.of("database/migrations/59-generated-usernames.sql"));
-            ScriptUtils.executeSqlScript(connection,migration);
-            ScriptUtils.executeSqlScript(connection,migration);
-        }
+        DatabaseSchemaFixture.install(data);
         generator=new UsernameGenerator(sql,clock);
     }
 
@@ -58,13 +50,19 @@ class UsernameGeneratorMySqlTest {
     private String allocate(String fullName) {
         return transaction.execute(status->{
             String name=generator.next(fullName);
-            sql.update("INSERT INTO tai_khoan VALUES(?,?)",UUID.randomUUID().toString(),name);
+            insertAccount(UUID.randomUUID().toString(),name);
             return name;
         });
     }
 
+    private void insertAccount(String id, String username) {
+        sql.update("INSERT INTO nguoi_dung(id,full_name) VALUES(?,?)",id,"Synthetic username fixture");
+        sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash) VALUES(?,?,?,?)",
+                id,id,username,"disabled-test-fixture");
+    }
+
     @Test void accentedGivenNamesShareASequenceAndExistingAccountsAreSkipped() {
-        sql.update("INSERT INTO tai_khoan VALUES('legacy','an2026001')");
+        insertAccount("legacy","an2026001");
         assertThat(allocate("  Nguyễn Văn An  ")).isEqualTo("an2026002");
         assertThat(allocate("Trần Thị Ân")).isEqualTo("an2026003");
         assertThat(allocate("Lê Đạt")).isEqualTo("dat2026001");

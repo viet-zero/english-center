@@ -16,7 +16,7 @@ export function gradeEntryIssue(classroom, exam, now = new Date()) {
   if (classroom.status === 'CANCELLED') return 'Lớp đã bị hủy, không thể lưu điểm.';
   if (!exam) return 'Chọn kỳ thi để nhập điểm.';
   const end = wallTime(exam.ends_at);
-  const current = wallTime(classroom.businessTime?.dataset_id ? classroom.businessNow : vietnamTime(now));
+  const current = wallTime(vietnamTime(now));
   if (!end || !current) return 'Không xác định được thời gian kỳ thi. Hãy tải lại lớp.';
   return end > current ? 'Kỳ thi chưa kết thúc. Chỉ lưu điểm sau giờ kết thúc kỳ thi.' : '';
 }

@@ -137,7 +137,7 @@ public class StaffEnrollmentController {
     public vn.edu.center.service.PaymentService.CounterPayment reportTransfer(java.security.Principal principal,
             @PathVariable long code) {
         staff.requireOwnCounter(code, users.employeeId(principal));
-        return payments.reportCounterTransfer(code, staff.allowsSelfConfirmation());
+        return payments.reportCounterTransfer(code);
     }
 
     public record CounterRegistration(@jakarta.validation.constraints.NotBlank String studentId,

@@ -64,7 +64,6 @@ export default function MockSessions({scope,onError}) {
     {training && options && <form className="mock-session-form" onSubmit={create}>
       <fieldset disabled={busy}><legend>Tạo đợt thi thử miễn phí</legend>
         <p className="mock-session-help">Giờ Việt Nam (UTC+7). Mặc định mở đăng ký 5 ngày; kỳ thi bắt đầu sau khi đăng ký đóng.</p>
-        {options.testMode && <p className="notice" role="status">Chế độ Test đang bật: học viên đủ điều kiện được đăng ký đến khi cuộc thi kết thúc, kể cả khi đã qua ngày đóng đăng ký.</p>}
         <div className="fields mock-session-create-fields">
           <label className="mock-session-title">Tên đợt thi<input required name="title" maxLength={150} placeholder="Ví dụ: Thi thử IELTS tháng 12"/></label>
           <label>Khóa học<select name="courseId" required value={courseId} onChange={event=>{
@@ -97,11 +96,11 @@ export default function MockSessions({scope,onError}) {
       <header className="mock-session-card-heading"><h2>{row.title}</h2><span className={'mock-session-status'+(row.published_at?' published':'')}>{row.published_at?'Đã công bố':row.ended?'Đã kết thúc':'Sắp diễn ra'}</span></header>
       <p className="mock-session-course">{row.courseName} · {row.roomName} · {row.teacherName} · {modelName(row.grading_model)}</p>
       <dl className="mock-session-details"><div><dt>Thời gian thi</dt><dd>{dateTime(row.starts_at)} – {dateTime(row.ends_at)}</dd></div>
-        <div><dt>Thời gian đăng ký</dt><dd>{dateTime(row.opens_at)} – {dateTime(row.closes_at)}{row.testMode?' · Mở đến khi thi kết thúc (Test)':''}</dd></div>
+        <div><dt>Thời gian đăng ký</dt><dd>{dateTime(row.opens_at)} – {dateTime(row.closes_at)}</dd></div>
         <div><dt>Số chỗ</dt><dd>{row.registered}/{row.capacity} đã đăng ký{training && row.ended?` · ${row.scored}/${row.registered} đã có điểm`:''}</dd></div></dl>
       <div className="action-row mock-session-actions">
         {training||teacher ? <button type="button" className="outline" disabled={busy} onClick={()=>run(()=>select(row),'')}>Danh sách dự thi</button> :
-          <><button type="button" className="outline" disabled={busy || (row.testMode?Boolean(row.ended):!row.registrationOpen) || (!row.joined && Number(row.registered)>=Number(row.capacity))}
+          <><button type="button" className="outline" disabled={busy || !row.registrationOpen || (!row.joined && Number(row.registered)>=Number(row.capacity))}
             onClick={()=>run(()=>json(base+'/'+row.id,{join:!row.joined},'PUT'),row.joined?'Đã hủy đăng ký.':'Đã đăng ký.')}>{row.joined?'Hủy đăng ký':'Đăng ký'}</button>
             {row.result && <p className="mock-session-result">Kết quả: <strong>{row.result.score}</strong>{Object.entries(typeof row.result.components==='string'?JSON.parse(row.result.components):row.result.components ?? {}).length>0 && <small>{Object.entries(typeof row.result.components==='string'?JSON.parse(row.result.components):row.result.components ?? {}).map(([k,v])=>k+' '+v).join(' · ')}</small>}</p>}</>}
         {training && !row.published_at && <button type="button" disabled={busy || !row.ended || Number(row.registered)===0 || Number(row.scored)<Number(row.registered)}

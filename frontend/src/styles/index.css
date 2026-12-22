@@ -693,7 +693,7 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .placement-totals, .placement-shifts { display:grid; gap:.85rem; }
 .placement-totals { grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:1rem; }
 .placement-shifts { width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); margin-block:1rem; }
-.placement-shifts .placement-shift { display:grid; gap:.9rem; text-align:start; min-width:0; padding:clamp(.75rem,2vw,1.3rem); }
+.placement-shifts .placement-shift { display:grid; width:100%; gap:.9rem; text-align:start; min-width:0; padding:clamp(.75rem,2vw,1.3rem); }
 .placement-shift-title { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.4rem; }
 .placement-shift-title strong { font-size:1.2rem; color:var(--heading); }
 .placement-shift-title small { color:var(--muted); }
@@ -1211,10 +1211,7 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   .request-detail-grid__wide { grid-column: auto; }
 }
 
-/* Scoped demonstration controls, using the existing light/dark palette. */
-.demo-heading{display:flex;align-items:start;justify-content:space-between;gap:1rem}.demo-heading p,.demo-hint{font-size:.9rem;line-height:1.5}.demo-page>.completion-box{margin-top:1rem}.demo-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1rem 0}.demo-summary dt{font-size:.85rem}.demo-summary dd{margin:.3rem 0;font-weight:600}.demo-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}.demo-stages button[aria-pressed=true]{background:#bc191b;color:white;border-color:#bc191b}.demo-page code{white-space:normal;overflow-wrap:anywhere}@media(max-width:700px){.demo-stages,.demo-summary{grid-template-columns:1fr 1fr}.demo-heading{display:block}}
 
-.demo-page .demo-heading{background:transparent;color:var(--text);border:0;position:static}.demo-page .demo-heading h1{margin-top:0}.demo-page .demo-heading p{color:var(--muted)}.demo-stages>button{width:100%;justify-self:stretch}.demo-page table{width:100%;border-collapse:collapse}.demo-page th,.demo-page td{text-align:left;padding:.65rem .8rem;border-bottom:1px solid var(--line)}.demo-page th{background:var(--page);color:var(--heading)}
 
 /* Password recovery follows one primary action per step. */
 .recovery-card h1 { margin-bottom: 1rem; }

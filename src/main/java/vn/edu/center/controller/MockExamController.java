@@ -15,7 +15,6 @@ import org.springframework.web.server.ResponseStatusException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import vn.edu.center.service.AssessmentScore;
 import vn.edu.center.service.CurrentUserService;
-import vn.edu.center.service.CompletionTestModeService;
 import vn.edu.center.service.NotificationService;
 
 @RestController
@@ -23,10 +22,9 @@ public class MockExamController {
     private final JdbcTemplate sql;
     private final CurrentUserService users;
     private final ObjectMapper json;
-    private final CompletionTestModeService testMode;
     private final NotificationService notifications;
-    public MockExamController(JdbcTemplate sql, CurrentUserService users, ObjectMapper json, CompletionTestModeService testMode, NotificationService notifications) {
-        this.sql=sql; this.users=users; this.json=json; this.testMode=testMode; this.notifications=notifications;
+    public MockExamController(JdbcTemplate sql, CurrentUserService users, ObjectMapper json, NotificationService notifications) {
+        this.sql=sql; this.users=users; this.json=json; this.notifications=notifications;
     }
     private static final String LIST = """
         SELECT x.*,k.name AS courseName,p.name AS roomName,u.full_name AS teacherName,
@@ -55,8 +53,7 @@ public class MockExamController {
             FROM khoa_hoc k WHERE k.status='ACTIVE' ORDER BY k.name
             """),
         "rooms",sql.queryForList("SELECT id,name,capacity FROM phong_hoc WHERE status='AVAILABLE' ORDER BY name"),
-        "teachers",sql.queryForList("SELECT n.id,u.full_name AS name FROM nhan_vien n JOIN nguoi_dung u ON u.id=n.user_id WHERE n.status='ACTIVE' AND EXISTS(SELECT 1 FROM tai_khoan a JOIN tai_khoan_vai_tro r ON r.account_id=a.id WHERE a.user_id=u.id AND r.role_id='TEACHER' AND a.status='ACTIVE') ORDER BY u.full_name"),
-        "testMode",false); }
+        "teachers",sql.queryForList("SELECT n.id,u.full_name AS name FROM nhan_vien n JOIN nguoi_dung u ON u.id=n.user_id WHERE n.status='ACTIVE' AND EXISTS(SELECT 1 FROM tai_khoan a JOIN tai_khoan_vai_tro r ON r.account_id=a.id WHERE a.user_id=u.id AND r.role_id='TEACHER' AND a.status='ACTIVE') ORDER BY u.full_name")); }
     @GetMapping("/api/academics/teacher/mock-exams")
     public List<Map<String,Object>> assigned(Principal who) { return sql.queryForList(LIST+" WHERE x.teacher_id=? ORDER BY starts_at DESC",users.employeeId(who)); }
     @GetMapping("/api/academics/student/mock-exams")
@@ -66,7 +63,6 @@ public class MockExamController {
         for(var row:rows) {
             var entry=sql.queryForList("SELECT score,components FROM dang_ky_thi_thu WHERE exam_id=? AND student_id=?",row.get("id"),id);
             row.put("joined",!entry.isEmpty());
-            row.put("testMode",false);
             if(row.get("published_at")!=null && !entry.isEmpty()) row.put("result",entry.getFirst());
         }
         return rows;
@@ -117,11 +113,8 @@ public class MockExamController {
         var sessions=sql.queryForList("SELECT x.*,CURRENT_TIMESTAMP>=opens_at AND CURRENT_TIMESTAMP<closes_at AS is_open FROM dot_thi_thu x WHERE id=? FOR UPDATE",id);
         if(sessions.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var x=sessions.getFirst();
-        boolean testModeEnabled=false;
-        boolean registrationAllowed=testModeEnabled
-            ? exists("SELECT id FROM dot_thi_thu WHERE id=? AND ends_at>CURRENT_TIMESTAMP",id)
-            : exists("SELECT id FROM dot_thi_thu WHERE id=? AND CURRENT_TIMESTAMP>=opens_at AND CURRENT_TIMESTAMP<closes_at",id);
-        if(!registrationAllowed) throw new IllegalStateException(testModeEnabled ? "Cuộc thi đã kết thúc." : "Ngoài thời hạn đăng ký.");
+        boolean registrationAllowed=exists("SELECT id FROM dot_thi_thu WHERE id=? AND CURRENT_TIMESTAMP>=opens_at AND CURRENT_TIMESTAMP<closes_at",id);
+        if(!registrationAllowed) throw new IllegalStateException("Ngoài thời hạn đăng ký.");
         if(Boolean.FALSE.equals(body.get("join"))) {sql.update("DELETE FROM dang_ky_thi_thu WHERE exam_id=? AND student_id=?",id,student);return;}
         if(!Boolean.TRUE.equals(body.get("join"))) throw new IllegalArgumentException("Thiếu lựa chọn đăng ký.");
         if(!exists("SELECT id FROM dot_thi_thu x WHERE id=? AND "+ELIGIBLE,id,student)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);

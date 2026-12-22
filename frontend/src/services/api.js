@@ -20,7 +20,7 @@ export async function request(path, options) {
       409: 'Dữ liệu đã thay đổi hoặc không đáp ứng điều kiện xử lý.',
     };
     const problem = await response.json().catch(() => null);
-    const examInputError = response.status === 400 && (path.startsWith('/auth/password/') || path.startsWith('/admin/demo') || path.startsWith('/training/exams') || /^\/training\/courses\/[^/]+\/scheduled-classes$/.test(path)) &&
+    const examInputError = response.status === 400 && (path.startsWith('/auth/password/') || path.startsWith('/training/exams') || /^\/training\/courses\/[^/]+\/scheduled-classes$/.test(path)) &&
       problem?.detail !== 'Invalid request data';
     const message = ([409, 503].includes(response.status) || examInputError) && problem?.detail
       ? problem.detail
@@ -107,8 +107,6 @@ export const api = {
   revenueTransactions: (from, to, q, page) => request('/accounting/revenue/transactions?' +
     new URLSearchParams({ from, to, q, page })),
   revenueInvoice: invoiceId => request('/accounting/revenue/invoices/' + id(invoiceId)),
-  completionTestMode: () => request('/admin/completion-test-mode'),
-  setCompletionTestMode: async enabled => { const result = await json('/admin/completion-test-mode', { enabled }, 'PUT'); window.dispatchEvent(new CustomEvent('completion-test-mode-changed', { detail: result })); return result; },
   completionClasses: scope => request((scope === 'training' ? '/training' : '/academics/teacher') + '/completion/classes'),
   completionClass: (scope, classId) => request((scope === 'training' ? '/training' : '/academics/teacher') + '/completion/classes/' + id(classId)),
   completionPolicy: (classId, data) => json('/training/completion/classes/' + id(classId) + '/policy', data, 'PUT'),
@@ -184,8 +182,6 @@ export const api = {
   },
   logout: () => post('/auth/logout'),
   courses: () => request('/catalog/courses'),
-  paymentMode: () => request('/enrollments/payment-mode'),
-  demoPayment: code => json('/enrollments/checkout/' + id(code) + '/demo-payment', {}),
   openCheckout: (classId, couponCode, preferredShift, preferredDays) => json('/enrollments/checkout',
     { classId, couponCode: couponCode?.trim() || undefined, preferredShift, preferredDays }),
   checkoutStatus: (orderCode, signal) => request('/enrollments/checkout/' + id(orderCode), { signal }),

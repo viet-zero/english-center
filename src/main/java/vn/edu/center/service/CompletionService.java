@@ -17,7 +17,6 @@ public class CompletionService {
     private final JdbcTemplate sql;
     private final CertificatePdf pdf;
     private final NotificationService notifications;
-    private final CompletionTestModeService testMode;
     @org.springframework.beans.factory.annotation.Value("${app.local-qa.relax-schedule:false}")
     private boolean relaxLocalSchedule;
     @org.springframework.beans.factory.annotation.Value("${spring.datasource.url:}")
@@ -29,28 +28,27 @@ public class CompletionService {
                 && datasourceUrl.matches("jdbc:mysql://127\\.0\\.0\\.1:(3306/red_english_test|33317/assessment_qa)(\\?.*)?");
     }
 
-    public CompletionService(JdbcTemplate sql, CertificatePdf pdf, NotificationService notifications, CompletionTestModeService testMode) {
+    public CompletionService(JdbcTemplate sql, CertificatePdf pdf, NotificationService notifications) {
         this.sql = sql;
         this.pdf = pdf;
         this.notifications = notifications;
-        this.testMode = testMode;
     }
 
     public List<Map<String,Object>> classes(String teacher) {
-        var rows=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var rows=sql.queryForList("""
                 SELECT c.id,c.class_code AS classCode,c.status,c.finalized_at AS finalizedAt,k.name AS courseName,
                        k.id AS courseId,k.name AS courseName
                 FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
-                """ + (teacher == null ? "" : " WHERE c.teacher_id=?") + " ORDER BY c.class_code",false),
+                """ + (teacher == null ? "" : " WHERE c.teacher_id=?") + " ORDER BY c.class_code",
                 teacher == null ? new Object[]{} : new Object[]{teacher});
         for (var row:rows) {
             String classId=(String)row.get("id"),courseId=(String)row.get("courseId");
-            row.put("studentCount",sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status IN ('CONFIRMED','COMPLETED','FAILED')",false),Long.class,classId));
-            row.put("passedCount",sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id WHERE e.class_id=? AND r.decision='PASS'",false),Long.class,classId));
-            row.put("failedCount",sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id WHERE e.class_id=? AND r.decision='FAIL'",false),Long.class,classId));
-            row.put("certificateCount",sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM chung_chi WHERE course_id=? AND student_id IN (SELECT student_id FROM dang_ky_hoc WHERE class_id=?)",false),Long.class,courseId,classId));
+            row.put("studentCount",sql.queryForObject("SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status IN ('CONFIRMED','COMPLETED','FAILED')",Long.class,classId));
+            row.put("passedCount",sql.queryForObject("SELECT COUNT(*) FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id WHERE e.class_id=? AND r.decision='PASS'",Long.class,classId));
+            row.put("failedCount",sql.queryForObject("SELECT COUNT(*) FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id WHERE e.class_id=? AND r.decision='FAIL'",Long.class,classId));
+            row.put("certificateCount",sql.queryForObject("SELECT COUNT(*) FROM chung_chi WHERE course_id=? AND student_id IN (SELECT student_id FROM dang_ky_hoc WHERE class_id=?)",Long.class,courseId,classId));
             long eligible=0;
-            var certificateCandidates=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT DISTINCT e.student_id FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id WHERE e.class_id=? AND r.decision='PASS'",false),String.class,classId);
+            var certificateCandidates=sql.queryForList("SELECT DISTINCT e.student_id FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id WHERE e.class_id=? AND r.decision='PASS'",String.class,classId);
             for (String student:certificateCandidates) if (eligibleForCertificate(student,courseId)) eligible++;
             row.put("eligibleCertificateCount",eligible);
         }
@@ -62,7 +60,7 @@ public class CompletionService {
         var classroom = classroom(classId,false);
         if (teacher != null && !teacher.equals(classroom.get("teacher_id"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         String courseId=(String)classroom.get("course_id");
-        classroom.putAll(sql.queryForMap(new DemoScopeService(sql).scopeRead("""
+        classroom.putAll(sql.queryForMap("""
             SELECT u.full_name AS teacherName,k.name AS courseName,
               (SELECT GROUP_CONCAT(DISTINCT r.name ORDER BY r.name SEPARATOR ', ') FROM lich_hoc l JOIN phong_hoc r ON r.id=l.room_id WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS rooms,
               (SELECT GROUP_CONCAT(DISTINCT CONCAT(WEEKDAY(l.lesson_date)+2,' ',TIME_FORMAT(l.start_time,'%H:%i'),'–',TIME_FORMAT(l.end_time,'%H:%i')) ORDER BY WEEKDAY(l.lesson_date),l.start_time SEPARATOR '|') FROM lich_hoc l WHERE l.class_id=c.id AND l.status<>'CANCELLED') AS classSchedule,
@@ -70,44 +68,41 @@ public class CompletionService {
               (SELECT MAX(end_time) FROM lich_hoc WHERE class_id=c.id AND status<>'CANCELLED') AS classEndTime
             FROM lop_hoc c
             JOIN nhan_vien n ON n.id=c.teacher_id JOIN nguoi_dung u ON u.id=n.user_id JOIN khoa_hoc k ON k.id=c.course_id WHERE c.id=?
-            """,false),classId));
-        classroom.put("excludedCancelled",sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status='CANCELLED'",false),Long.class,classId));
-        classroom.put("excludedOnHold",sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status='ON_HOLD'",false),Long.class,classId));
+            """,classId));
+        classroom.put("excludedCancelled",sql.queryForObject("SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status='CANCELLED'",Long.class,classId));
+        classroom.put("excludedOnHold",sql.queryForObject("SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status='ON_HOLD'",Long.class,classId));
         BigDecimal passScore = classroom.get("completion_pass_score") instanceof BigDecimal configured
                 ? configured : PASS_SCORE;
         String model = (String) classroom.get("grading_model");
         boolean legacy = "LEGACY".equals(model);
-        boolean testModeEnabled = testMode.enabled();
-        classroom.put("completionTestMode", false);
         classroom.put("businessTime", businessTime.info(classId));
         boolean finalOnly = classroom.get("finalized_at")==null || Boolean.TRUE.equals(classroom.get("final_only")) || classroom.get("final_only") instanceof Number number && number.intValue()!=0;
         classroom.put("final_only",finalOnly);
         boolean needsMidterm = !finalOnly && (legacy || "GENERAL_10".equals(model));
         String firstKind = legacy ? "LEGACY_MOCK" : "MIDTERM";
-        var exams = sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT id,title,exam_kind AS kind,starts_at AS startsAt,ends_at AS endsAt FROM lich_thi WHERE class_id=? ORDER BY starts_at,id",false),classId);
+        var exams = sql.queryForList("SELECT id,title,exam_kind AS kind,starts_at AS startsAt,ends_at AS endsAt FROM lich_thi WHERE class_id=? ORDER BY starts_at,id",classId);
         int requiredGrades = (int) exams.stream().filter(exam -> "FINAL".equals(exam.get("kind")) || needsMidterm && firstKind.equals(exam.get("kind"))).count();
         boolean hasMock = !needsMidterm || exams.stream().anyMatch(exam -> firstKind.equals(exam.get("kind")));
         boolean hasFinal = exams.stream().anyMatch(exam -> "FINAL".equals(exam.get("kind")));
         var now=businessTime.now(classId);
-        var lessons = sql.queryForMap(new DemoScopeService(sql).scopeRead("""
+        var lessons = sql.queryForMap("""
                 SELECT COUNT(*) AS total,
                     COALESCE(SUM(TIMESTAMP(lesson_date,end_time)>?),0) AS future
                 FROM lich_hoc WHERE class_id=? AND status<>'CANCELLED'
-                """,false),now,classId);
+                """,now,classId);
         classroom.put("elapsedLessons",((Number)lessons.get("total")).longValue()-((Number)lessons.get("future")).longValue());
         classroom.put("totalLessons",lessons.get("total"));
         long totalLessons=((Number)lessons.get("total")).longValue();
         long futureLessons=((Number)lessons.get("future")).longValue();
         boolean lessonsComplete=totalLessons>0 && futureLessons==0;
         boolean classDateComplete=!((java.sql.Date)classroom.get("end_date")).toLocalDate().isAfter(now.toLocalDate());
-        long officialCount=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM lich_thi WHERE class_id=? AND (exam_kind='FINAL' OR (? AND exam_kind=?))",false),Long.class,classId,needsMidterm,firstKind);
-        long pendingOfficial=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM lich_thi WHERE class_id=? AND (exam_kind='FINAL' OR (? AND exam_kind=?)) AND ends_at>?",false),Long.class,classId,needsMidterm,firstKind,now);
+        long officialCount=sql.queryForObject("SELECT COUNT(*) FROM lich_thi WHERE class_id=? AND (exam_kind='FINAL' OR (? AND exam_kind=?))",Long.class,classId,needsMidterm,firstKind);
+        long pendingOfficial=sql.queryForObject("SELECT COUNT(*) FROM lich_thi WHERE class_id=? AND (exam_kind='FINAL' OR (? AND exam_kind=?)) AND ends_at>?",Long.class,classId,needsMidterm,firstKind,now);
         boolean examsComplete=hasFinal && officialCount>0 && pendingOfficial==0;
         boolean ended=lessonsComplete && classDateComplete && examsComplete;
-        classroom.put("localScheduleTest",false);
         classroom.put("businessTimezone","Asia/Ho_Chi_Minh");
         long total = ((Number) lessons.get("total")).longValue();
-        var students = sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var students = sql.queryForList("""
                 SELECT e.id AS enrollmentId,e.student_id AS studentId,s.student_code AS studentCode,u.full_name AS fullName,e.status AS enrollmentStatus,
                   COALESCE(grade.graded,0) AS graded,
                   CASE WHEN ?='LEGACY' AND NOT ? THEN ROUND((grade.firstScore+grade.finalExamScore)/2,2)
@@ -129,7 +124,7 @@ public class CompletionService {
                     GROUP BY g.enrollment_id
                 ) grade ON grade.enrollment_id=e.id
                 WHERE e.class_id=? AND e.status IN ('CONFIRMED','COMPLETED','FAILED') ORDER BY u.full_name,e.id
-                """,false),model,finalOnly,model,finalOnly,classroom.get("midterm_weight"),classroom.get("midterm_weight"),firstKind,classId,needsMidterm,firstKind,classId);
+                """,model,finalOnly,model,finalOnly,classroom.get("midterm_weight"),classroom.get("midterm_weight"),firstKind,classId,needsMidterm,firstKind,classId);
         for (var row : students) {
             String enrollment = (String)row.get("enrollmentId");
             long attended = ((Number)row.get("attended")).longValue();
@@ -148,14 +143,14 @@ public class CompletionService {
             row.put("ready",ended && gradesComplete);
             row.put("decision",!gradesComplete ? "INCOMPLETE" : academic ? paid ? "PASS" : "FINANCIAL_HOLD" : "FAIL");
             if (classroom.get("finalized_at")!=null) {
-                var saved=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT * FROM ket_qua_cuoi_khoa WHERE enrollment_id=?",false),enrollment);
+                var saved=sql.queryForList("SELECT * FROM ket_qua_cuoi_khoa WHERE enrollment_id=?",enrollment);
                 if (!saved.isEmpty()) {
                     row.put("decision",saved.getFirst().get("decision"));
                     row.put("finalScore",saved.getFirst().get("final_score"));
                     row.put("attendancePercent",saved.getFirst().get("attendance_percent"));
                 }
             }
-            boolean certificateIssued=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM chung_chi WHERE student_id=? AND course_id=?",false),Long.class,row.get("studentId"),courseId)>0;
+            boolean certificateIssued=sql.queryForObject("SELECT COUNT(*) FROM chung_chi WHERE student_id=? AND course_id=?",Long.class,row.get("studentId"),courseId)>0;
             boolean certificateEligible=classroom.get("finalized_at")!=null && !certificateIssued && "PASS".equals(row.get("decision"))
                     && eligibleForCertificate((String)row.get("studentId"),courseId);
             if (!certificateIssued && "FINANCIAL_HOLD".equals(row.get("decision")) && paid && classroom.get("finalized_at")!=null)
@@ -167,7 +162,7 @@ public class CompletionService {
                     : classroom.get("finalized_at")==null ? "Lớp chưa hoàn thành." : "FINANCIAL_HOLD".equals(row.get("decision")) ? "Học phí chưa hoàn tất." : !certificateEligible
                     ? "Chưa có đăng ký hoàn thành khóa học đủ điều kiện cấp chứng chỉ." : "Đủ điều kiện cấp chứng chỉ.");
         }
-        var components=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT g.enrollment_id AS enrollmentId,x.id AS examId,x.exam_kind AS kind,g.score,g.listening,g.reading_score AS reading,g.writing,g.speaking FROM diem_thi g JOIN lich_thi x ON x.id=g.exam_id WHERE x.class_id=? ORDER BY x.starts_at,x.id",false),classId);
+        var components=sql.queryForList("SELECT g.enrollment_id AS enrollmentId,x.id AS examId,x.exam_kind AS kind,g.score,g.listening,g.reading_score AS reading,g.writing,g.speaking FROM diem_thi g JOIN lich_thi x ON x.id=g.exam_id WHERE x.class_id=? ORDER BY x.starts_at,x.id",classId);
         for(var row:students) row.put("components",components.stream().filter(g->row.get("enrollmentId").equals(g.get("enrollmentId"))).toList());
         boolean gradesComplete=!students.isEmpty() && students.stream().allMatch(r->r.get("finalScore")!=null && ((Number)r.get("missingGrades")).longValue()==0);
         boolean submitted=classroom.get("submitted_at")!=null, reviewed=classroom.get("reviewed_at")!=null, finalized=classroom.get("finalized_at")!=null;
@@ -194,7 +189,7 @@ public class CompletionService {
     public void policy(String classId, BigDecimal passScore, BigDecimal attendance, Map<String,BigDecimal> weights) {
         var classroom=classroom(classId,true);
         if (classroom.get("submitted_at")!=null || classroom.get("finalized_at")!=null || !"LEGACY".equals(classroom.get("grading_model"))) throw new IllegalStateException("Không thể thay đổi quy chế đã lưu cho lớp.");
-        Set<String> ids=new HashSet<>(sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT id FROM lich_thi WHERE class_id=?",false),String.class,classId));
+        Set<String> ids=new HashSet<>(sql.queryForList("SELECT id FROM lich_thi WHERE class_id=?",String.class,classId));
         if (!ids.equals(weights.keySet())) throw new IllegalStateException("Danh sách kỳ thi đã thay đổi. Hãy tải lại.");
         sql.update("UPDATE lop_hoc SET completion_pass_score=?,completion_attendance=0 WHERE id=?",passScore,classId);
         weights.forEach((id,weight)->sql.update("UPDATE lich_thi SET grade_weight=? WHERE id=? AND class_id=?",weight,id,classId));
@@ -226,32 +221,27 @@ public class CompletionService {
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
-    public void finalizeClass(String classId,String employee) { finalizeClassInternal(classId,employee,false); }
+    public void finalizeClass(String classId,String employee) { finalizeClassInternal(classId,employee); }
 
-    @Transactional(isolation=Isolation.READ_COMMITTED)
-    public void finalizeClassTest(String classId,String employee) { throw new ResponseStatusException(HttpStatus.CONFLICT,"Dùng chuyển giai đoạn lớp demo, nhập điểm và hoàn thành theo quy trình bình thường."); }
-
-    private void finalizeClassInternal(String classId,String employee,boolean testRun) {
+    private void finalizeClassInternal(String classId,String employee) {
         var classroom=classroom(classId,true);
         if (classroom.get("finalized_at")!=null) throw new IllegalStateException("Lớp đã hoàn thành.");
-        boolean testModeEnabled = false;
-        if (testRun && !testModeEnabled) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if ("CANCELLED".equals(classroom.get("status")) || (!testModeEnabled && classroom.get("reviewed_at")==null)) throw new IllegalStateException("Lớp chưa được chốt điểm hoặc đã hủy.");
+        if ("CANCELLED".equals(classroom.get("status")) || (classroom.get("reviewed_at")==null)) throw new IllegalStateException("Lớp chưa được chốt điểm hoặc đã hủy.");
         var view=preview(classId,null);
         @SuppressWarnings("unchecked")
         var rows=(List<Map<String,Object>>)view.get("students");
-        if (rows.isEmpty() || (!testModeEnabled && (!Boolean.TRUE.equals(((Map<?,?>)view.get("actions")).get("canFinalize"))
+        if (rows.isEmpty() || ((!Boolean.TRUE.equals(((Map<?,?>)view.get("actions")).get("canFinalize"))
                 || rows.stream().anyMatch(row->!Boolean.TRUE.equals(row.get("ready")))))) {
             throw new IllegalStateException("Lớp và kỳ thi phải kết thúc, đồng thời phải nhập đủ điểm trước khi chốt.");
         }
-        var course=sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id,duration_hours FROM khoa_hoc WHERE id=?",false),classroom.get("course_id"));
+        var course=sql.queryForMap("SELECT id,duration_hours FROM khoa_hoc WHERE id=?",classroom.get("course_id"));
         for (var row:rows) {
 
             String enrollment=(String)row.get("enrollmentId");
-            sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT id FROM dang_ky_hoc WHERE id=? FOR UPDATE",false),enrollment);
+            sql.queryForList("SELECT id FROM dang_ky_hoc WHERE id=? FOR UPDATE",enrollment);
             lockInvoice(enrollment);
             String decision=(String)row.get("decision");
-            if (!testModeEnabled && "PASS".equals(decision) && !paid(enrollment)) decision="FINANCIAL_HOLD";
+            if ("PASS".equals(decision) && !paid(enrollment)) decision="FINANCIAL_HOLD";
             sql.update("""
                     INSERT INTO ket_qua_cuoi_khoa(enrollment_id,course_id,duration_hours,final_score,
                         attended_lessons,total_lessons,attendance_percent,pass_score,minimum_attendance,decision,finalized_by,finalized_at)
@@ -274,9 +264,9 @@ public class CompletionService {
     public void issue(String classId,String enrollment,String employee) {
         var classroom=classroom(classId,true);
         if (classroom.get("finalized_at")==null) throw new IllegalStateException("Lớp chưa chốt kết quả.");
-        var registration=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT * FROM dang_ky_hoc WHERE id=? AND class_id=? FOR UPDATE",false),enrollment,classId)
+        var registration=sql.queryForList("SELECT * FROM dang_ky_hoc WHERE id=? AND class_id=? FOR UPDATE",enrollment,classId)
                 .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var result=sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT * FROM ket_qua_cuoi_khoa WHERE enrollment_id=?",false),enrollment);
+        var result=sql.queryForMap("SELECT * FROM ket_qua_cuoi_khoa WHERE enrollment_id=?",enrollment);
         if ("FAIL".equals(result.get("decision"))) throw new IllegalStateException("Chưa đạt điểm tổng kết.");
         lockInvoice(enrollment);
         if (!paid(enrollment)) throw new IllegalStateException("Học phí chưa hoàn tất hoặc đã phát sinh hoàn tiền.");
@@ -289,14 +279,14 @@ public class CompletionService {
     }
 
     private void issueCourse(String student,String course,String employee) {
-        var courseInfo=sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT name FROM khoa_hoc WHERE id=? FOR UPDATE",false),course);
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM chung_chi WHERE student_id=? AND course_id=?",false),Long.class,student,course)>0) throw new IllegalStateException("Giấy chứng nhận đã được cấp.");
-        var result=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var courseInfo=sql.queryForMap("SELECT name FROM khoa_hoc WHERE id=? FOR UPDATE",course);
+        if (sql.queryForObject("SELECT COUNT(*) FROM chung_chi WHERE student_id=? AND course_id=?",Long.class,student,course)>0) throw new IllegalStateException("Giấy chứng nhận đã được cấp.");
+        var result=sql.queryForList("""
                 SELECT r.*,c.grading_model FROM ket_qua_cuoi_khoa r
                 JOIN dang_ky_hoc e ON e.id=r.enrollment_id JOIN lop_hoc c ON c.id=e.class_id
                 WHERE e.student_id=? AND r.course_id=? AND e.status='COMPLETED' AND r.decision='PASS'
                 ORDER BY r.finalized_at DESC,r.enrollment_id LIMIT 1
-                """,false),student,course).stream().filter(r->paid((String)r.get("enrollment_id")))
+                """,student,course).stream().filter(r->paid((String)r.get("enrollment_id")))
                 .findFirst().orElseThrow(()->new IllegalStateException("Chưa có kết quả đạt và học phí hoàn tất cho khóa học."));
         saveCertificate(student,course,employee,(BigDecimal)result.get("final_score"),
                 (BigDecimal)result.get("attendance_percent"),(String)courseInfo.get("name"),(String)result.get("grading_model"));
@@ -304,59 +294,58 @@ public class CompletionService {
 
     private void saveCertificate(String student,String course,String employee,BigDecimal score,
             BigDecimal attendance,String courseName,String model) {
-        String name=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT u.full_name FROM hoc_vien s JOIN nguoi_dung u ON u.id=s.user_id WHERE s.id=?",false),String.class,student);
+        String name=sql.queryForObject("SELECT u.full_name FROM hoc_vien s JOIN nguoi_dung u ON u.id=s.user_id WHERE s.id=?",String.class,student);
         String id=UUID.randomUUID().toString(),token=UUID.randomUUID().toString();
         sql.update("""
                 INSERT INTO chung_chi(id,verification_token,student_id,course_id,student_name,course_name,final_score,attendance_percent,issued_by,grading_model)
                 VALUES (?,?,?,?,?,?,?,?,?,?)
                 """,id,token,student,course,name,courseName,score,attendance,employee,model);
-        String code="CC"+sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT certificate_number FROM chung_chi WHERE id=?",false),Long.class,id);
-        String studentCode=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT student_code FROM hoc_vien WHERE id=?",false),String.class,student);
-        java.time.LocalDateTime completed=sql.queryForObject(new DemoScopeService(sql).scopeRead("""
+        String code="CC"+sql.queryForObject("SELECT certificate_number FROM chung_chi WHERE id=?",Long.class,id);
+        String studentCode=sql.queryForObject("SELECT student_code FROM hoc_vien WHERE id=?",String.class,student);
+        java.time.LocalDateTime completed=sql.queryForObject("""
                 SELECT MAX(r.finalized_at) FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id
                 WHERE e.student_id=? AND r.course_id=? AND e.status='COMPLETED' AND r.decision='PASS'
-                """,false),java.time.LocalDateTime.class,student,course);
+                """,java.time.LocalDateTime.class,student,course);
         java.time.LocalDate completedAt=completed==null ? java.time.LocalDate.now() : completed.toLocalDate();
-        java.time.LocalDate issuedAt=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COALESCE(MAX(t.business_now),UTC_TIMESTAMP()+INTERVAL 7 HOUR) FROM demo_class_clock t JOIN lop_hoc c ON c.id=t.class_id WHERE c.course_id=?",false),java.time.LocalDateTime.class,course).toLocalDate();
+        java.time.LocalDate issuedAt=sql.queryForObject("SELECT DATE(UTC_TIMESTAMP()+INTERVAL 7 HOUR)",java.time.LocalDate.class);
         sql.update("UPDATE chung_chi SET pdf=? WHERE id=?",pdf.create(code,studentCode,name,courseName,
                 score.toPlainString(),model,completedAt,issuedAt),id);
-        if(new DemoScopeService(sql).dataset("COURSE",course)!=null)sql.update("UPDATE chung_chi SET issued_at=? WHERE id=?",issuedAt.atStartOfDay(),id);
         notifications.notifyStudent(student,"Đã cấp chứng chỉ "+code+" cho khóa "+courseName+".");
     }
 
     private boolean paid(String enrollment) {
-        return sql.queryForObject(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForObject("""
                 SELECT COUNT(*) FROM hoa_don i
                 WHERE i.enrollment_id=? AND i.status='PAID' AND i.total_paid=i.total_due
                   AND (SELECT COALESCE(SUM(g.amount),0) FROM giao_dich g WHERE g.invoice_id=i.id AND g.status='SUCCESS')>=i.total_due
                   AND NOT EXISTS(SELECT 1 FROM hoan_tien f WHERE f.invoice_id=i.id)
-                """,false),Long.class,enrollment)>0;
+                """,Long.class,enrollment)>0;
     }
 
     private boolean eligibleForCertificate(String student,String course) {
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM chung_chi WHERE student_id=? AND course_id=?",false),Long.class,student,course)>0) return false;
-        var passes=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        if (sql.queryForObject("SELECT COUNT(*) FROM chung_chi WHERE student_id=? AND course_id=?",Long.class,student,course)>0) return false;
+        var passes=sql.queryForList("""
                 SELECT e.id FROM ket_qua_cuoi_khoa r JOIN dang_ky_hoc e ON e.id=r.enrollment_id
                 WHERE e.student_id=? AND r.course_id=? AND e.status='COMPLETED' AND r.decision='PASS'
                 ORDER BY r.finalized_at DESC,r.enrollment_id
-                """,false),String.class,student,course);
+                """,String.class,student,course);
         return passes.stream().anyMatch(this::paid);
     }
 
     private void lockInvoice(String enrollment) {
-        sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        sql.queryForList("""
                 SELECT i.id FROM hoa_don i WHERE i.enrollment_id=? FOR UPDATE
-                """,false),enrollment);
+                """,enrollment);
     }
 
     private Map<String,Object> classroom(String id,boolean lock) {
-        new DemoScopeService(sql).actorTarget("CLASS",id);
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT * FROM lop_hoc WHERE id=?"+(lock?" FOR UPDATE":""),false),id)
+
+        return sql.queryForList("SELECT * FROM lop_hoc WHERE id=?"+(lock?" FOR UPDATE":""),id)
                 .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     public List<Map<String,Object>> results(String student) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
                 SELECT c.class_code AS classCode,k.name AS courseName,r.final_score AS finalScore,
                        r.attendance_percent AS attendancePercent,r.decision,r.finalized_at AS finalizedAt,
                        EXISTS(SELECT 1 FROM chung_chi x WHERE x.student_id=e.student_id AND x.course_id=r.course_id) AS certificateIssued
@@ -364,11 +353,11 @@ public class CompletionService {
                 JOIN lop_hoc c ON c.id=e.class_id
                 JOIN khoa_hoc k ON k.id=r.course_id
                 WHERE e.student_id=? ORDER BY r.finalized_at DESC,c.class_code
-                """,false),student);
+                """,student);
     }
 
     public List<Map<String,Object>> classHistory(String student) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
                 SELECT e.id AS enrollmentId,e.status AS enrollmentStatus,e.registered_at AS registeredAt,
                        e.preferred_shift AS preferredShift,e.preferred_days AS preferredDays,
                        COALESCE(e.course_id,c.course_id) AS courseId,k.name AS courseName,
@@ -404,19 +393,19 @@ public class CompletionService {
                 LEFT JOIN ket_qua_cuoi_khoa r ON r.enrollment_id=e.id
                 WHERE e.student_id=?
                 ORDER BY COALESCE(r.finalized_at,c.end_date,e.registered_at) DESC,e.id DESC
-                """,false),student);
+                """,student);
     }
 
     public List<Map<String,Object>> certificates(String student) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
                 SELECT id,grading_model AS gradingModel,CONCAT('CC',certificate_number) AS code,course_name AS courseName,
                     final_score AS finalScore,attendance_percent AS attendancePercent,issued_at AS issuedAt
                 FROM chung_chi WHERE student_id=? AND pdf IS NOT NULL ORDER BY issued_at DESC,certificate_number DESC
-                """,false),student);
+                """,student);
     }
 
     public byte[] download(String student,String id) {
-        return sql.query(new DemoScopeService(sql).scopeRead("SELECT pdf FROM chung_chi WHERE id=? AND student_id=? AND pdf IS NOT NULL",false),
+        return sql.query("SELECT pdf FROM chung_chi WHERE id=? AND student_id=? AND pdf IS NOT NULL",
                 (row,index)->row.getBytes(1),id,student).stream().findFirst()
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
@@ -435,30 +424,30 @@ public class CompletionService {
         return issued;
     }
     public List<Map<String,Object>> issued(String query) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
             SELECT id,CONCAT('CC',certificate_number) AS code,student_name AS studentName,course_name AS courseName,issued_at AS issuedAt
             FROM chung_chi WHERE pdf IS NOT NULL AND (?='' OR CONCAT('CC',certificate_number)=?)
             ORDER BY issued_at DESC,certificate_number DESC LIMIT 100
-            """,false),query,query);
+            """,query,query);
     }
     public byte[] trainingPdf(String id) {
-        return sql.query(new DemoScopeService(sql).scopeRead("SELECT pdf FROM chung_chi WHERE id=? AND pdf IS NOT NULL",false),(r,i)->r.getBytes(1),id)
+        return sql.query("SELECT pdf FROM chung_chi WHERE id=? AND pdf IS NOT NULL",(r,i)->r.getBytes(1),id)
             .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
     public List<Map<String,Object>> studentExams(String student) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
             SELECT x.id,x.title,x.exam_kind AS examKind,x.starts_at AS startsAt,x.ends_at AS endsAt,x.room,c.class_code AS classCode,
                 c.grading_model AS gradingModel,(SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id) AS businessNow,g.score,g.listening,g.reading_score AS reading,g.writing,g.speaking
             FROM dang_ky_hoc e JOIN lop_hoc c ON c.id=e.class_id JOIN lich_thi x ON x.class_id=c.id
             LEFT JOIN diem_thi g ON g.exam_id=x.id AND g.enrollment_id=e.id AND (c.reviewed_at IS NOT NULL OR c.finalized_at IS NOT NULL)
             WHERE e.student_id=? AND e.status IN ('CONFIRMED','COMPLETED','FAILED') ORDER BY x.starts_at DESC
-            """,false),student);
+            """,student);
     }
     public Map<String,Object> verify(String token) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
                 SELECT CONCAT('CC',certificate_number) AS code,student_name AS studentName,
                     course_name AS courseName,issued_at AS issuedAt FROM chung_chi
                 WHERE verification_token=? AND pdf IS NOT NULL
-                """,false),token).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+                """,token).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 }

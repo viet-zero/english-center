@@ -61,19 +61,6 @@ class CashHandoverControllerMySqlTest {
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM giao_dich",Integer.class)).isZero();
             assertThatThrownBy(()->controller.confirm(principal,101L,new CashHandoverController.ConfirmRequest(
                     new BigDecimal("90.00"),"Lần nữa"))).isInstanceOf(IllegalStateException.class).hasMessageContaining("trước đó");
-            sql.execute("CREATE TABLE demo_member(entity_type VARCHAR(20),entity_id VARCHAR(36),dataset_id VARCHAR(36))");
-            sql.execute("CREATE TABLE tai_khoan(id VARCHAR(36),user_id VARCHAR(36),username VARCHAR(100))");
-            sql.update("INSERT INTO tai_khoan VALUES ('demo-account','account-user','demo-accountant')");
-            sql.update("INSERT INTO demo_member VALUES ('ACCOUNT','demo-account','00000000-0000-0000-0000-000000000001')");
-            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
-                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("demo-accountant","unused",
-                            java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ACCOUNTANT"))));
-            try {
-                assertThat(controller.accounting()).isEmpty();
-                assertThat((java.util.List<?>)controller.training(principal).get("pending")).isEmpty();
-            } finally {
-                org.springframework.security.core.context.SecurityContextHolder.clearContext();
-            }
         } finally {
             control.execute("DROP DATABASE "+schema);
         }

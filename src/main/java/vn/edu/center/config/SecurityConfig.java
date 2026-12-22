@@ -18,7 +18,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, vn.edu.center.service.AccountDetailsService accounts, vn.edu.center.service.LoginAttemptService attempts, vn.edu.center.service.DemoScopeService demoScope) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, vn.edu.center.service.AccountDetailsService accounts, vn.edu.center.service.LoginAttemptService attempts) throws Exception {
         http.userDetailsService(accounts);
         http.csrf(csrf -> csrf.ignoringRequestMatchers("/api/payments/sepay/webhook"));
         http.authorizeHttpRequests(auth -> auth
@@ -30,8 +30,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, vn.edu.center.controller.FrontendController.ROUTES).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/password/forgot", "/api/auth/password/reset").permitAll()
                 .requestMatchers("/api/admin/work-schedule", "/api/admin/work-schedule/**").hasRole("ADMIN")
-                .requestMatchers("/api/admin/completion-test-mode", "/api/admin/demo", "/api/admin/demo/**",
-                        "/api/training/completion/classes/*/finalize-test").denyAll()
+                .requestMatchers("/api/training/completion/classes/*/finalize-test").denyAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/auth/password").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/admin/catalog/**").hasRole("ADMIN")
@@ -65,7 +64,6 @@ public class SecurityConfig {
                 .anyRequest().denyAll());
         http.addFilterBefore(new AccountSessionFilter(accounts),
                 org.springframework.security.web.access.intercept.AuthorizationFilter.class);
-        http.addFilterBefore(new DemoAccountFilter(demoScope), org.springframework.security.web.access.intercept.AuthorizationFilter.class);
         http.requestCache(cache -> cache.disable());
         http.exceptionHandling(errors -> errors
                 .authenticationEntryPoint((request, response, exception) ->

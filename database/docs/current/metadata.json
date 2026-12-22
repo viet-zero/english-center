@@ -1,0 +1,9 @@
+{
+  "Schema": "red_english_release_restore_20261222d",
+  "GeneratedAt": "2026-12-22T21:09:49.1149452+08:00",
+  "Source": "Read-only local MySQL metadata and COUNT(*)",
+  "PhysicalTables": 41,
+  "Views": 5,
+  "ForeignKeys": 78,
+  "ProductionVerified": false
+}

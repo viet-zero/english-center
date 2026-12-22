@@ -27,8 +27,6 @@ async function submittedCourseIds(status, signal) {
 }
 
 export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onViewPayments, onError }) {
-  const [demo, setDemo] = useState(false);
-  const [selfConfirm, setSelfConfirm] = useState(false);
   const [courses, setCourses] = useState([]);
   const [registered, setRegistered] = useState([]);
   const [submitted, setSubmitted] = useState([]);
@@ -66,9 +64,8 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
   const [qrFailed, setQrFailed] = useState(false);
   const [checkedOrderCode, setCheckedOrderCode] = useState(null);
   const [paymentError, setPaymentError] = useState('');
-  const demoQr = demo && order?.provider === 'SEPAY' && order.amount > 0 && !order.qrUrl;
   const unconfirmed = order?.status === 'PENDING' && !order.transferReported;
-  const showQr = unconfirmed && !order.expired && (demoQr || (!demo && Boolean(order.qrUrl)));
+  const showQr = unconfirmed && !order.expired && Boolean(order.qrUrl);
   const draftCode = paymentOpen && deadline !== null && unconfirmed ? order.orderCode : null;
   const abandonableOrder = useRef(null);
   const mounted = useRef(false);
@@ -163,18 +160,14 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
     setCatalogLoadError('');
     const controller = new AbortController();
     const results = await Promise.allSettled([
-      api.courses(), api.paymentMode(), api.registeredCourses(),
+      api.courses(), api.registeredCourses(),
       submittedCourseIds('PENDING', controller.signal), submittedCourseIds('REVIEW', controller.signal),
     ]);
     controller.abort();
     const errors = [];
-    const [courseResult, modeResult, registeredResult, pendingResult, reviewResult] = results;
+    const [courseResult, registeredResult, pendingResult, reviewResult] = results;
     if (courseResult.status === 'fulfilled') setCourses(courseResult.value);
     else errors.push({ label: 'danh sách khóa học', error: courseResult.reason });
-    if (modeResult.status === 'fulfilled') {
-      setDemo(modeResult.value.demo);
-      setSelfConfirm(modeResult.value.selfConfirm === true);
-    } else errors.push({ label: 'cài đặt thanh toán', error: modeResult.reason });
     if (registeredResult.status === 'fulfilled') setRegistered(registeredResult.value);
     else errors.push({ label: 'khóa học đã đăng ký', error: registeredResult.reason });
     const pending = pendingResult.status === 'fulfilled' ? pendingResult.value : [];
@@ -280,7 +273,8 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
     load(async () => {
       const current = await api.reportTransfer(order.orderCode);
       updateCheckout(current);
-      if (isPaid(current.status) || current.status === 'CANCELLED') return;
+      if (isPaid(current.status)) { window.dispatchEvent(new Event('work-queue-refresh')); return; }
+      if (current.status === 'CANCELLED') return;
       if (courseId && hasSubmittedPayment(current)) setSubmitted(previous => [...previous, courseId]);
       setCheckedOrderCode(current.orderCode);
       setPaymentOpen(false);
@@ -307,9 +301,10 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
   return <section className="panel">
     {orderNotice && <StatusToast onClose={() => setOrderNotice('')}>{orderNotice}</StatusToast>}
     {checkedOrder && !paymentOpen && <StatusToast centered onClose={() => setCheckedOrderCode(null)}>
-      <strong>{checkedOrder.transferReported ? 'Đã báo chuyển khoản – Chờ ghi nhận' : 'Kết quả kiểm tra thanh toán'}</strong>
+      <strong>{isPaid(checkedOrder.status) ? 'Đã ghi nhận thanh toán'
+        : checkedOrder.transferReported ? 'Chưa ghi nhận thanh toán' : 'Kết quả kiểm tra thanh toán'}</strong>
       <p>Đơn <code>{checkedOrder.displayOrderCode ?? checkedOrder.orderCode}</code> · {money(checkedOrder.amount)}</p>
-      {checkedOrder.status === 'PENDING' ? <p>Hệ thống sẽ tiếp tục kiểm tra. Nếu bạn đã chuyển tiền, vui lòng chờ và đừng chuyển lại.</p>
+      {checkedOrder.status === 'PENDING' ? <p>Mở lại đơn và bấm “Đã thanh toán” sau khi hoàn tất chuyển khoản. Không chuyển tiền lần nữa cho cùng khoản đã thanh toán.</p>
         : <StatusBadge status={checkedOrder.status} />}
     </StatusToast>}
     {paymentNotice && <StatusToast centered onClose={() => setPaymentNotice(null)}>
@@ -405,20 +400,20 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
     {showQr ? <div className="qr-payment">
       {qrFailed ? <div role="status">Chưa tải được ảnh QR.
         <button type="button" className="secondary" onClick={() => setQrFailed(false)}>Tải lại QR</button>
-      </div> : <img src={demoQr ? "/api/enrollments/checkout/" + order.orderCode + "/demo-qr" : order.qrUrl}
-        alt={demoQr ? "Mã QR thanh toán thử nghiệm" : "Mã QR chuyển khoản học phí"}
+      </div> : <img src={order.qrUrl}
+        alt="Mã QR chuyển khoản học phí"
         referrerPolicy="no-referrer" onError={() => setQrFailed(true)} />}
       <div className="qr-payment-details">
         <StatusBadge status="CHECKOUT_OPEN" />
         <strong className="qr-payment-amount">{money(order.amount)}</strong>
-        {demoQr ? <p><strong>Thanh toán thử nghiệm.</strong> QR này không chuyển tiền. Quản trị viên ghi nhận giả lập trong mục Trình diễn đồ án.</p> : <>
+        <>
           <small>Tài khoản nhận · <strong>{order.receivingAccount}</strong></small>
           <label>Nội dung chuyển khoản<input value={order.paymentCode} readOnly onFocus={event => event.currentTarget.select()} /></label>
           <p>Giữ nguyên số tiền và nội dung khi chuyển khoản.</p>
-        </>}
+        </>
         {deadline !== null && <PaymentCountdown deadline={deadline} busy={busy} onExpire={() => closePayment({ expired: true })} />}
         <div className="action-row">
-          <button type="button" disabled={busy || demoQr} onClick={confirmPayment}>{demoQr ? 'Chờ Admin ghi nhận' : 'Đã thanh toán'}</button>
+          <button type="button" disabled={busy} onClick={confirmPayment}>Đã thanh toán</button>
           <button type="button" className="outline" disabled={busy} onClick={() => closePayment({ cancel: true })}>Hủy đơn</button>
         </div>
         {paymentError && <p role="alert">{paymentError}</p>}
@@ -426,15 +421,14 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
     </div> : order.cashReported && order.status === 'PENDING' ? <div aria-live="polite"><h3>Đã đóng học phí tại quầy</h3><p>Số tiền đã báo đóng <strong>{money(order.amount)}</strong></p>{order.invoiceCode && <small>Mã hóa đơn {order.invoiceCode.replace(/^HD-?/, 'HD-')}</small>}</div> : <div aria-live="polite">
       {paymentError && <p role="alert" className="notice">{paymentError}</p>}
       <h3>{order.provider === 'COUNTER' ? 'Đơn thu tại quầy' : order.qrUrl ? 'Đơn SePay' :
-        order.provider === 'SEPAY' && order.amount > 0 ? 'Đơn thanh toán demo' : 'Đơn học phí'} <code>{order.displayOrderCode ?? order.orderCode}</code></h3>
+        order.provider === 'SEPAY' && order.amount > 0 ? 'Đơn chuyển khoản' : 'Đơn học phí'} <code>{order.displayOrderCode ?? order.orderCode}</code></h3>
       <StatusBadge status={order.status !== 'PENDING' ? order.status :
         order.transferReported ? 'TRANSFER_REPORTED' : order.provider === 'COUNTER' ? 'COUNTER_COLLECTION' : 'CHECKOUT_OPEN'} />
       <p>Học phí gốc {money(order.tuitionAmount ?? order.amount)} · Giảm {money(order.discountAmount ?? 0)}</p>
       {Number(order.retentionCreditApplied ?? 0) > 0 && <p>Đối trừ bảo lưu {money(order.retentionCreditApplied)}</p>}
       {order.couponCode && <p>Mã áp dụng <strong>{order.couponCode}</strong></p>}
       <p>{unconfirmed ? 'Cần thanh toán' : 'Giá trị đơn'} <strong>{money(order.amount)}</strong></p>
-      {order.transferReported && order.status === 'PENDING' && selfConfirm && <button type="button" disabled={busy} onClick={confirmPayment}>Đã thanh toán</button>}
-      {order.transferReported && order.status === 'PENDING' && !selfConfirm && <p>Hệ thống đang kiểm tra khoản chuyển. Vui lòng chờ và đừng chuyển lại.</p>}
+      {order.transferReported && order.status === 'PENDING' && <button type="button" disabled={busy} onClick={confirmPayment}>Đã thanh toán</button>}
       {unconfirmed && order.expired && <p>Mã đã hết hạn. Chọn lại lớp để tạo mã mới hoặc hủy đơn.</p>}
       {unconfirmed && deadline !== null && <PaymentCountdown deadline={deadline} busy={busy}
         onExpire={() => closePayment({ expired: true })} />}
@@ -445,9 +439,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
         <p>Sau khi xác nhận đủ tiền, đăng ký sẽ chuyển sang chờ Đào tạo xếp lớp.</p>
         {order.amount === 0 ? <button disabled={busy} onClick={() => load(async () => {
           setOrder(await api.confirmFree(order.orderCode));
-        })}>Xác nhận học phí 0 ₫</button> : order.provider === 'SEPAY' && <p>{demo
-            ? 'Đơn chuyển khoản thật. Hãy tạo đơn thử nghiệm riêng.'
-            : 'Đơn này được tạo ở chế độ demo. Hãy hủy đơn chờ này rồi tạo mã QR SePay mới.'}</p>}
+        })}>Xác nhận học phí 0 ₫</button> : order.provider === 'SEPAY' && <p>Đơn chưa có thông tin QR hợp lệ. Hãy hủy đơn chờ và tạo lại thông tin chuyển khoản.</p>}
       </>}
       {order.status === 'ENROLLED' && <>
         <p>Đào tạo đã xếp lớp.</p>
@@ -456,7 +448,7 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
       {order.invoiceId && ['PAID', 'PAID_PENDING_ASSIGNMENT', 'ENROLLED'].includes(order.status) &&
         <button onClick={() => onInvoice(order.invoiceId)}>Xem hóa đơn</button>}
       {order.provider === "PAYOS" && order.status === "PENDING" && <p>Đơn cũ từ payOS. Hãy chọn lớp để tạo đơn SePay mới.</p>}
-      {order.status === 'REFUNDED' && <p>Đã ghi nhận hoàn tiền demo.</p>}
+      {order.status === 'REFUNDED' && <p>Đã ghi nhận hoàn tiền.</p>}
       {order.status === 'REVIEW' && <p>Kế toán đang đối soát khoản chuyển này. Lớp chưa được ghi danh.</p>}
       {order.status === 'CANCELLED' && <p>Đơn đã hủy.</p>}
     </div>}

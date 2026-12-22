@@ -17,7 +17,7 @@ class SePayWebhookControllerTest {
     private final SePayWebhookService webhooks =
             mock(SePayWebhookService.class, withSettings().mockMaker("mock-maker-subclass"));
     private final MockMvc mvc = standaloneSetup(
-            new EnrollmentController(null, null, new SePayClient("local-test", "123456789", "Sacombank", false), webhooks))
+            new EnrollmentController(null, null, new SePayClient("local-test", "123456789", "Sacombank"), webhooks))
             .setControllerAdvice(new GlobalExceptionHandler()).build();
 
     @Test

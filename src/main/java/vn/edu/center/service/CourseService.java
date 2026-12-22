@@ -125,7 +125,7 @@ public class CourseService {
 
     @Transactional
     public Course createCourse(CourseDetails request) {
-        new DemoScopeService(sql).forbidDemoCreate();
+
         if (request.name()==null || request.name().isBlank() || request.description()==null || request.description().isBlank()
                 || request.tuition()==null || request.tuition().signum()<=0 || request.durationHours()==null || request.durationHours()<=0
                 || request.entryScore()==null || request.passScore()==null || request.gradingModel()==null || request.gradingModel().isBlank()) {
@@ -168,7 +168,6 @@ public class CourseService {
 
     @Transactional
     private Classroom createClass(String courseId,ClassRequest request,Course course,RoomSchedulingService.Shift shift,java.util.Set<DayOfWeek> days) {
-        if(new DemoScopeService(sql).dataset("COURSE",course.getId())!=null)throw new IllegalStateException("Tạo lớp demo bằng chức năng Chuẩn bị bộ demo mới để giữ dữ liệu cô lập.");
 
         if (employees.countActiveTeacher(request.teacherId()) == 0) {
             throw new IllegalStateException("An active teacher is required");
@@ -259,7 +258,7 @@ public class CourseService {
     }
 
     private Course findCourse(String id) {
-        new DemoScopeService(sql).actorTarget("COURSE",id);
+
         return courses.findById(id).orElseThrow(() -> notFound("Course"));
     }
 

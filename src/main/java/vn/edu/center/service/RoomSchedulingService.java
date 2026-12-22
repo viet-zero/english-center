@@ -221,8 +221,6 @@ public class RoomSchedulingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public String schedule(String classId, String roomId, LocalDate day, LocalTime start, LocalTime end, String employeeId) {
-        var scope=new DemoScopeService(sql);scope.actorTarget("CLASS",classId);
-        if(!java.util.Objects.equals(scope.dataset("CLASS",classId),scope.dataset("ROOM",roomId)))throw new IllegalStateException("Không xếp lớp thật vào phòng demo hoặc ngược lại.");
         if (!end.isAfter(start)) throw new IllegalArgumentException("Giờ kết thúc phải sau giờ bắt đầu.");
         var courseStatus = sql.queryForList("""
                 SELECT k.status FROM khoa_hoc k WHERE k.id=(

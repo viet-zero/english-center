@@ -303,7 +303,7 @@ export default function App() {
         </button>}
         <div className="brand"><img className="brand-logo" src="/red-english-logo.png?v=2" alt="Red English" width="1254" height="1254" /></div>
       </div>
-      <div className="session">{user?.demoDatasetId && <span className="status-badge status-warning">DEMO</span>}
+      <div className="session">
         {role && <GlobalSearch key={user.username + role} role={role} user={user}
           onNavigate={navigate} onOrder={openSearchOrder} onSearch={showSearchResults} />}
         {user && <>

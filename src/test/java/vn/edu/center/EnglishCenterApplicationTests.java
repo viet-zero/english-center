@@ -39,10 +39,11 @@ class EnglishCenterApplicationTests {
 
     @Test
     @Transactional
-    void placementOverviewIncludesHistoricalClassesAndCountsStudentsOnce() {
+    void placementOverviewIncludesHistoryButCountsRegistrationsAndOnlyCurrentIntakeSeats() {
         var before = totals(placement.placementOverview());
         String prefix = UUID.randomUUID().toString().substring(0, 8);
-        String course = sql.queryForObject("SELECT id FROM khoa_hoc WHERE status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM demo_member d WHERE d.entity_type='COURSE' AND d.entity_id=khoa_hoc.id) ORDER BY id LIMIT 1", String.class);
+        String course = prefix + "-course";
+        sql.update("INSERT INTO khoa_hoc(id,name,tuition) VALUES (?, 'Placement overview QA',100000)", course);
         String teacher = prefix + "-teacher";
         String learner = prefix + "-student";
         sql.update("INSERT INTO nguoi_dung(id,full_name) VALUES (?, 'Teacher'), (?, 'Learner')", teacher, learner);
@@ -76,8 +77,8 @@ class EnglishCenterApplicationTests {
         var after = totals(placement.placementOverview());
         assertThat(after.get("classes").longValue()).isEqualTo(before.get("classes").longValue() + 3);
         assertThat(after.get("waiting").longValue()).isEqualTo(before.get("waiting").longValue() + 1);
-        assertThat(after.get("assigned").longValue()).isEqualTo(before.get("assigned").longValue() + 1);
-        assertThat(after.get("seats").longValue()).isEqualTo(before.get("seats").longValue() + 18);
+        assertThat(after.get("assigned").longValue()).isEqualTo(before.get("assigned").longValue() + 2);
+        assertThat(after.get("seats").longValue()).isEqualTo(before.get("seats").longValue());
         assertThat(placement.openClasses(course, true)).noneMatch(row -> classId.equals(row.get("id")));
         var history = placement.placementHistory(classId, null);
         assertThat(history).singleElement().satisfies(row -> assertThat(row.get("action")).isEqualTo("ASSIGN"));

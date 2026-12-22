@@ -4,7 +4,7 @@ import { api } from '../services/api.js';
 import { money } from './TuitionPage.jsx';
 
 export default function ResolveExceptionModal({ item, onClose, onResolved, onError }) {
-  const refund = item.demo ? 'REFUND_DEMO' : 'REFUND_CONFIRMED';
+  const refund = 'REFUND_CONFIRMED';
   const openReceived = Number(item.openReceived ?? item.receivedAmount);
   const expected = Number(item.expectedAmount);
   const canCredit = item.orderStatus === 'REVIEW' && expected > 0;
@@ -55,7 +55,7 @@ export default function ResolveExceptionModal({ item, onClose, onResolved, onErr
       <label>Phương án xử lý<select value={action} onChange={event => { setAction(event.target.value); setError(''); }}>
         {canTransfer && <option value="TRANSFER">Chuyển sang lớp còn chỗ</option>}
         {canAdjust && <option value="ADJUST">Khấu trừ / Thu bổ sung</option>}
-        <option value={refund}>{item.demo ? 'Ghi nhận hoàn tiền demo' : 'Hoàn tiền — xác nhận đã chuyển hoàn'}</option>
+        <option value={refund}>Hoàn tiền — xác nhận đã chuyển hoàn</option>
       </select></label>
       {needsClassOptions && <label>Lớp nhận cùng khóa<select key={action} name="targetClassId" required={action === 'TRANSFER'}>
         <option value="">{action === 'TRANSFER' ? 'Chọn lớp nhận' : 'Giữ lớp nguyện vọng hiện tại'}</option>
@@ -66,10 +66,10 @@ export default function ResolveExceptionModal({ item, onClose, onResolved, onErr
       {action === 'ADJUST' && <>
         <p><strong>{money(openReceived)}</strong> đã được ghi nhận cho đơn từ {item.openReceiptCount ?? 1} giao dịch.</p>
         {difference < 0 && <p role="status">Còn thiếu {money(-difference)}. Sau khi SePay ghi nhận khoản bổ sung cùng mã đơn, mở lại giao dịch để xác nhận.</p>}
-        {difference > 0 && <p>Phần tiền thừa cần hoàn {money(difference)}{item.demo ? ' (demo).' : '.'}</p>}
-        {difference > 0 && !item.demo && <label>Mã chứng từ hoàn phần thừa<input name="refundReference" maxLength={100} required /></label>}
+        {difference > 0 && <p>Phần tiền thừa cần hoàn {money(difference)}.</p>}
+        {difference > 0 && <label>Mã chứng từ hoàn phần thừa<input name="refundReference" maxLength={100} required /></label>}
       </>}
-      {(action === 'REFUND_CONFIRMED' || (action === 'ADJUST' && difference > 0 && !item.demo)) &&
+      {(action === 'REFUND_CONFIRMED' || (action === 'ADJUST' && difference > 0)) &&
         <label className="check"><input type="checkbox" required /> Tôi xác nhận ngân hàng đã hoàn {money(action === 'ADJUST' ? difference : item.receivedAmount)}.</label>}
       <label>{action === 'REFUND_CONFIRMED' ? 'Mã chứng từ và ghi chú hoàn tiền' : 'Ghi chú xử lý'}
         <input name="note" required maxLength={255} /></label>

@@ -117,44 +117,11 @@ public class EnrollmentController {
         return enrollments.confirmFree(currentUser.studentId(principal),code);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private vn.edu.center.service.DemoScopeService demoScope;
-
-    @GetMapping("/api/enrollments/payment-mode")
-    public Map<String, Boolean> paymentMode(Principal principal) {
-        return Map.of("demo", sepay.isDemo() && demoScope.dataset("STUDENT",currentUser.studentId(principal))!=null, "selfConfirm", false);
-    }
 
     @PostMapping("/api/enrollments/counter")
     public EnrollmentService.Checkout counter(Principal principal,@Valid @RequestBody EnrollmentRequest request) {
         return enrollments.openStudentPayment(currentUser.studentId(principal), null, request.classId(), null,
                 request.preferredShift(), request.preferredDays(), true);
-    }
-
-    @GetMapping(value = "/api/enrollments/checkout/{code}/demo-qr", produces = MediaType.IMAGE_PNG_VALUE)
-    public byte[] demoQr(Principal principal, @PathVariable long code) throws IOException, WriterException {
-        if (!sepay.isDemo()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        var order = enrollments.checkout(currentUser.studentId(principal), code);
-        if (!"SEPAY".equals(order.provider()) || order.qrUrl() != null || order.amount() <= 0
-                || !"PENDING".equals(order.status()) || order.expired()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-
-        String message = "English Center\nTHANH TOAN THU - KHONG CHUYEN TIEN\nDon "
-                + order.orderCode() + "\nSo tien: " + order.amount() + " VND";
-        var matrix = new QRCodeWriter().encode(message, BarcodeFormat.QR_CODE, 240, 240);
-        var image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_BYTE_BINARY);
-        for (int y = 0; y < matrix.getHeight(); y++) {
-            for (int x = 0; x < matrix.getWidth(); x++) image.setRGB(x, y, matrix.get(x, y) ? 0 : 0xffffff);
-        }
-        var output = new ByteArrayOutputStream();
-        ImageIO.write(image, "PNG", output);
-        return output.toByteArray();
-    }
-
-    @PostMapping("/api/enrollments/checkout/{code}/demo-payment")
-    public EnrollmentService.Checkout demoPayment(Principal principal, @PathVariable long code) {
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Chỉ Quản trị viên được ghi nhận thanh toán giả lập trong bộ demo.");
     }
 
     @GetMapping({"/api/payments/reviews","/api/payments/payos/reviews"})
@@ -170,9 +137,6 @@ public class EnrollmentController {
     @PostMapping({"/api/payments/reviews/{reference}/resolve","/api/payments/payos/reviews/{reference}/resolve"})
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resolve(Principal principal, @PathVariable String reference, @Valid @RequestBody Resolution request) {
-        if ("REFUND_DEMO".equals(request.action()) && !sepay.isDemo()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
         enrollments.resolveReview(reference, currentUser.employeeId(principal),
                 request.action(), request.targetClassId(), request.note(), request.confirmedReceived(), request.refundReference());
     }

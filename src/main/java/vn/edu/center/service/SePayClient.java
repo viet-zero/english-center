@@ -11,26 +11,22 @@ public class SePayClient {
     private final String webhookKey;
     private final String accountNumber;
     private final String bank;
-    private final boolean demo;
 
     public SePayClient(@Value("${sepay.webhook-api-key:}") String webhookKey,
             @Value("${sepay.account-number:}") String accountNumber,
-            @Value("${sepay.bank:}") String bank,
-            @Value("${sepay.demo:false}") boolean demo) {
+            @Value("${sepay.bank:}") String bank) {
         this.webhookKey=webhookKey;
         this.accountNumber=accountNumber;
         this.bank=bank;
-        this.demo=demo;
     }
 
-    public boolean isDemo() { return demo; }
 
     public String accountNumber() {
-        return demo && accountNumber.isBlank() ? "0000000000" : accountNumber;
+        return accountNumber;
     }
 
     public String linkId(long code) {
-        return (demo ? "sepay-demo-" : "sepay-")+code;
+        return "sepay-"+code;
     }
 
     public String reference(long transactionId) {
@@ -43,13 +39,10 @@ public class SePayClient {
                         authorization.getBytes(StandardCharsets.UTF_8));
     }
 
-    public Link create(long code,int amount) { return createForOrder(code,amount,demo); }
-
-    public Link createForOrder(long code,int amount,boolean demonstrationOrder) {
-        if (demonstrationOrder && !demo) throw new IllegalStateException("Chưa bật thanh toán giả lập cho dữ liệu demo.");
-        if (demonstrationOrder) return new Link("sepay-demo-"+code,null,"0000000000");
-        if (webhookKey.isBlank() || !accountNumber.matches("[A-Za-z0-9]{1,50}") || bank.isBlank()) {
-            throw new IllegalStateException("Chưa cấu hình SePay. Điền API Key webhook, ngân hàng và tài khoản nhận.");
+    public Link create(long code,int amount) {
+        if(code<=0 || amount<=0)throw new IllegalArgumentException("Mã đơn và số tiền phải lớn hơn 0.");
+        if (!accountNumber.matches("[A-Za-z0-9]{1,50}") || bank.isBlank()) {
+            throw new IllegalStateException("Chưa cấu hình ngân hàng và tài khoản nhận chuyển khoản.");
         }
         String url=UriComponentsBuilder.fromUriString("https://vietqr.app/img")
                 .queryParam("acc",accountNumber).queryParam("bank",bank).queryParam("amount",amount)

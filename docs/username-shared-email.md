@@ -10,11 +10,10 @@
 
 ## Cập nhật cơ sở dữ liệu
 
-Chạy `database/migrations/58-username-login-shared-email.sql` trên schema ứng dụng trước khi dùng email trùng. Migration chỉ bỏ UNIQUE trên riêng cột email của `nguoi_dung`, giữ/chuyển sang index tra cứu thường; không sửa hay xóa bản ghi. Chạy lại không tạo index trùng.
-
-Bản cài mới từ `database/english-center.sql` và DDL `database/docs/refactored/english-center-refactored.sql` đã dùng index email thường. Các bản dump lịch sử cần áp dụng migration 58 sau các migration liên quan.
-
-Trước khi triển khai tự sinh tên, chạy `database/migrations/59-generated-usernames.sql`. Migration chỉ tạo bộ đếm nếu chưa có, không đổi tên tài khoản cũ. Số thứ tự bắt đầu 001 theo từng tên/năm, tăng tiếp sau 999 thành 1000; tên không tự đổi khi sửa họ tên hay sang năm mới. Bộ đếm được lưu trong MySQL nên khởi động lại ứng dụng không đặt lại số.
+Database cài mới chỉ chạy `database/english-center.sql`: đã có index liên hệ
+không duy nhất và bảng account_username_sequence; không chạy thêm SQL khác.
+M58–M60 là tên lịch sử của thay đổi này. Database đang có dữ liệu cần đối chiếu
+và kế hoạch nâng cấp riêng; không import lại bộ cài mới.
 
 ## Kiểm tra bắt buộc
 
@@ -30,4 +29,4 @@ Màn hình đầu chỉ có hành động chính Gửi mật khẩu tạm. Backe
 
 ## Số điện thoại liên hệ dùng chung
 
-Áp dụng migration 60-shared-contact-phone.sql để bỏ UNIQUE riêng trên phone và giữ index thường. Email và số điện thoại có thể dùng chung; API vẫn bắt buộc số điện thoại đúng 10 chữ số. Không thay đổi tên đăng nhập, mật khẩu, học phí hoặc giao dịch của tài khoản có sẵn. Tên đăng nhập vẫn duy nhất và là định danh cho đăng nhập/khôi phục. Tra cứu học viên trả danh sách, người dùng chọn đúng mã học viên; hóa đơn và khoản thu tiếp tục liên kết theo student_id/enrollment_id, không theo số điện thoại.
+Bộ cài duy nhất đã dùng index thường trên phone thay cho UNIQUE. Email và số điện thoại có thể dùng chung; API vẫn bắt buộc số điện thoại đúng 10 chữ số. Không thay đổi tên đăng nhập, mật khẩu, học phí hoặc giao dịch của tài khoản có sẵn. Tên đăng nhập vẫn duy nhất và là định danh cho đăng nhập/khôi phục. Tra cứu học viên trả danh sách, người dùng chọn đúng mã học viên; hóa đơn và khoản thu tiếp tục liên kết theo student_id/enrollment_id, không theo số điện thoại.

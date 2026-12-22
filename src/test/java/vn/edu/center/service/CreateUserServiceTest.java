@@ -29,7 +29,7 @@ class CreateUserServiceTest {
     private final CreateUserService service = new CreateUserService(database, usernames);
     private final CreateUserService.AccountRequest account =
             new CreateUserService.AccountRequest("Demo User", null, null, null,
-                    "demo.user", "example-password");
+                    "fixture.user", "example-password");
 
     @BeforeEach
     void setUp() {

@@ -28,7 +28,7 @@ function Table({ className = '', columns, rows, emptyTitle, emptyDescription, re
 }
 
 export default function AccountantRefundsPage({ onError }) {
-  const [data, setData] = useState({ demo: false, items: [] });
+  const [data, setData] = useState({ items: [] });
   const [retention, setRetention] = useState({ credits: [], uses: [] });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -82,7 +82,7 @@ export default function AccountantRefundsPage({ onError }) {
     if (!window.confirm(`Xác nhận đã thực hiện hoàn ${money(selectedRefund.remainingValue)} cho ${selectedRefund.fullName}?`)) return;
     setBusy(true); setMessage(''); onError(null);
     try {
-      await api.refundStudentRequest(selectedRefund.id, { note: fields.get('note'), method: fields.get('method') });
+      await api.refundStudentRequest(selectedRefund.id, { note: fields.get('note'), method: fields.get('method'), confirmedPaid: fields.get('confirmedPaid') === 'on' });
       setSelectedRefund(null);
       setMessage('Đã ghi nhận hoàn tiền. Hàng chờ và số liệu đã được cập nhật.');
       window.dispatchEvent(new Event('work-queue-refresh'));
@@ -119,7 +119,6 @@ export default function AccountantRefundsPage({ onError }) {
 
       {tab === 'refunds' && <section className="accounting-tab-panel" aria-labelledby="accounting-refunds-title">
         <div className="accounting-panel-heading"><div><h2 id="accounting-refunds-title">Danh sách hoàn tiền</h2><p>Yêu cầu Đào tạo đã duyệt cần kế toán hoàn tất.</p></div></div>
-        {!data.demo && <p className="accounting-mode-note">Chế độ ghi nhận hoàn tiền demo đang tắt. Các khoản chưa hoàn có thể xem tại đây nhưng không thể ghi nhận hoàn trong hệ thống.</p>}
         <div className="accounting-refund-filters">
           <div className="accounting-status-tabs" role="group" aria-label="Trạng thái hoàn tiền">
             {[[ 'pending', 'Chờ hoàn tiền', pendingRefunds.length ], [ 'done', 'Đã hoàn tiền', completedRefunds.length ]].map(([value, label, count]) =>
@@ -139,7 +138,7 @@ export default function AccountantRefundsPage({ onError }) {
             <td data-label="Ngày duyệt">{date(item.reviewedAt)}</td>
             <td data-label="Trạng thái"><span className={`accounting-state ${item.status === 'REFUNDED' ? 'is-done' : 'is-pending'}`}>{item.status === 'REFUNDED' ? 'Kế toán đã hoàn tiền' : 'Đào tạo đã duyệt · Chờ hoàn tiền'}</span></td>
             <td data-label="Thao tác">{item.status === 'APPROVED'
-              ? <button type="button" title={!data.demo ? 'Chỉ ghi nhận hoàn tiền trong chế độ demo.' : undefined} disabled={!data.demo || busy} onClick={() => setSelectedRefund(item)}>Tạo phiếu chi</button>
+              ? <button type="button" disabled={busy} onClick={() => setSelectedRefund(item)}>Tạo phiếu chi</button>
               : <button type="button" className="outline" onClick={() => setDetails({ type: 'refund', item })}>Xem chi tiết</button>}</td>
           </tr>} />}
       </section>}
@@ -183,7 +182,7 @@ export default function AccountantRefundsPage({ onError }) {
       <form className="accounting-refund-form" onSubmit={submitRefund}>
         <label>Phương thức hoàn<select name="method" required><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option></select></label>
         <label>Chứng từ / ghi chú<input name="note" required maxLength={1000} placeholder="Mã giao dịch, phiếu chi hoặc nội dung đối soát" /></label>
-        <label className="check accounting-refund-ack"><input type="checkbox" required />Tôi xác nhận khoản tiền trên đã được hoàn cho học viên.</label>
+        <label className="check accounting-refund-ack"><input type="checkbox" name="confirmedPaid" required />Tôi xác nhận khoản tiền trên đã được hoàn cho học viên.</label>
         <div className="action-row"><button type="submit" className="danger" disabled={busy}>{busy ? 'Đang ghi nhận…' : 'Xác nhận đã hoàn tiền'}</button><button type="button" className="outline" disabled={busy} onClick={() => setSelectedRefund(null)}>Để sau</button></div>
       </form>
     </ActionDialog>}

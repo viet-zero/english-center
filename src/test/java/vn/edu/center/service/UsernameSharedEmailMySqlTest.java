@@ -1,6 +1,5 @@
 package vn.edu.center.service;
 
-import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -8,12 +7,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,50 +37,39 @@ class UsernameSharedEmailMySqlTest {
         data=new DriverManagerDataSource(server+schema+options,"root",password);
         sql=new JdbcTemplate(data);
         transactions=new TransactionTemplate(new DataSourceTransactionManager(data));
-        sql.execute("CREATE TABLE nguoi_dung(id VARCHAR(36) PRIMARY KEY,full_name VARCHAR(150),phone VARCHAR(10) UNIQUE,email VARCHAR(254),identity_number VARCHAR(20),UNIQUE KEY legacy_contact_mail(email)) ENGINE=InnoDB");
-        sql.execute("CREATE TABLE tai_khoan(id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36) UNIQUE,username VARCHAR(100) NOT NULL UNIQUE,password_hash VARCHAR(255),status VARCHAR(20) DEFAULT 'ACTIVE',auth_version BIGINT DEFAULT 0,failed_login_count INT DEFAULT 0,lock_reason VARCHAR(30),is_first_login BOOLEAN DEFAULT FALSE,last_login DATETIME) ENGINE=InnoDB");
-        sql.execute("CREATE TABLE password_reset(account_id VARCHAR(36) PRIMARY KEY,token_hash VARCHAR(64) UNIQUE,created_at DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6),expires_at DATETIME(6),used_at DATETIME(6)) ENGINE=InnoDB");
-        sql.execute("CREATE TABLE demo_email_outbox(id VARCHAR(36) PRIMARY KEY,account_id VARCHAR(36),recipient VARCHAR(254),subject VARCHAR(255),reset_url VARCHAR(1024),token_hash VARCHAR(64),expires_at DATETIME(6)) ENGINE=InnoDB");
-        sql.execute("CREATE TABLE vai_tro(id VARCHAR(30) PRIMARY KEY) ENGINE=InnoDB");
-        sql.execute("CREATE TABLE tai_khoan_vai_tro(account_id VARCHAR(36),role_id VARCHAR(30),PRIMARY KEY(account_id,role_id)) ENGINE=InnoDB");
-        sql.execute("CREATE TABLE hoc_vien(id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36)) ENGINE=InnoDB");
-        sql.execute("CREATE TABLE nhan_vien(id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),status VARCHAR(20),deleted BOOLEAN DEFAULT FALSE) ENGINE=InnoDB");
+        DatabaseSchemaFixture.install(data);
         sql.update("INSERT INTO nguoi_dung(id,full_name,phone,email) VALUES('person-a','An','0900000001','family@example.invalid'),('person-b','Binh','0900000002','previous@example.invalid')");
         for(String suffix:Set.of("a","b")) {
             sql.update("INSERT INTO tai_khoan(id,user_id,username,password_hash) VALUES(?,?,?,?)",suffix,"person-"+suffix,suffix.equals("a")?"hocvien.an":"hocvien.binh",passwords.encode(originalPassword));
-            sql.update("INSERT INTO hoc_vien VALUES(?,?)",suffix,"person-"+suffix);
-            sql.update("INSERT INTO tai_khoan_vai_tro VALUES(?,'STUDENT')",suffix);
+            sql.update("INSERT INTO hoc_vien(id,user_id,student_code) VALUES(?,?,?)",suffix,"person-"+suffix,"FIXTURE-"+suffix);
+            sql.update("INSERT INTO tai_khoan_vai_tro(account_id,role_id) VALUES(?,'STUDENT')",suffix);
         }
-        sql.execute("INSERT INTO vai_tro VALUES('ADMIN'),('STUDENT')");
-        migrate();
         sql.update("UPDATE nguoi_dung SET email='family@example.invalid' WHERE id='person-b'");
-        try(var connection=data.getConnection()) {
-            var phoneMigration=new FileSystemResource(Path.of("database/migrations/60-shared-contact-phone.sql"));
-            ScriptUtils.executeSqlScript(connection,phoneMigration);
-            ScriptUtils.executeSqlScript(connection,phoneMigration);
-        }
         sql.update("UPDATE nguoi_dung SET phone='0900000001' WHERE id='person-b'");
     }
 
-    private void migrate() throws Exception {
-        try(var connection=data.getConnection()) {
-            ScriptUtils.executeSqlScript(connection,new FileSystemResource(Path.of("database/migrations/58-username-login-shared-email.sql")));
-        }
-    }
+    private final Map<String,String> deliveredTokens=new java.util.HashMap<>();
 
     private PasswordResetService resets() {
         var mail=mock(BrevoMail.class,withSettings().mockMaker("mock-maker-subclass"));
+        when(mail.configured()).thenReturn(true);
+        when(mail.send(anyString(),anyString(),anyString())).thenAnswer(call->{
+            String message=call.getArgument(2);
+            String username=message.substring("Tên đăng nhập: ".length()).split("\\n")[0];
+            var matcher=java.util.regex.Pattern.compile("reset_token=([A-Za-z0-9_-]{43})").matcher(message);
+            if(!matcher.find())throw new AssertionError("Mail must contain a single-use reset link");
+            deliveredTokens.put(username,matcher.group(1));return true;
+        });
         return new PasswordResetService(sql,new AccountManagementService(sql,passwords),mail,
-                new DataSourceTransactionManager(data),true,true,true,"http://127.0.0.1:5199/");
+                new DataSourceTransactionManager(data),true,"http://127.0.0.1:5199/");
     }
 
     private String token(String account) {
-        String url=sql.queryForObject("SELECT reset_url FROM demo_email_outbox WHERE account_id=?",String.class,account);
-        return UriComponentsBuilder.fromUriString(url).build().getQueryParams().getFirst("reset_token");
+        String username=sql.queryForObject("SELECT username FROM tai_khoan WHERE id=?",String.class,account);
+        return deliveredTokens.get(username);
     }
 
-    @Test void migrationIsRepeatableWithSharedEmailAndPreservesUniqueLogins() throws Exception {
-        migrate();
+    @Test void singleInstallerAllowsSharedEmailAndPreservesUniqueLogins() {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM nguoi_dung WHERE email='family@example.invalid'",Integer.class)).isEqualTo(2);
         assertThat(sql.queryForList("SELECT username FROM tai_khoan ORDER BY username",String.class)).containsExactly("hocvien.an","hocvien.binh");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='nguoi_dung' AND column_name='email' AND non_unique=0",Integer.class)).isZero();
@@ -112,7 +98,7 @@ class UsernameSharedEmailMySqlTest {
         assertThatThrownBy(()->transactions.execute(status->resets.reset(token("a"),next,next))).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(()->resets.forgot("family@example.invalid")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(()->resets.forgot("0900000001")).isInstanceOf(IllegalArgumentException.class);
-        assertThat(sql.queryForObject("SELECT COUNT(*) FROM demo_email_outbox",Integer.class)).isEqualTo(2);
+        assertThat(deliveredTokens).hasSize(2);
     }
 
     @Test void failedLoginsAreCountedByUsernameAndNotContact() {

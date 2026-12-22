@@ -8,11 +8,11 @@ test('grading stays closed before the exam ends and opens exactly at its end in 
   assert.equal(gradeEntryIssue({},exam,new Date('2026-12-12T09:30:00Z')),'');
   assert.equal(gradeEntryIssue({},exam,new Date('2026-12-12T09:30:01Z')),'');
 });
-test('demo class uses its frozen business clock, even when real time has passed the exam',()=>{
-  const classroom={businessTime:{dataset_id:'demo'},businessNow:'2026-12-12T16:20:00'};
+test('grading uses real Vietnam time and ignores stale per-class timestamps',()=>{
+  const classroom={businessNow:'2000-01-01T00:00:00'};
   const exam={ends_at:'2026-12-12 16:30'};
-  assert.match(gradeEntryIssue(classroom,exam,new Date('2027-01-01T12:00:00Z')),/chưa kết thúc/);
-  assert.equal(gradeEntryIssue({...classroom,businessNow:'2026-12-12T16:30:00'},exam),'');
+  assert.equal(gradeEntryIssue(classroom,exam,new Date('2027-01-01T12:00:00Z')),'');
+  assert.match(gradeEntryIssue(classroom,exam,new Date('2026-12-12T09:29:59Z')),/chưa kết thúc/);
 });
 test('submitted, finalized, cancelled or unknown exam time never enables saving',()=>{
   const now=new Date('2026-12-12T12:00:00Z'),exam={ends_at:'2026-12-12T16:30:00'};

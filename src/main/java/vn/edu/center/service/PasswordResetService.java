@@ -18,8 +18,6 @@ public class PasswordResetService {
     public static final String MESSAGE="Nếu tài khoản đủ điều kiện khôi phục, mật khẩu tạm sẽ được gửi đến email đã đăng ký.";
     private final JdbcTemplate sql;
     private final AccountManagementService accounts;
-    private final boolean demo;
-    private final boolean activationDemo;
     private final BrevoMail mail;
     private final org.springframework.transaction.support.TransactionTemplate transactions;
     private final String baseUrl;
@@ -28,15 +26,11 @@ public class PasswordResetService {
 
     public PasswordResetService(JdbcTemplate sql,AccountManagementService accounts,
             BrevoMail mail, org.springframework.transaction.PlatformTransactionManager transactionManager,
-            @Value("${auth.activation-demo:false}") boolean activationDemo,
             @Value("${auth.allow-loopback-email:false}") boolean allowLoopbackEmail,
-            @Value("${auth.email-demo:false}") boolean demo,
             @Value("${auth.reset-base-url:http://127.0.0.1:5175/}") String baseUrl) {
         this.sql=sql;
         this.accounts=accounts;
-        this.demo=demo;
         this.mail=mail;
-        this.activationDemo=activationDemo;
         this.transactions=new org.springframework.transaction.support.TransactionTemplate(transactionManager);
         var uri=java.net.URI.create(baseUrl);
         if (!Set.of("http","https").contains(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null
@@ -47,10 +41,9 @@ public class PasswordResetService {
                 && Set.of("localhost", "127.0.0.1", "[::1]").contains(uri.getHost()));
     }
 
-    public boolean demo() { return demo; }
 
     public void requireActivationDelivery() {
-        if (!mail.configured() && !activationDemo) {
+        if (!mail.configured()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Chưa cấu hình gửi email kích hoạt. Hãy cấu hình Brevo trên máy chủ.");
         }
@@ -64,7 +57,7 @@ public class PasswordResetService {
         var subject = "Kích hoạt tài khoản English Center";
         if (mail.configured()) {
             try {
-                var invitation = transactions.execute(status -> issueInvitation(account, email.strip(), subject, false));
+                var invitation = transactions.execute(status -> issueInvitation(account, email.strip()));
                 return invitation != null && mail.send(email.strip(), subject,
                         "Tên đăng nhập: " + invitation.username() + "\nĐặt mật khẩu bằng liên kết dùng một lần:\n"
                         + invitation.url() + "\nSau khi đặt mật khẩu, sử dụng tên đăng nhập ở trên.") ? "SENT" : "FAILED";
@@ -72,29 +65,24 @@ public class PasswordResetService {
                 return "FAILED";
             }
         }
-        try {
-            return transactions.execute(status -> issueInvitation(account, email.strip(), subject, true)) != null
-                    ? "DEMO" : "FAILED";
-        } catch (org.springframework.dao.DataAccessException failure) {
-            return "FAILED";
-        }
+        return "FAILED";
     }
 
-    private Invitation issueInvitation(String id, String email, String subject, boolean outbox) {
+    private Invitation issueInvitation(String id, String email) {
         var rows = sql.queryForList("""
                 SELECT u.email,a.username FROM tai_khoan a JOIN nguoi_dung u ON u.id=a.user_id
                 WHERE a.id=? AND a.is_first_login=TRUE AND a.status='ACTIVE' FOR UPDATE
                 """, id);
         if (rows.isEmpty() || !email.equals(rows.getFirst().get("email"))) return null;
-        return new Invitation((String) rows.getFirst().get("username"), issue(id, email, subject, outbox, 1440));
+        return new Invitation((String) rows.getFirst().get("username"), issue(id, 1440));
     }
 
     private record Invitation(String username, String url) {}
 
     public String forgot(String username) {
         boolean live = mail.configured() && allowedDeliveryUrl;
-        if (!demo && !live) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Chưa thể gửi mật khẩu tạm. Vui lòng liên hệ trung tâm.");
-        var recovery = transactions.execute(status -> recover(username, live));
+        if (!live) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Chưa thể gửi mật khẩu tạm. Vui lòng liên hệ trung tâm.");
+        var recovery = transactions.execute(status -> recover(username));
         if (recovery == null) throw new RecoveryInputException("Tên đăng nhập không tồn tại hoặc tài khoản chưa đủ điều kiện khôi phục.");
         if (live) {
             var temporaryPassword = org.springframework.web.util.UriComponentsBuilder.fromUriString(recovery.url())
@@ -109,7 +97,7 @@ public class PasswordResetService {
         return recovery.username();
     }
 
-    private Recovery recover(String username, boolean live) {
+    private Recovery recover(String username) {
         if (username == null || username.isBlank() || username.strip().length() > 100) return null;
         var matches=sql.queryForList("""
                 SELECT id,user_id,username,status,lock_reason FROM tai_khoan WHERE username=? FOR UPDATE
@@ -120,12 +108,12 @@ public class PasswordResetService {
         var recipients=sql.queryForList("SELECT email FROM nguoi_dung WHERE id=? AND email IS NOT NULL AND TRIM(email) <> '' FOR UPDATE",String.class,account.get("user_id"));
         if (recipients.isEmpty() || ("LOCKED".equals(account.get("status")) && !"FAILED_ATTEMPTS".equals(account.get("lock_reason")))) return null;
         String recipient = recipients.getFirst();
-        return new Recovery((String) account.get("username"), recipient, issue(id, recipient, "Đặt lại mật khẩu English Center", !live, 30));
+        return new Recovery((String) account.get("username"), recipient, issue(id, 30));
     }
 
     private record Recovery(String username, String recipient, String url) {}
 
-    private String issue(String id, String recipient, String subject, boolean outbox, int validMinutes) {
+    private String issue(String id, int validMinutes) {
         byte[] bytes=new byte[32];
         random.nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -136,10 +124,6 @@ public class PasswordResetService {
                     expires_at=VALUES(expires_at),used_at=NULL
                 """,id,hash(token),validMinutes);
         String url=UriComponentsBuilder.fromUriString(baseUrl).queryParam("reset_token",token).build().encode().toUriString();
-        if (outbox) sql.update("""
-                INSERT INTO demo_email_outbox(id,account_id,recipient,subject,reset_url,token_hash,expires_at)
-                VALUES (?,?,?,?,?,?,(SELECT expires_at FROM password_reset WHERE account_id=?))
-                """,UUID.randomUUID().toString(),id,recipient,subject,url,hash(token),id);
         return url;
     }
 

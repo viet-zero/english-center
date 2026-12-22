@@ -149,7 +149,6 @@ export default function TeacherClassPage({ classId, activeTab = 'overview', onTa
     <button type="button" className="secondary" onClick={leaveClass}>← Danh sách lớp</button>
     <h1>{classroom.classCode} · {classroom.courseName}</h1>
     <p>Giảng viên {classroom.teacherName} · {classroom.rooms || 'Chưa xếp phòng'} · {classroom.startDate} – {classroom.endDate}</p>
-    {classroom.businessTime?.dataset_id && <p className="demo-hint" role="status">DEMO · Thời gian nghiệp vụ: {classroom.businessNow?.replace("T"," ")} · Chỉ áp dụng lớp này.</p>}
     <div className="teacher-class-result-action"><button type="button" className="outline" onClick={()=>onOpenResults?.(classId)}>Kết quả</button></div>
     <div className="action-row teacher-class-tabs" role="tablist" aria-label="Phân hệ lớp học">
       {tabs.map(([key, label]) => <button type="button" className="outline" key={key} role="tab"

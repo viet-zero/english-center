@@ -45,19 +45,19 @@ public class CashHandoverController {
     @GetMapping("/api/training/cash-handover")
     public Map<String,Object> training(Principal principal) {
         users.employeeId(principal);
-        return Map.of("pending", sql.queryForList(new vn.edu.center.service.DemoScopeService(sql).scopeRead("""
+        return Map.of("pending", sql.queryForList("""
             SELECT o.order_code AS orderCode,o.invoice_id AS invoiceId,h.invoice_number AS invoiceNumber,
                    u.full_name AS studentName,k.name AS courseName,h.total_due-h.total_paid AS amount,
                    cash.amount AS paidCash,c.received_at AS receivedAt
             """ + DETAILS + """
             WHERE o.provider='COUNTER' AND o.checkout_url IS NULL AND o.transfer_reported_at IS NULL
               AND o.status='PENDING' AND c.received_at IS NULL ORDER BY o.created_at DESC,o.order_code
-            """, false)));
+            """));
     }
 
     @GetMapping("/api/accounting/cash-handover")
     public List<Map<String,Object>> accounting() {
-        var rows=sql.queryForList(new vn.edu.center.service.DemoScopeService(sql).scopeRead("""
+        var rows=sql.queryForList("""
             SELECT o.order_code AS orderCode,o.invoice_id AS invoiceId,
                    CASE WHEN c.handed_at IS NULL THEN 'PENDING' ELSE 'CONFIRMED' END AS status,
                    COALESCE(c.declared_amount,cash.amount,h.total_due) AS declaredTotal,
@@ -74,7 +74,7 @@ public class CashHandoverController {
             LEFT JOIN nguoi_dung trainer_user ON trainer_user.id=trainer.user_id
             WHERE o.provider='COUNTER' AND c.received_at IS NOT NULL
             ORDER BY (c.handed_at IS NULL) DESC,c.received_at DESC,o.order_code
-            """, false));
+            """);
         for (var row:rows) {
             var item = new LinkedHashMap<String,Object>();
             item.put("orderCode",row.get("orderCode"));
@@ -103,7 +103,7 @@ public class CashHandoverController {
             """, code);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var row = rows.getFirst();
-        new vn.edu.center.service.DemoScopeService(sql).actorInvoice((String)row.get("invoice_id"));
+
         if (row.get("checkout_url") != null || row.get("transfer_reported_at") != null)
             throw new IllegalStateException("Đơn chuyển khoản không thuộc quy trình thu tiền mặt.");
         if (row.get("received_by") != null) throw new IllegalStateException("Đơn đã được xác nhận nhận tiền.");
@@ -133,7 +133,7 @@ public class CashHandoverController {
             """,orderCode);
         if(found.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var row=found.getFirst();
-        new vn.edu.center.service.DemoScopeService(sql).actorInvoice((String)row.get("invoice_id"));
+
         if(row.get("received_at")==null)throw new IllegalStateException("Đào tạo chưa xác nhận đã thu khoản tiền này.");
         if(row.get("handed_at")!=null)throw new IllegalStateException("Khoản tiền đã được kế toán xác nhận trước đó.");
         String reason=request.reason()==null?"":request.reason().trim();

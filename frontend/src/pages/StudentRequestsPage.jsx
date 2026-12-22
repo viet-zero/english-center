@@ -8,7 +8,7 @@ import { money } from './TuitionPage.jsx';
 
 const requestKinds = { CANCEL: 'Hủy lớp', HOLD: 'Bảo lưu', TRANSFER: 'Đổi lớp', RESUME: 'Học trở lại' };
 const requestFilters = requestKinds;
-const statuses = { PENDING: 'Chờ đào tạo duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã từ chối', REFUNDED: 'Đã hoàn tiền demo' };
+const statuses = { PENDING: 'Chờ đào tạo duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã từ chối', REFUNDED: 'Đã hoàn tiền' };
 
 export default function StudentRequestsPage({ scope, onError, student, onClearStudent }) {
   const [items, setItems] = useState([]);
@@ -17,7 +17,6 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
   const [accountingCredits, setAccountingCredits] = useState({ credits: [], uses: [] });
   const [resumeCourses, setResumeCourses] = useState([]);
   const [resumeCreditId, setResumeCreditId] = useState('');
-  const [demo, setDemo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [receiptId, setReceiptId] = useState('');
@@ -56,7 +55,6 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
     } else {
       const [data, balances] = await Promise.all([api.studentRefunds(), api.retentionAccounting()]);
       setItems(data.items);
-      setDemo(data.demo);
       setAccountingCredits(balances);
     }
   }
@@ -73,7 +71,7 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
           if (active) setItems(rows);
         } else {
           const [data, balances] = await Promise.all([api.studentRefunds(), api.retentionAccounting()]);
-          if (active) { setItems(data.items); setDemo(data.demo); setAccountingCredits(balances); }
+          if (active) { setItems(data.items); setAccountingCredits(balances); }
         }
       } catch (error) { if (active) onError(error); }
     }
@@ -124,20 +122,21 @@ export default function StudentRequestsPage({ scope, onError, student, onClearSt
       <p>Lớp <code>{receipt.classCode || receipt.courseName}</code> · Hóa đơn <code>{receipt.invoiceCode}</code></p>
       <p>Số tiền đã duyệt <strong className="money">{money(receipt.remainingValue)}</strong></p>
     </article>
-    <p>{demo ? 'Xác nhận phiếu chi sau khi đã hoàn tiền cho học viên.' : 'Tính năng xác nhận phiếu chi đang dành cho môi trường demo.'}</p>
+    <p>Chỉ xác nhận phiếu chi sau khi đã hoàn tiền cho học viên.</p>
     <form onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
-      if (!window.confirm('Xác nhận ghi phiếu chi demo ' + money(receipt.remainingValue) + '?')) return;
+      if (!window.confirm('Xác nhận ghi phiếu chi ' + money(receipt.remainingValue) + '?')) return;
       run(async () => {
-        await api.refundStudentRequest(receipt.id, { note: fields.get('note'), method: fields.get('method') });
+        await api.refundStudentRequest(receipt.id, { note: fields.get('note'), method: fields.get('method'), confirmedPaid: fields.get('confirmedPaid') === 'on' });
         setReceiptId('');
-      }, 'Đã ghi nhận phiếu chi demo.');
-    }}><fieldset disabled={busy || !demo}>
+      }, 'Đã ghi nhận phiếu chi.');
+    }}><fieldset disabled={busy}>
       <label>Phương thức<select name="method"><option value="CASH">Tiền mặt</option>
         <option value="BANK_TRANSFER">Chuyển khoản do kế toán ghi nhận</option></select></label>
       <label>Chứng từ hoặc ghi chú<textarea name="note" required maxLength={1000} /></label>
-      <button className="danger">Xác nhận phiếu chi demo</button>
+      <label className="check"><input name="confirmedPaid" type="checkbox" required />Tôi xác nhận tiền đã hoàn cho học viên.</label>
+      <button className="danger">Xác nhận phiếu chi</button>
     </fieldset></form>
   </section>;
 

@@ -124,7 +124,6 @@ export default function AdminPage({ onError, employee = false }) {
     }} /></div>}
     {saved && <p role="status">{saved === 'SENT' ? 'Đã tạo tài khoản. Brevo đã nhận yêu cầu gửi email kích hoạt.'
       : saved === 'FAILED' ? 'Đã tạo tài khoản nhưng chưa gửi được email. Sau khi dịch vụ gửi hoạt động, học viên có thể dùng Quên mật khẩu để lấy liên kết mới.'
-      : saved === 'DEMO' ? 'Đã tạo tài khoản. Liên kết đã vào hộp thư giả lập.'
       : 'Đã tạo tài khoản.'}</p>}
     {saved && createdUsername && <p>Tên đăng nhập: <strong>{createdUsername}</strong></p>}
   </section>;

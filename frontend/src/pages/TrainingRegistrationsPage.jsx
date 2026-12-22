@@ -200,6 +200,7 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
     try {
       const payment = await api.reportStaffTransfer(transfer.orderCode);
       setTransfer(null);
+      window.dispatchEvent(new Event('work-queue-refresh'));
       setMessage(payment.status === 'PENDING' ? 'Đã báo chuyển khoản. Đơn đang chờ xác minh.'
         : ['ENROLLED', 'PAID_PENDING_ASSIGNMENT'].includes(payment.status) ? 'Đã ghi nhận học phí chuyển khoản.'
           : 'Đơn đã đổi trạng thái. Xem chi tiết ở Kế toán.');

@@ -50,23 +50,23 @@ public class StudentRequestService {
     }
 
     public List<Map<String, Object>> studentRequests(String student) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead(REQUESTS + " WHERE e.student_id = ? ORDER BY r.created_at DESC, r.id",false), student);
+        return sql.queryForList(REQUESTS + " WHERE e.student_id = ? ORDER BY r.created_at DESC, r.id", student);
     }
 
     public List<Map<String, Object>> trainingRequests() {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead(REQUESTS + " ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC, r.id",false));
+        return sql.queryForList(REQUESTS + " ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC, r.id");
     }
 
     public List<Map<String, Object>> refunds() {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead(REQUESTS + """
+        return sql.queryForList(REQUESTS + """
                  WHERE r.kind = 'CANCEL' AND r.status IN ('APPROVED', 'REFUNDED')
                  ORDER BY (r.status = 'APPROVED') DESC, r.created_at DESC, r.id
-                """,false));
+                """);
     }
 
     void queueCourseRefunds(String courseId) {
         String reason = "Khóa học ngừng hoạt động - Hoàn tiền 100%";
-        var registrations = sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var registrations = sql.queryForList("""
                 SELECT e.id,e.student_id,h.id AS invoiceId,
                        LEAST(h.total_paid,COALESCE((SELECT SUM(g.amount) FROM giao_dich g
                           WHERE g.invoice_id=h.id AND g.status='SUCCESS'),0)) AS received,
@@ -78,17 +78,17 @@ public class StudentRequestService {
                   AND (e.status='PAID_PENDING_ASSIGNMENT'
                     OR (c.status='CANCELLED' AND e.status IN ('CONFIRMED','CANCELLED','ON_HOLD')))
                 ORDER BY e.id
-                """,false),courseId);
+                """,courseId);
         for (var registration : registrations) {
             String id = (String) registration.get("id");
             BigDecimal received = (BigDecimal) registration.get("received");
             BigDecimal balance = received.subtract((BigDecimal) registration.get("refunded"));
             if (balance.signum() <= 0) continue;
-            var existing = sql.queryForList(new DemoScopeService(sql).scopeRead("""
+            var existing = sql.queryForList("""
                     SELECT id FROM yeu_cau_hoc_vien WHERE enrollment_id=? AND kind='CANCEL'
                       AND status IN ('APPROVED','PENDING')
                     ORDER BY (status='APPROVED') DESC,created_at,id LIMIT 1 FOR UPDATE
-                    """,false),String.class,id);
+                    """,String.class,id);
             String requestId = existing.isEmpty() ? UUID.randomUUID().toString() : existing.getFirst();
             if (existing.isEmpty()) {
                 sql.update("""
@@ -116,7 +116,7 @@ public class StudentRequestService {
     }
 
     public List<Map<String, Object>> enrollments(String student) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
                 SELECT e.id, CASE WHEN e.status='CONFIRMED' THEN c.class_code END AS classCode,
                        k.name AS courseName, e.status='PAID_PENDING_ASSIGNMENT' AS awaitingClass,
                        (e.status='CONFIRMED' AND c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id)) AND c.finalized_at IS NULL) AS canTransfer,
@@ -149,21 +149,21 @@ public class StudentRequestService {
                 JOIN hoa_don i ON i.enrollment_id=e.id
                 WHERE e.student_id=? AND e.status IN ('CONFIRMED','PAID_PENDING_ASSIGNMENT') AND i.status='PAID'
                 ORDER BY k.name, c.class_code
-                """,false), student);
+                """, student);
     }
 
     public List<Map<String,Object>> studentTransferClasses(String student,String enrollmentId) {
-        var owner=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var owner=sql.queryForList("""
                 SELECT e.id FROM dang_ky_hoc e JOIN lop_hoc c ON c.id=e.class_id
                 WHERE e.id=? AND e.student_id=? AND e.status='CONFIRMED'
                   AND c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id)) AND c.finalized_at IS NULL
-                """,false),String.class,enrollmentId,student);
+                """,String.class,enrollmentId,student);
         if(owner.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return staff.classes(enrollmentId);
     }
 
     public List<Map<String,Object>> retentionCredits(String student) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
                 SELECT c.id AS retentionId,c.source_enrollment_id AS sourceEnrollmentId,k.name AS courseName,
                        c.original_value AS originalValue,
                        CASE WHEN c.expires_at<=CURRENT_TIMESTAMP THEN 0 ELSE c.remaining_value END AS remainingValue,
@@ -173,11 +173,11 @@ public class StudentRequestService {
                 LEFT JOIN yeu_cau_hoc_vien r ON r.id=c.source_request_id LEFT JOIN lop_hoc cl ON cl.id=COALESCE(e.class_id,r.source_class_id)
                 JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,cl.course_id)
                 WHERE c.student_id=? ORDER BY c.created_at DESC,c.id
-                """,false),student);
+                """,student);
     }
 
     public Map<String,Object> retentionAccounting() {
-        var credits=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var credits=sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT g.id,g.student_id AS studentId,u.full_name AS fullName,k.name AS sourceCourse,
                        g.original_paid AS originalPaid,g.original_value AS originalValue,
                        COALESCE(used.value,0) AS usedValue,g.created_at AS createdAt,r.reviewed_at AS approvedAt,
@@ -188,8 +188,8 @@ public class StudentRequestService {
                 LEFT JOIN (SELECT retention_id,SUM(amount) AS value FROM su_dung_bao_luu GROUP BY retention_id) used ON used.retention_id=g.id
                 LEFT JOIN lop_hoc c ON c.id=COALESCE(e.class_id,r.source_class_id) JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,c.course_id)
                 ORDER BY g.created_at DESC,g.id
-                """,true));
-        var uses=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+                """));
+        var uses=sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT x.id,x.request_id AS requestId,g.id AS retentionId,u.full_name AS fullName,
                        sourceCourse.name AS sourceCourse,targetCourse.name AS targetCourse,targetCourse.tuition AS targetTuition,
                        x.amount,x.created_at AS usedAt,h.total_due AS invoiceDue,h.total_paid AS invoicePaid,
@@ -201,25 +201,25 @@ public class StudentRequestService {
                 LEFT JOIN lop_hoc oldc ON oldc.id=COALESCE(olde.class_id,holdRequest.source_class_id) JOIN khoa_hoc sourceCourse ON sourceCourse.id=COALESCE(olde.course_id,oldc.course_id)
                 JOIN dang_ky_hoc e ON e.id=x.target_enrollment_id LEFT JOIN lop_hoc c ON c.id=e.class_id JOIN khoa_hoc targetCourse ON targetCourse.id=COALESCE(e.course_id,c.course_id)
                 JOIN hoa_don h ON h.id=x.target_invoice_id ORDER BY x.created_at DESC,x.id
-                """,true));
+                """));
         return Map.of("credits",credits,"uses",uses);
     }
 
     public List<Map<String,Object>> resumeCourses(String retentionId,String student) {
-        var owned=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM gia_tri_bao_luu WHERE id=? AND student_id=? AND status IN ('AVAILABLE','PARTIAL') AND remaining_value>0 AND expires_at>CURRENT_TIMESTAMP",false),Long.class,retentionId,student);
+        var owned=sql.queryForObject("SELECT COUNT(*) FROM gia_tri_bao_luu WHERE id=? AND student_id=? AND status IN ('AVAILABLE','PARTIAL') AND remaining_value>0 AND expires_at>CURRENT_TIMESTAMP",Long.class,retentionId,student);
         if (owned==null || owned==0) throw new IllegalStateException("Giá trị bảo lưu không còn hiệu lực.");
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList("""
                 SELECT id,name,tuition AS tuitionAmount,
                        LEAST(tuition,(SELECT remaining_value FROM gia_tri_bao_luu WHERE id=?)) AS offsetAmount,
                        GREATEST(tuition-(SELECT remaining_value FROM gia_tri_bao_luu WHERE id=?),0) AS amountDue
                 FROM khoa_hoc WHERE status='ACTIVE' AND catalog_listed=TRUE ORDER BY name
-                """,false),retentionId,retentionId);
+                """,retentionId,retentionId);
     }
 
     public List<Map<String,Object>> resumeClasses(String requestId) {
-        var request=sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT enrollment_id,retention_id,target_course_id FROM yeu_cau_hoc_vien WHERE id=? AND kind='RESUME' AND status='PENDING'",false),requestId);
-        String student=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT student_id FROM dang_ky_hoc WHERE id=?",false),String.class,request.get("enrollment_id"));
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var request=sql.queryForMap("SELECT enrollment_id,retention_id,target_course_id FROM yeu_cau_hoc_vien WHERE id=? AND kind='RESUME' AND status='PENDING'",requestId);
+        String student=sql.queryForObject("SELECT student_id FROM dang_ky_hoc WHERE id=?",String.class,request.get("enrollment_id"));
+        return sql.queryForList("""
                 SELECT c.id,c.class_code AS classCode,c.start_date AS startDate,c.max_students AS capacity,
                   (SELECT COUNT(*) FROM dang_ky_hoc e WHERE e.class_id=c.id AND e.status IN ('CONFIRMED','COMPLETED','PAID_PENDING_ASSIGNMENT','PENDING_PAYMENT'))
                   +(SELECT COUNT(*) FROM don_thanh_toan o JOIN hoa_don linked_invoice ON linked_invoice.id=o.invoice_id
@@ -240,20 +240,20 @@ public class StudentRequestService {
                     WHERE a.class_id=c.id AND other.student_id=? AND other.status IN ('CONFIRMED','COMPLETED')
                       AND a.status<>'CANCELLED' AND b.status<>'CANCELLED')
                 HAVING occupied<capacity ORDER BY c.start_date,c.class_code
-                """,false),request.get("target_course_id"),student,student,student,request.get("enrollment_id"),student);
+                """,request.get("target_course_id"),student,student,student,request.get("enrollment_id"),student);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public String submitResume(String student,String retentionId,String courseId,String reason) {
-        sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",false),student);
-        var credit=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT * FROM gia_tri_bao_luu WHERE id=? AND student_id=? FOR UPDATE",false),retentionId,student)
+        sql.queryForMap("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",student);
+        var credit=sql.queryForList("SELECT * FROM gia_tri_bao_luu WHERE id=? AND student_id=? FOR UPDATE",retentionId,student)
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!List.of("AVAILABLE","PARTIAL").contains(credit.get("status")) || ((BigDecimal)credit.get("remaining_value")).signum()<=0
-                || !sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT expires_at>CURRENT_TIMESTAMP FROM gia_tri_bao_luu WHERE id=?",false),Boolean.class,retentionId))
+                || !sql.queryForObject("SELECT expires_at>CURRENT_TIMESTAMP FROM gia_tri_bao_luu WHERE id=?",Boolean.class,retentionId))
             throw new IllegalStateException("Giá trị bảo lưu đã hết hạn hoặc đã sử dụng hết.");
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM khoa_hoc WHERE id=? AND status='ACTIVE' AND catalog_listed=TRUE",false),Long.class,courseId)==0)
+        if (sql.queryForObject("SELECT COUNT(*) FROM khoa_hoc WHERE id=? AND status='ACTIVE' AND catalog_listed=TRUE",Long.class,courseId)==0)
             throw new IllegalArgumentException("Khóa học không nhận đăng ký.");
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM yeu_cau_hoc_vien WHERE enrollment_id=? AND status='PENDING'",false),Long.class,credit.get("source_enrollment_id"))>0)
+        if (sql.queryForObject("SELECT COUNT(*) FROM yeu_cau_hoc_vien WHERE enrollment_id=? AND status='PENDING'",Long.class,credit.get("source_enrollment_id"))>0)
             throw new IllegalStateException("Đăng ký này đã có yêu cầu đang chờ duyệt.");
         String id=UUID.randomUUID().toString();
         sql.update("INSERT INTO yeu_cau_hoc_vien(id,enrollment_id,kind,reason,retention_id,target_course_id) VALUES (?,?,'RESUME',?,?,?)",
@@ -275,9 +275,9 @@ public class StudentRequestService {
         } else {
             eligibility(context);
         }
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("""
+        if (sql.queryForObject("""
                 SELECT COUNT(*) FROM yeu_cau_hoc_vien WHERE enrollment_id = ? AND status = 'PENDING'
-                """,false), Long.class, enrollmentId) > 0) throw new IllegalStateException("Lớp này đã có yêu cầu chờ duyệt.");
+                """, Long.class, enrollmentId) > 0) throw new IllegalStateException("Lớp này đã có yêu cầu chờ duyệt.");
         String id = UUID.randomUUID().toString();
         sql.update("INSERT INTO yeu_cau_hoc_vien(id,enrollment_id,kind,reason,source_class_id) VALUES (?,?,?,?,?)",
                 id, enrollmentId, kind, reason.strip(), transfer || "HOLD".equals(kind) ? context.classId() : null);
@@ -313,7 +313,7 @@ public class StudentRequestService {
         if (approved) {
             progress = eligibility(context);
             value = context.awaitingClass() ? context.paid() : RetentionMath.retainedValue(context.paid(),progress.total(),progress.elapsed());
-            if ("HOLD".equals(request.get("kind")) && sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM gia_tri_bao_luu WHERE source_enrollment_id=?",false),Long.class,context.enrollmentId())>0)
+            if ("HOLD".equals(request.get("kind")) && sql.queryForObject("SELECT COUNT(*) FROM gia_tri_bao_luu WHERE source_enrollment_id=?",Long.class,context.enrollmentId())>0)
                 throw new IllegalStateException("Đăng ký này đã được bảo lưu trước đó.");
             sql.update("UPDATE dang_ky_hoc SET status = ?,class_id=CASE WHEN ?='HOLD' THEN NULL ELSE class_id END WHERE id = ?",
                     "CANCEL".equals(request.get("kind")) ? "CANCELLED" : "ON_HOLD",request.get("kind"), context.enrollmentId());
@@ -333,7 +333,7 @@ public class StudentRequestService {
                 """, desired, employee, note.strip(), approved ? context.paid() : null, value,
                 progress == null ? null : progress.total(), progress == null ? null : progress.elapsed(), id);
         notifications.notifyStudent(context.studentId(), "Yêu cầu lớp " + context.classCode() + (approved ? " đã được duyệt." : " đã bị từ chối.")
-                + (approved && "CANCEL".equals(request.get("kind")) ? " Chờ kế toán xử lý hoàn tiền demo." : ""));
+                + (approved && "CANCEL".equals(request.get("kind")) ? " Chờ kế toán xử lý hoàn tiền." : ""));
         if (approved && "CANCEL".equals(request.get("kind"))) {
             notifications.notifyRole("ACCOUNTANT", "refund-approved:"+id, "REQUEST",
                     "Yêu cầu hoàn tiền lớp " + context.classCode() + " đã được Đào tạo duyệt.", "requests");
@@ -353,22 +353,21 @@ public class StudentRequestService {
         if (!"CANCEL".equals(request.get("kind"))) throw new IllegalStateException("Bảo lưu không phát sinh hoàn tiền.");
         if (!java.util.Set.of("CASH","BANK_TRANSFER").contains(method)) throw new IllegalArgumentException("Phương thức không hợp lệ.");
         if ("REFUNDED".equals(request.get("status"))) {
-            String previous=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT method FROM hoan_tien WHERE request_id=?",false),String.class,id);
+            String previous=sql.queryForObject("SELECT method FROM hoan_tien WHERE request_id=?",String.class,id);
             if (!method.equals(previous)) throw new IllegalStateException("Khoản hoàn đã được ghi nhận bằng phương thức khác.");
             return;
         }
         if (!"APPROVED".equals(request.get("status"))) throw new IllegalStateException("Chỉ hoàn tiền sau khi đào tạo duyệt hủy.");
-        var enrollment = sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT * FROM dang_ky_hoc WHERE id = ?",false), request.get("enrollment_id"));
-        if(new DemoScopeService(sql).dataset("STUDENT",(String)enrollment.get("student_id"))==null)throw new IllegalStateException("Hoàn tiền giả lập chỉ dành cho dữ liệu demo; giao dịch thật cần đối soát thực tế.");
+        var enrollment = sql.queryForMap("SELECT * FROM dang_ky_hoc WHERE id = ?", request.get("enrollment_id"));
         if (!"CANCELLED".equals(enrollment.get("status"))) throw new IllegalStateException("Đăng ký chưa được hủy.");
-        String invoiceId = sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT id FROM hoa_don WHERE enrollment_id = ?",false),
+        String invoiceId = sql.queryForObject("SELECT id FROM hoa_don WHERE enrollment_id = ?",
                 String.class, request.get("enrollment_id"));
-        var invoice = sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT * FROM hoa_don WHERE id = ? FOR UPDATE",false), invoiceId);
-        BigDecimal refunded = sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COALESCE(SUM(amount),0) FROM hoan_tien WHERE invoice_id=?",false),
+        var invoice = sql.queryForMap("SELECT * FROM hoa_don WHERE id = ? FOR UPDATE", invoiceId);
+        BigDecimal refunded = sql.queryForObject("SELECT COALESCE(SUM(amount),0) FROM hoan_tien WHERE invoice_id=?",
                 BigDecimal.class, invoiceId);
-        BigDecimal received = sql.queryForObject(new DemoScopeService(sql).scopeRead("""
+        BigDecimal received = sql.queryForObject("""
                 SELECT COALESCE(SUM(amount),0) FROM giao_dich WHERE invoice_id=? AND status='SUCCESS'
-                """,false), BigDecimal.class, invoiceId);
+                """, BigDecimal.class, invoiceId);
         BigDecimal amount = (BigDecimal) request.get("remaining_value");
         if (amount == null || amount.signum() < 0 || amount.compareTo(received.subtract(refunded)) > 0
                 || amount.compareTo(((BigDecimal) invoice.get("total_paid")).subtract(refunded)) > 0) {
@@ -378,7 +377,7 @@ public class StudentRequestService {
                 INSERT INTO hoan_tien(id,request_id,invoice_id,amount,employee_id,note,method) VALUES (?,?,?,?,?,?,?)
                 """, UUID.randomUUID().toString(), id, invoiceId, amount, employee, note.strip(),method);
         sql.update("UPDATE yeu_cau_hoc_vien SET status='REFUNDED' WHERE id=?", id);
-        notifications.notifyStudent((String) enrollment.get("student_id"), "Đã ghi nhận hoàn tiền demo "
+        notifications.notifyStudent((String) enrollment.get("student_id"), "Đã ghi nhận hoàn tiền "
                 + amount.toPlainString() + " ₫ cho yêu cầu " + id + ".");
     }
 
@@ -395,28 +394,28 @@ public class StudentRequestService {
                     review_note=?, target_class_id=? WHERE id=?
                 """, approved ? "APPROVED" : "REJECTED", employee, note.strip(), approved ? target : null, id);
         if (!approved) {
-            String student = sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT student_id FROM dang_ky_hoc WHERE id=?",false), String.class, enrollment);
+            String student = sql.queryForObject("SELECT student_id FROM dang_ky_hoc WHERE id=?", String.class, enrollment);
             notifications.notifyStudent(student, "Yêu cầu đổi lớp đã bị từ chối.");
         }
     }
 
     private void reviewResume(String id,String employee,boolean approved,String note,String targetClassId,Map<String,Object> request) {
-        String studentId=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT student_id FROM dang_ky_hoc WHERE id=?",false),String.class,request.get("enrollment_id"));
-        sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",false),studentId);
+        String studentId=sql.queryForObject("SELECT student_id FROM dang_ky_hoc WHERE id=?",String.class,request.get("enrollment_id"));
+        sql.queryForMap("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",studentId);
         if (!approved) {
             sql.update("UPDATE yeu_cau_hoc_vien SET status='REJECTED',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=?",employee,note.strip(),id);
             notifications.notifyStudent(studentId,"resume-rejected:"+id,"REQUEST","Yêu cầu học trở lại đã bị từ chối.","requests");
             return;
         }
         String creditId=(String)request.get("retention_id"),courseId=(String)request.get("target_course_id");
-        var credit=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT * FROM gia_tri_bao_luu WHERE id=? FOR UPDATE",false),creditId).stream().findFirst().orElseThrow();
+        var credit=sql.queryForList("SELECT * FROM gia_tri_bao_luu WHERE id=? FOR UPDATE",creditId).stream().findFirst().orElseThrow();
         if (!List.of("AVAILABLE","PARTIAL").contains(credit.get("status")) || ((BigDecimal)credit.get("remaining_value")).signum()<=0
-                || !sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT expires_at>CURRENT_TIMESTAMP FROM gia_tri_bao_luu WHERE id=?",false),Boolean.class,creditId))
+                || !sql.queryForObject("SELECT expires_at>CURRENT_TIMESTAMP FROM gia_tri_bao_luu WHERE id=?",Boolean.class,creditId))
             throw new IllegalStateException("Giá trị bảo lưu đã hết hạn hoặc được sử dụng hết.");
         if (targetClassId==null || targetClassId.isBlank()) throw new IllegalArgumentException("Hãy chọn lớp học lại.");
-        sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",false),courseId);
-        sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT id FROM lop_hoc WHERE id=? FOR UPDATE",false),targetClassId);
-        var target=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        sql.queryForMap("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",courseId);
+        sql.queryForMap("SELECT id FROM lop_hoc WHERE id=? FOR UPDATE",targetClassId);
+        var target=sql.queryForList("""
                 SELECT c.id,c.max_students AS capacity,c.start_date AS startDate,c.status,c.finalized_at AS finalizedAt,
                        c.course_id AS courseId,k.tuition AS tuition
                 FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
@@ -424,24 +423,24 @@ public class StudentRequestService {
                 WHERE c.id=? AND c.course_id=?  AND k.status='ACTIVE'
                   AND c.status='OPEN' AND c.finalized_at IS NULL AND c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id))
                   AND s.status='ACTIVE' AND (k.entry_score IS NULL OR s.entrance_score>=k.entry_score) FOR UPDATE
-                """,false),studentId,targetClassId,courseId).stream().findFirst().orElseThrow(() -> new IllegalStateException("Lớp không nhận học viên, không đạt điều kiện đầu vào hoặc không thuộc khóa đã chọn."));
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) FROM lich_hoc WHERE class_id=? AND status<>'CANCELLED'",false),Long.class,targetClassId)==0)
+                """,studentId,targetClassId,courseId).stream().findFirst().orElseThrow(() -> new IllegalStateException("Lớp không nhận học viên, không đạt điều kiện đầu vào hoặc không thuộc khóa đã chọn."));
+        if (sql.queryForObject("SELECT COUNT(*) FROM lich_hoc WHERE class_id=? AND status<>'CANCELLED'",Long.class,targetClassId)==0)
             throw new IllegalStateException("Lớp chưa có lịch học.");
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("""
+        if (sql.queryForObject("""
                 SELECT (SELECT COUNT(*) FROM dang_ky_hoc WHERE class_id=? AND status IN ('CONFIRMED','COMPLETED','PAID_PENDING_ASSIGNMENT','PENDING_PAYMENT'))
                      +(SELECT COUNT(*) FROM don_thanh_toan o JOIN hoa_don linked_invoice ON linked_invoice.id=o.invoice_id
                        JOIN dang_ky_hoc e ON e.id=linked_invoice.enrollment_id WHERE o.class_id=? AND o.auto_place=TRUE
                        AND o.status IN ('PENDING','PAID_PENDING_ASSIGNMENT') AND e.class_id IS NULL
                        AND e.status IN ('PENDING_PAYMENT','PAID_PENDING_ASSIGNMENT'))
-                """,false),Long.class,targetClassId,targetClassId)
+                """,Long.class,targetClassId,targetClassId)
                 >= ((Number)target.get("capacity")).intValue()) throw new IllegalStateException("Lớp đã hết chỗ.");
-        if (sql.queryForObject(new DemoScopeService(sql).scopeRead("""
+        if (sql.queryForObject("""
                 SELECT COUNT(*) FROM lich_hoc target JOIN lich_hoc other ON target.lesson_date=other.lesson_date
                   AND target.start_time<other.end_time AND target.end_time>other.start_time
                 JOIN dang_ky_hoc e ON e.class_id=other.class_id
                 WHERE target.class_id=? AND e.student_id=? AND e.status IN ('CONFIRMED','COMPLETED')
                   AND target.status<>'CANCELLED' AND other.status<>'CANCELLED'
-                """,false),Long.class,targetClassId,studentId)>0) throw new IllegalStateException("Lịch học bị trùng với lớp khác.");
+                """,Long.class,targetClassId,studentId)>0) throw new IllegalStateException("Lịch học bị trùng với lớp khác.");
         BigDecimal balance=(BigDecimal)credit.get("remaining_value"),tuition=(BigDecimal)target.get("tuition");
         RetentionMath.Allocation allocation=RetentionMath.allocate(balance,tuition);
         BigDecimal used=allocation.offset();
@@ -464,38 +463,37 @@ public class StudentRequestService {
     }
 
     private Map<String, Object> lockRequest(String id) {
-        if(new DemoScopeService(sql).actorDataset()!=null){var en=sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT enrollment_id FROM yeu_cau_hoc_vien WHERE id=?",false),String.class,id);if(!en.isEmpty())new DemoScopeService(sql).actorEnrollment(en.getFirst());}
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT * FROM yeu_cau_hoc_vien WHERE id=? FOR UPDATE",false), id)
+        return sql.queryForList("SELECT * FROM yeu_cau_hoc_vien WHERE id=? FOR UPDATE", id)
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     private Context lockEnrollment(String id, String owner) {
-        new DemoScopeService(sql).actorEnrollment(id);
-        var initial = sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT student_id,class_id FROM dang_ky_hoc WHERE id=?",false), id)
+
+        var initial = sql.queryForList("SELECT student_id,class_id FROM dang_ky_hoc WHERE id=?", id)
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         String studentId = (String) initial.get("student_id");
 
         if (owner != null && !owner.equals(studentId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        sql.queryForList(new DemoScopeService(sql).scopeRead("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",false), studentId);
-        var enrollment = sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT * FROM dang_ky_hoc WHERE id=? FOR UPDATE",false), id);
+        sql.queryForList("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE", studentId);
+        var enrollment = sql.queryForMap("SELECT * FROM dang_ky_hoc WHERE id=? FOR UPDATE", id);
         boolean awaitingClass = "PAID_PENDING_ASSIGNMENT".equals(enrollment.get("status"));
         if (!awaitingClass && !"CONFIRMED".equals(enrollment.get("status"))) {
             throw new IllegalStateException("Đăng ký không còn hiệu lực.");
         }
         String classId = awaitingClass ? null : (String) enrollment.get("class_id");
         String classCode = awaitingClass
-                ? sql.queryForObject(new DemoScopeService(sql).scopeRead("""
+                ? sql.queryForObject("""
                         SELECT k.name FROM dang_ky_hoc e LEFT JOIN lop_hoc c ON c.id=e.class_id JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,c.course_id)
                         WHERE e.id=?
-                        """,false), String.class, id)
-                : sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT class_code FROM lop_hoc WHERE id=? FOR UPDATE",false), String.class, classId);
-        String invoiceId = sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT id FROM hoa_don WHERE enrollment_id=?",false),
+                        """, String.class, id)
+                : sql.queryForObject("SELECT class_code FROM lop_hoc WHERE id=? FOR UPDATE", String.class, classId);
+        String invoiceId = sql.queryForObject("SELECT id FROM hoa_don WHERE enrollment_id=?",
                 String.class, id);
-        var invoice = sql.queryForMap(new DemoScopeService(sql).scopeRead("SELECT * FROM hoa_don WHERE id=? FOR UPDATE",false), invoiceId);
+        var invoice = sql.queryForMap("SELECT * FROM hoa_don WHERE id=? FOR UPDATE", invoiceId);
         if (!"PAID".equals(invoice.get("status"))) throw new IllegalStateException("Học phí chưa thanh toán đủ.");
-        BigDecimal received = sql.queryForObject(new DemoScopeService(sql).scopeRead("""
+        BigDecimal received = sql.queryForObject("""
                 SELECT COALESCE(SUM(amount),0) FROM giao_dich WHERE invoice_id=? AND status='SUCCESS'
-                """,false), BigDecimal.class, invoiceId);
+                """, BigDecimal.class, invoiceId);
         BigDecimal paid = (BigDecimal) invoice.get("total_paid");
         if (received.compareTo(paid) < 0) throw new IllegalStateException("Cần đối soát số tiền thực thu trước khi gửi yêu cầu.");
         return new Context(id, studentId, classId, classCode, paid, invoiceId, awaitingClass);
@@ -503,15 +501,15 @@ public class StudentRequestService {
 
     private Progress eligibility(Context context) {
         if (context.awaitingClass()) return new Progress(0, 0);
-        var counts = sql.queryForMap(new DemoScopeService(sql).scopeRead("""
+        var counts = sql.queryForMap("""
                 SELECT COUNT(*) AS total,
                   COALESCE(SUM(TIMESTAMP(lesson_date,end_time) <= (SELECT business_now FROM class_business_time bt WHERE bt.class_id=lich_hoc.class_id)),0) AS elapsed
                 FROM lich_hoc WHERE class_id=? AND status <> 'CANCELLED'
-                """,false), context.classId());
+                """, context.classId());
         long total = ((Number) counts.get("total")).longValue();
         long elapsed = ((Number) counts.get("elapsed")).longValue();
         if (total == 0) throw new IllegalStateException("Lớp chưa có lịch học để tính tỷ lệ đã học.");
-        int maxPercent=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT max_elapsed_percent FROM cau_hinh_bao_luu WHERE id=1",false),Integer.class);
+        int maxPercent=sql.queryForObject("SELECT max_elapsed_percent FROM cau_hinh_bao_luu WHERE id=1",Integer.class);
         if (!RetentionMath.withinElapsedLimit(total,elapsed,maxPercent)) throw new IllegalStateException("Đã vượt quá tỷ lệ số buổi cho phép bảo lưu/hủy.");
         return new Progress(total, elapsed);
     }

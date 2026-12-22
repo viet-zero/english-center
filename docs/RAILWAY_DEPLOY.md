@@ -1,3 +1,8 @@
+> **BẢN LOCAL BỎ DEMO — 2026-12-21:** Chưa triển khai bản này. Đọc
+> `NORMAL_OPERATION_2026-12-21.md` trước; các số migration và cấu hình demo ở phần
+> lịch sử bên dưới không còn là hướng dẫn cho source mới. Không import SQL cài mới
+> vào production hoặc push nhánh Auto Deploy trước khi diễn tập nâng cấp dữ liệu.
+
 # Triển khai English Center trên Railway
 
 > **M57 RELEASE NOTICE — 2026-12-12:** Các đoạn M38/học phần/bài nộp bên dưới mô tả phiên bản cũ. Bản refactor dùng manifest 20 migration M39–M57 (hai file M49), đã diễn tập từ backup mới. Xem `FINAL_RELEASE_2026-12-12.md` cho bằng chứng hiện tại. App cũ không tương thích schema M57: phải ngừng ghi/dừng app cũ trong bảo trì, backup mới, xác minh rồi mới migrate và deploy. Không rollback app cũ lên schema M57; không restore đè nếu đã có giao dịch mới. Không import SQL cài đặt mới vào production.
@@ -37,7 +42,7 @@ Lệnh chạy trong container là `java -XX:MaxRAMPercentage=50 -jar /app/app.ja
 | `PUBLIC_BASE_URL` | `https://english-center-production.up.railway.app/` |
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | API key và địa chỉ người gửi đã xác minh. Source hiện không đọc biến sender name. |
 | `SEPAY_WEBHOOK_API_KEY`, `SEPAY_ACCOUNT_NUMBER`, `SEPAY_BANK` | API key webhook, tài khoản nhận và mã ngân hàng. Cần cấu hình trước khi dùng thanh toán online. |
-| `CHECKOUT_SELF_CONFIRM`, `SEPAY_DEMO`, `AUTH_EMAIL_DEMO`, `AUTH_ACTIVATION_DEMO`, `AUTH_ALLOW_LOOPBACK_EMAIL` | Giữ `false`. Đây cũng là mặc định của profile production. |
+| Cờ demo và CHECKOUT_SELF_CONFIRM cũ | Source mới không đọc các cờ này. Chuyển khoản xác nhận trực tiếp theo quyết định mới; chỉ tiền mặt giữ quy trình thu/xác nhận riêng. AUTH_ALLOW_LOOPBACK_EMAIL vẫn chỉ dành local. |
 
 `PORT` do Railway cấp. `SERVER_ADDRESS=0.0.0.0` đã có trong profile; `SHOW_SQL` không cần vì profile đặt tắt log SQL. `BACKEND_URL` chỉ dành cho Vite dev. Service dùng Dockerfile thì gỡ lệnh build/start cũ của Railpack nếu đang đặt trong dashboard, để ENTRYPOINT của Docker chạy. Xác nhận Root Directory là gốc repo. Giữ healthcheck `/`.
 
@@ -57,7 +62,7 @@ Email kích hoạt mới có hiệu lực 24 giờ, mã khôi phục mới có h
 
 Tạo snapshot tại **MySQL → Backups** trên đúng môi trường Railway. Ghi nhận thời điểm và trạng thái backup. Nếu cần bản sao logic, dùng `mysqldump --single-transaction --no-tablespaces --routines --events --triggers` với kết nối được cấp quyền. Lưu ngoài repo và thử khôi phục vào MySQL cô lập trước khi cập nhật production.
 
-So với SQL ở `origin/main` đã có trong checkout, mã mới cần cột `dang_ky_hoc_phan.preference_note` và bảng `lich_su_xep_lop`. Cả hai có trong `database/migrations/38-placement-audit.sql`. Đối chiếu bảng, cột và khóa ngoại trên production trước khi áp dụng. Nếu production thiếu cả hai và đã có các bảng mà migration tham chiếu, chạy migration sau khi được duyệt. Nếu đã có một phần hoặc schema production cũ hơn baseline, lập câu lệnh bổ sung theo kết quả đối chiếu. Không import file `database/english-center.sql` vào database production đang có dữ liệu.
+Bộ cài mới duy nhất là `database/english-center.sql`. Không import vào production đang có dữ liệu. Đối chiếu schema thực tế với bộ cài, chuẩn bị thay đổi nâng cấp tối thiểu trên bản sao backup và xin phê duyệt riêng; các số migration cũ chỉ là dấu vết lịch sử. Docker và ứng dụng không tự import SQL.
 
 ## Phát hành và quay lui
 

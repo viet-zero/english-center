@@ -22,7 +22,6 @@ export default function CompletionDetail({view,scope,busy,run,onRefresh,onBack,b
   const classStatus=completed?'Đã hoàn thành':({OPEN:'Đang mở',IN_PROGRESS:'Đang học',CLOSED:'Đã kết thúc',CANCELLED:'Đã hủy'}[c.status]??c.status??'Chưa xác định');
   const resultStatus=completed?'Đã chốt kết quả':c.reviewed_at?'Đã chốt điểm':c.submitted_at?'Chờ chốt điểm':'Chờ giảng viên gửi';
   const metadata=[['Ca học',shift ? shift.label+' · '+start+'–'+end : start ? start+'–'+end : 'Chưa xếp ca'],['Nhóm lịch học',group],['Phòng',c.rooms || 'Chưa xếp phòng'],['Ngày bắt đầu',date(c.start_date)],['Ngày kết thúc',date(c.end_date)],['Sĩ số tối đa',c.max_students],['Thang điểm',c.grading_model==='TOEIC_LR'?'TOEIC · 990':c.grading_model==='IELTS'?'IELTS · 9':'Thang 10'],['Ngưỡng đạt',number(c.completion_pass_score)+'/'+maximum]];
-  if(c.businessTime?.dataset_id)metadata.push(['Thời gian DEMO',String(c.businessTime.business_now).replace('T',' ')]);
   const normalized=query.trim().toLocaleLowerCase('vi');
   const visible=students.filter(s=>(s.fullName+' '+(s.studentCode??'')).toLocaleLowerCase('vi').includes(normalized) && (!filter || (filter==='UNPAID'?!s.paid:filter==='CERTIFIED'?s.certificateIssued:s.decision===filter)))
     .sort((a,b)=>sort==='score'?(b.finalScore??-1)-(a.finalScore??-1):sort==='code'?(a.studentCode??'').localeCompare(b.studentCode??'','vi'):a.fullName.localeCompare(b.fullName,'vi'));

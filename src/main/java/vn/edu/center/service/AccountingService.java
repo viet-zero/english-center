@@ -20,13 +20,13 @@ public class AccountingService {
         if (year < 2000 || year > 9998) throw new IllegalArgumentException("Năm không hợp lệ.");
         var from = LocalDate.of(year, 1, 1).atStartOfDay();
         var end = from.plusYears(1);
-        var summary = sql.queryForMap(new DemoScopeService(sql).scopeRead("""
+        var summary = sql.queryForMap(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT COUNT(*) AS receiptCount,COALESCE(SUM(g.amount),0) AS total,
                     COALESCE(SUM(CASE WHEN g.method='CASH' THEN g.amount END),0) AS cash,
                     COALESCE(SUM(CASE WHEN g.method<>'CASH' THEN g.amount END),0) AS transfer
                 FROM report_giao_dich g WHERE g.status='SUCCESS' AND g.paid_at>=? AND g.paid_at<?
-                """,true),from,end);
-        var receipts = sql.queryForList(new DemoScopeService(sql).scopeRead("""
+                """),from,end);
+        var receipts = sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT g.id,g.reference_code AS reference,g.paid_at AS receivedAt,g.amount,g.method,
                     h.invoice_number AS invoiceNumber,u.full_name AS staffName,n.employee_code AS staffCode,a.username
                 FROM report_giao_dich g JOIN hoa_don h ON h.id=g.invoice_id
@@ -34,18 +34,18 @@ public class AccountingService {
                 LEFT JOIN tai_khoan a ON a.user_id=u.id
                 WHERE g.status='SUCCESS' AND g.paid_at>=? AND g.paid_at<?
                 ORDER BY g.paid_at DESC,g.id DESC LIMIT 20 OFFSET ?
-                """,true),from,end,(Math.max(page,1)-1L)*20);
+                """),from,end,(Math.max(page,1)-1L)*20);
         return Map.of("year",year,"summary",summary,"receipts",receipts);
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> reportInvoice(String id) {
-        var invoice=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var invoice=sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT CONCAT('HD',LPAD(invoice_number,2,'0')) AS invoiceCode,total_paid AS totalPaid,
                        total_due-total_paid AS remainingAmount,status
                 FROM hoa_don WHERE id=?
-                """,true),id).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var history=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+                """),id).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var history=sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT reference_code AS reference,paid_at AS eventAt,method,amount,status
                 FROM report_giao_dich WHERE invoice_id=?
                 UNION ALL
@@ -55,7 +55,7 @@ public class AccountingService {
                 SELECT COALESCE(adjustment_refund_reference,reference),resolved_at,'BANK_TRANSFER',adjustment_refund,'REFUNDED'
                 FROM report_bien_nhan WHERE resolved_invoice_id=? AND adjustment_refund>0
                 ORDER BY eventAt DESC,reference DESC LIMIT 20
-                """,true),id,id,id);
+                """),id,id,id);
         return Map.of("invoice",invoice,"history",history);
     }
 
@@ -84,10 +84,10 @@ public class AccountingService {
         if ("PAID".equals(status)) from.append(" AND h.status='PAID' AND NOT ").append(refunded);
         if (start != null) { from.append(" AND ").append(date).append(">=?"); args.add(start.atStartOfDay()); }
         if (end != null) { from.append(" AND ").append(date).append("<?"); args.add(end.plusDays(1).atStartOfDay()); }
-        long total = sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) " + from,true), Long.class, args.toArray());
+        long total = sql.queryForObject(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("SELECT COUNT(*) " + from), Long.class, args.toArray());
         int current = (int)Math.max(1,Math.min(page,(total+19)/20));
         args.add((current-1L)*20);
-        var rows = sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var rows = sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT h.id,h.invoice_number AS invoiceNumber,v.id AS studentId,u.full_name AS studentName,v.student_code AS studentCode,
                     u.phone,CASE WHEN %s THEN 'REFUNDED' ELSE h.status END AS status,
                     h.total_due AS totalDue,h.total_paid AS totalPaid,%s AS paidAt,
@@ -95,7 +95,7 @@ public class AccountingService {
                      FROM dang_ky_hoc e
                      LEFT JOIN lop_hoc c ON c.id=e.class_id
                      LEFT JOIN khoa_hoc k ON k.id=COALESCE(e.course_id,c.course_id) WHERE e.id=h.enrollment_id) AS courseName
-                """.formatted(refunded,date) + from + " ORDER BY h.invoice_number DESC LIMIT 20 OFFSET ?",true),args.toArray());
+                """.formatted(refunded,date) + from + " ORDER BY h.invoice_number DESC LIMIT 20 OFFSET ?"),args.toArray());
         return Map.of("items",rows,"total",total,"page",current);
     }
 
@@ -104,7 +104,7 @@ public class AccountingService {
         String term = query.strip();
         if (term.isEmpty()) return List.of();
         if (term.length()>100) throw new IllegalArgumentException("Từ khóa quá dài.");
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT c.id,c.class_code AS classCode,k.name AS courseName,c.status
                 FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
                 WHERE REPLACE(LOWER(CONVERT(CONCAT_WS(' ',c.class_code,k.name) USING utf8mb4)),
@@ -112,7 +112,7 @@ public class AccountingService {
                        LIKE CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci ESCAPE '!'
                 ORDER BY (c.class_code=?) DESC,c.class_code,c.id
                 LIMIT 25
-                """,true),containsName(term),term);
+                """),containsName(term),term);
     }
 
     private static String containsName(String term) {
@@ -122,12 +122,12 @@ public class AccountingService {
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> classInvoices(String classId) {
-        var classroom = sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var classroom = sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT c.class_code AS classCode,k.name AS courseName
                 FROM lop_hoc c JOIN khoa_hoc k ON k.id=c.course_id
                 WHERE c.id=?
-                """,true),classId).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var rows = sql.queryForList(new DemoScopeService(sql).scopeRead("""
+                """),classId).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var rows = sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT v.id AS studentId,v.student_code AS studentCode,u.full_name AS studentName,
                        h.id AS invoiceId,h.invoice_number AS invoiceNumber,h.total_paid AS totalPaid,h.status,
                        payment.method,payment.paid_at AS paidAt
@@ -139,13 +139,13 @@ public class AccountingService {
                 )
                 WHERE e.class_id=? AND e.status IN ('CONFIRMED','COMPLETED')
                 ORDER BY u.full_name,v.student_code,h.invoice_number DESC
-                """,true),classId);
+                """),classId);
         return Map.of("classroom",classroom,"items",rows);
     }
 
     @Transactional(readOnly=true)
     public Map<String,Object> receiptDetails(String input) {
-        return sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        return sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT h.id,h.invoice_number AS invoiceNumber,v.student_code AS studentCode,
                     u.full_name AS studentName,u.phone AS studentPhone,h.enrollment_id AS enrollmentId,
                     k.name AS courseName,cp.code AS couponCode,
@@ -167,7 +167,7 @@ public class AccountingService {
                 LEFT JOIN nhan_vien n ON n.id=p.collected_by LEFT JOIN nguoi_dung nu ON nu.id=n.user_id
                 WHERE h.id=? OR CONCAT('HD',LPAD(h.invoice_number,2,'0'))=UPPER(?)
                 ORDER BY (h.id=?) DESC LIMIT 1
-                """,true),input,input,input).stream().findFirst()
+                """),input,input,input).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy hóa đơn."));
     }
 
@@ -199,7 +199,7 @@ public class AccountingService {
                     SELECT CONCAT('R-',r.reference),r.resolved_at,COALESCE(r.adjustment_refund_reference,r.reference),o.order_code,o.invoice_id,
                         o.student_id,'BANK_TRANSFER',0,IF(r.resolution='ADJUST',r.adjustment_refund,r.amount),'REFUNDED',r.resolved_by
                     FROM report_bien_nhan r JOIN don_thanh_toan o ON o.order_code=r.order_code
-                    WHERE r.resolution IN ('REFUND_DEMO','REFUND_CONFIRMED') OR r.adjustment_refund>0
+                    WHERE r.resolution LIKE 'REFUND_%' OR r.adjustment_refund>0
                     UNION ALL
                     SELECT CONCAT('U-',s.reference),s.received_at,COALESCE(s.bank_reference,s.reference),NULL,
                         NULL,NULL,'BANK_TRANSFER',s.amount,0,'REVIEW',NULL
@@ -221,14 +221,14 @@ public class AccountingService {
         var start=from.atStartOfDay();
         var end=to.plusDays(1).atStartOfDay();
         String term=query.strip();
-        long total=sql.queryForObject(new DemoScopeService(sql).scopeRead("SELECT COUNT(*) "+scope,true),Long.class,start,end,term);
+        long total=sql.queryForObject(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("SELECT COUNT(*) "+scope),Long.class,start,end,term);
         long currentPage=Math.min(page,Math.max(1,(total+19)/20));
-        var rows=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var rows=sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT t.row_id AS id,t.event_at AS eventAt,t.reference,t.order_code AS orderCode,
                        u.full_name AS studentName,t.method,t.received,t.refunded,t.received-t.refunded AS net,
                        t.status,t.invoice_id AS invoiceId,creator_user.full_name AS registeredBy, collector_user.full_name AS collectedBy,
                        IF(h.invoice_number IS NULL,NULL,CONCAT('HD',LPAD(h.invoice_number,2,'0'))) AS invoiceCode
-                """+scope+" ORDER BY t.event_at DESC,t.row_id DESC LIMIT 20 OFFSET ?",true),start,end,term,(currentPage-1)*20);
+                """+scope+" ORDER BY t.event_at DESC,t.row_id DESC LIMIT 20 OFFSET ?"),start,end,term,(currentPage-1)*20);
         return Map.of("items",rows,"total",total,"page",currentPage);
     }
 
@@ -238,7 +238,7 @@ public class AccountingService {
             throw new IllegalArgumentException("Khoảng ngày không hợp lệ.");
         }
         // Online receipts keep their original date when reconciled into an invoice later.
-        var days=sql.queryForList(new DemoScopeService(sql).scopeRead("""
+        var days=sql.queryForList(new vn.edu.center.service.ReportingScopeService(sql).excludeArchived("""
                 SELECT DATE(event_at) AS day,SUM(received) AS received,SUM(refunded) AS refunded,
                        SUM(cash_received) AS cashReceived,SUM(cash_refunded) AS cashRefunded,
                        SUM(pending_review) AS pendingReview,SUM(received-refunded) AS netReceived
@@ -259,10 +259,10 @@ public class AccountingService {
                     SELECT received_at,amount,0,0,0,amount FROM report_sepay WHERE status='UNMATCHED'
                     UNION ALL
                     SELECT r.resolved_at,0,IF(r.resolution='ADJUST',r.adjustment_refund,r.amount),0,0,0 FROM report_bien_nhan r
-                    WHERE r.resolution IN ('REFUND_DEMO','REFUND_CONFIRMED') OR r.adjustment_refund>0
+                    WHERE r.resolution LIKE 'REFUND_%' OR r.adjustment_refund>0
                 ) movements
                 WHERE event_at>=? AND event_at<? GROUP BY DATE(event_at) ORDER BY day
-                """,true),from.atStartOfDay(),to.plusDays(1).atStartOfDay());
+                """),from.atStartOfDay(),to.plusDays(1).atStartOfDay());
         var summary=new LinkedHashMap<String,BigDecimal>();
         for (String key:List.of("received","refunded","cashReceived","cashRefunded","pendingReview","netReceived")) {
             BigDecimal total=BigDecimal.ZERO;

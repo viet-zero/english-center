@@ -56,10 +56,6 @@ public class CompletionController {
         completion.finalizeClass(id,users.employeeId(principal));
     }
 
-    @PostMapping("/api/training/completion/classes/{id}/finalize-test")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void finalizeTest(Principal principal,@PathVariable String id) { completion.finalizeClassTest(id,users.employeeId(principal)); }
-
     @PostMapping("/api/training/completion/classes/{id}/certificates/{enrollment}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void issue(Principal principal,@PathVariable String id,@PathVariable String enrollment) {
