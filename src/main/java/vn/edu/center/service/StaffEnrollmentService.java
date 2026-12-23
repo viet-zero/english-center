@@ -288,10 +288,27 @@ public class StaffEnrollmentService {
             rows.forEach(row -> row.put("reason",accepting ? "Lớp đã đầy." : java.util.Objects.toString(target.get("intakeReason"), "Lớp không nhận thêm học viên.")));
             return rows;
         }
-        var rows = sql.queryForList(REGISTRATION.replace("SELECT e.id","SELECT mismatch.reason,e.id") + """
+        String exclusionColumns = """
+                SELECT mismatch.reason,co.grading_model AS courseGradingModel,
+                    (SELECT CONCAT('Trùng lịch với lớp ',old_class.class_code,' ngày ',DATE_FORMAT(target.lesson_date,'%d/%m/%Y'),
+                        ' (',TIME_FORMAT(old.start_time,'%H:%i'),'–',TIME_FORMAT(old.end_time,'%H:%i'),').')
+                     FROM lich_hoc target JOIN lich_hoc old
+                        ON old.lesson_date=target.lesson_date AND old.start_time<target.end_time AND old.end_time>target.start_time
+                     JOIN lop_hoc old_class ON old_class.id=old.class_id
+                     JOIN dang_ky_hoc other ON other.class_id=old.class_id
+                     WHERE target.class_id=? AND other.student_id=e.student_id AND other.id<>e.id
+                        AND target.status<>'CANCELLED' AND old.status<>'CANCELLED'
+                        AND other.status IN ('CONFIRMED','COMPLETED')
+                     ORDER BY target.lesson_date,target.start_time,old_class.class_code LIMIT 1) AS scheduleConflict,e.id
+                """;
+        var rows = sql.queryForList(REGISTRATION.replace("SELECT e.id",exclusionColumns) + """
                 JOIN LATERAL (SELECT CASE
                   WHEN NOT (%s) THEN 'Tài khoản hoặc hồ sơ học viên không hoạt động.'
-                  WHEN co.entry_score IS NOT NULL AND co.entry_score>0 AND (s.entrance_score IS NULL OR s.entrance_grading_model<>co.grading_model OR s.entrance_score<co.entry_score)
+                  WHEN co.entry_score IS NOT NULL AND co.entry_score>0 AND s.entrance_score IS NULL
+                    THEN 'Hồ sơ học viên chưa có điểm đầu vào.'
+                  WHEN co.entry_score IS NOT NULL AND co.entry_score>0 AND NOT (s.entrance_grading_model <=> co.grading_model)
+                    THEN 'Thang điểm đầu vào của học viên không khớp khóa học.'
+                  WHEN co.entry_score IS NOT NULL AND co.entry_score>0 AND s.entrance_score<co.entry_score
                     THEN 'Chưa đạt điểm đầu vào của khóa.'
                   WHEN NOT EXISTS(SELECT 1 FROM lich_hoc l WHERE l.class_id=? AND l.status<>'CANCELLED')
                     THEN 'Lớp chưa có lịch học.'
@@ -318,7 +335,7 @@ public class StaffEnrollmentService {
                 WHERE co.id=? AND co.status='ACTIVE' AND h.status='PAID'
                   AND e.status='PAID_PENDING_ASSIGNMENT' AND mismatch.reason IS NOT NULL
                 ORDER BY e.registered_at,e.id
-                """.formatted(ACTIVE_STUDENT,LESSON_SHIFT,MATCH_PREFERRED_DAYS),classId,classId,classId,classId,classId,courseId);
+                """.formatted(ACTIVE_STUDENT,LESSON_SHIFT,MATCH_PREFERRED_DAYS),classId,classId,classId,classId,classId,classId,courseId);
         return rows;
     }
 

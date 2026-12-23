@@ -4,6 +4,7 @@ import CourseCover from '../components/CourseCover.jsx';
 import AddClassModal from './AddClassModal.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import { normalizeSearch } from '../components/SearchableSelect.jsx';
+import { entranceRule } from '../services/scoreRules.js';
 import PaginatedTable from '../components/PaginatedTable.jsx';
 import { api } from '../services/api.js';
 import { filterPlacementHistory, placementHistoryLabels } from '../services/placementHistory.js';
@@ -28,6 +29,8 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
   const [creating, setCreating] = useState(null);
   const [loadingTeachers, setLoadingTeachers] = useState(false);
   const courseHeading = useRef(null);
+  const classDetails = useRef(null);
+  const classNavigation = useRef(false);
   const [overview, setOverview] = useState(null);
   const [preference, setPreference] = useState(null);
   const [prefShift, setPrefShift] = useState('');
@@ -68,6 +71,14 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
     courseHeading.current?.closest('main')?.scrollTo({ top: 0, behavior: 'instant' });
     courseHeading.current?.focus({ preventScroll: true });
   }, [courseId]);
+
+  useEffect(() => {
+    if (classNavigation.current && classId && matches && (!showOther || exclusions || error)) {
+      classDetails.current?.scrollIntoView({block:'start'});
+      classDetails.current?.focus({preventScroll:true});
+      classNavigation.current = false;
+    }
+  },[classId,matches,showOther,exclusions,error]);
 
   useEffect(() => {
     if (!showOther || !courseId || !classId) return;
@@ -124,7 +135,10 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
     setRoster(null);
     Promise.all([api.placementQueue(courseId, classId, controller.signal), api.placementRoster(classId,controller.signal)])
       .then(([items,members]) => {
-        if (!controller.signal.aborted) { setMatches(items); setRoster(members); }
+        if (!controller.signal.aborted) {
+          setMatches(items); setRoster(members);
+          if (!items.length) setShowOther(true);
+        }
       })
       .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
@@ -218,6 +232,7 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
   const canPlaceInShift = visibleClasses.some(item => hasRoom(item) && item.weekdays
     && (data?.counts?.[item.id] ?? 0) > 0);
   const checkingMatches = visibleClasses.some(item => hasRoom(item) && item.weekdays && data?.counts?.[item.id] == null);
+  const hasReceivingClasses = visibleClasses.some(item => hasRoom(item) && item.weekdays);
 
   function selectCourse(id) {
     if (id !== courseId) onSelectCourse(id, shift);
@@ -371,7 +386,7 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
           <h3>{className(item)}</h3>
           <small className="placement-class-code">{item.classCode}</small>
           <p>Giảng viên {item.teacherName || 'Chưa xác định'}</p>
-          {item.entryScore != null && <p>Điểm đầu vào ≥ {item.entryScore}/10</p>}
+          {item.entryScore != null && <p>Điểm đầu vào ≥ {item.entryScore}/{entranceRule(selectedCourse.gradingModel).max}</p>}
           <p>{item.rooms || 'Chưa có phòng'} · {(item.shifts ?? '').split(',').map(id => shifts.find(([value]) => value === id)?.[1]).join(', ')}</p>
           <p>{item.weekdays ? [days(item.weekdays), item.lessonTimes].filter(Boolean).join(' · ') : 'Chưa có lịch học'}</p>
           <p>Khai giảng {String(item.startDate).slice(0,10).split('-').reverse().join('/')} · {statuses[classStatus(item)]}</p>
@@ -380,19 +395,21 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
             <progress max={item.capacity} value={item.occupied} /></label>
           <p>{!hasRoom(item) || !item.weekdays ? 0 : data.counts?.[item.id] ?? '…'} học viên phù hợp</p>
           <button type="button" className="outline" aria-pressed={classId === item.id} disabled={busy || historyBusy}
-            onClick={() => { if (classId !== item.id) { setRoster(null); setMatches(null); setHistory(null); setHistoryTerm(''); setHistoryAction(''); setHistoryFrom(''); setHistoryTo(''); setHistorySort('newest'); } setClassId(item.id); setTab(hasRoom(item) && item.weekdays ? 'eligible' : 'roster'); setChecked([]); setShowOther(false); setError(''); }}>Xem chi tiết lớp</button>
+            onClick={() => { classNavigation.current = true; if (classId !== item.id) { setRoster(null); setMatches(null); setExclusions(null); setHistory(null); setHistoryTerm(''); setHistoryAction(''); setHistoryFrom(''); setHistoryTo(''); setHistorySort('newest'); } else { classDetails.current?.scrollIntoView({block:'start'}); } setClassId(item.id); setTab(hasRoom(item) && item.weekdays ? 'eligible' : 'roster'); setChecked([]); setShowOther(data.counts?.[item.id] === 0 && waiting.length > 0); setError(''); }}>
+            {hasRoom(item) && data.counts?.[item.id] === 0 && waiting.length > 0 ? 'Xem lý do chưa xếp được' : 'Xem chi tiết lớp'}</button>
         </article>)}
       </div> : <p>Chưa có lớp ở ca và ngày đã chọn.</p>}
       {!statusFilter && !search.trim() && !canPlaceInShift && !checkingMatches && waiting.length > 0 && selectedCourse?.status === 'ACTIVE' && <section className="placement-empty detail-section">
-        <strong>Chưa có lớp phù hợp với nhóm học viên đang chờ.</strong>
+        <strong>{hasReceivingClasses ? 'Lớp còn chỗ, nhưng chưa có học viên đủ điều kiện xếp vào.' : 'Chưa có lớp phù hợp với nhóm học viên đang chờ.'}</strong>
+        {hasReceivingClasses && <p>Chọn “Xem lý do chưa xếp được” ở lớp bên trên để kiểm tra điểm đầu vào, nguyện vọng và lịch học trước khi tạo thêm lớp.</p>}
         <ul>{dayGroups.map(([key,count]) => <li key={key} className="action-row">
           <span>{days(key) || 'Chưa chọn ngày'} · {count} học viên</span>
-          <button type="button" className="outline" disabled={busy || loadingTeachers} onClick={() => createForGroup(key)}>Tạo lớp mới</button>
+          {!hasReceivingClasses && <button type="button" className="outline" disabled={busy || loadingTeachers} onClick={() => createForGroup(key)}>Tạo lớp mới</button>}
         </li>)}</ul>
       </section>}
       {classId && !selectedClass && <p>Lớp đã đủ chỗ hoặc không còn mở.</p>}
-      {selectedClass ? <section className="detail-section">
-        <h2>Lớp đang xem · {className(selectedClass)}</h2>
+      {selectedClass ? <section ref={classDetails} tabIndex={-1} className="detail-section" style={{scrollMarginTop:90}}>
+        <h2>Lớp đang xem · {selectedClass.classCode} · {className(selectedClass)}</h2>
         <p>{selectedClass.occupied}/{selectedClass.capacity} học viên · Còn {remaining} chỗ có thể xếp</p>
         <nav className="action-row" aria-label="Danh sách học viên">
           <button type="button" className="outline" aria-pressed={tab === 'eligible'} onClick={() => setTab('eligible')}>Học viên phù hợp</button>
@@ -428,7 +445,11 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
           {showOther && (exclusions ? <PaginatedTable label="Học viên không phù hợp"
             rows={exclusions.filter(item => matchesSearch(item) && matchesLevel(item))}
             columns={['Học viên','Lý do']} empty="Không có học viên bị loại."
-            renderRow={item => <tr key={item.id}><td>{item.fullName} · {item.studentCode}</td><td>{item.reason}</td></tr>} />
+            renderRow={item => <tr key={item.id}><td>{item.fullName} · {item.studentCode}</td><td>
+              {item.reason === 'Trùng lịch học ở lớp khác.' && item.scheduleConflict ? item.scheduleConflict : item.reason}
+              {item.entranceScore == null && Number(item.entryScore)>0 && <p>Khóa học yêu cầu từ {Number(item.entryScore)}/{entranceRule(item.courseGradingModel ?? selectedCourse.gradingModel).max}. Cần cập nhật kết quả kiểm tra đầu vào thực tế.</p>}
+              {item.scheduleConflict && item.reason !== 'Trùng lịch học ở lớp khác.' && <p>Đồng thời: {item.scheduleConflict}</p>}
+            </td></tr>} />
             : !error && <p role="status">Đang kiểm tra điều kiện…</p>)}
         </>)}
         {tab === 'history' && (history ? <>
