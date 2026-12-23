@@ -31,11 +31,13 @@ public class CouponService {
         if (courseRows.isEmpty() || !(courseRows.getFirst().get("tuition") instanceof Number tuitionValue)) return List.of();
         int tuition=tuitionValue.intValue();
         if (tuition<=0) return List.of();
+        // Coupon DATETIME values are entered as Vietnam wall time; the DB session may be UTC.
         var rows=sql.queryForList("""
                 SELECT v.name,v.code,v.amount,v.discount_type AS discountType,
                        v.starts_at AS startsAt,v.expires_at AS expiresAt
                 FROM ma_giam_gia v
-                WHERE v.status='ACTIVE' AND v.starts_at<=CURRENT_TIMESTAMP(6) AND v.expires_at>CURRENT_TIMESTAMP(6)
+                WHERE v.status='ACTIVE' AND v.starts_at<=(UTC_TIMESTAMP(6)+INTERVAL 7 HOUR)
+                  AND v.expires_at>(UTC_TIMESTAMP(6)+INTERVAL 7 HOUR)
                   AND (v.max_uses IS NULL OR
                        (SELECT COUNT(*) FROM luot_dung_ma u WHERE u.coupon_id=v.id)<v.max_uses)
                   AND NOT EXISTS (SELECT 1 FROM luot_dung_ma u WHERE u.coupon_id=v.id AND u.student_id=?)
@@ -104,7 +106,8 @@ public class CouponService {
     public Pricing price(String student,String course,int tuition,String code) {
         if (code==null || code.isBlank()) return new Pricing(tuition,0,null,null);
         var rows=sql.queryForList("""
-                SELECT *,starts_at<=CURRENT_TIMESTAMP(6) AND expires_at>CURRENT_TIMESTAMP(6) AS valid
+                SELECT *,starts_at<=(UTC_TIMESTAMP(6)+INTERVAL 7 HOUR)
+                  AND expires_at>(UTC_TIMESTAMP(6)+INTERVAL 7 HOUR) AS valid
                 FROM ma_giam_gia WHERE code=? FOR UPDATE
                 """,code.strip().toUpperCase(Locale.ROOT));
         if (rows.isEmpty()) throw new IllegalStateException("Mã giảm giá không tồn tại.");

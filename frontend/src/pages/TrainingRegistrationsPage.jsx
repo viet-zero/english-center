@@ -472,7 +472,8 @@ export default function TrainingRegistrationsPage({ student, initialCourse, onEr
                       {option.name} · {option.code} · giảm {money(option.discountAmount)}
                     </option>)}
                   </select>
-                  <small>{couponLoading ? 'Đang tải mã còn hiệu lực…' :
+                  <small>{!person ? 'Chọn học viên để xem mã giảm giá dùng chung còn hiệu lực.' :
+                    !registrationCourse ? 'Chọn khóa học để xem mã giảm giá phù hợp.' : couponLoading ? 'Đang tải mã còn hiệu lực…' :
                     eligibleCoupons.length ? 'Chỉ hiện mã còn hạn và áp dụng cho học viên, khóa học này.' : 'Hiện không có mã giảm giá phù hợp.'}</small>
                 </label>
               </fieldset>
