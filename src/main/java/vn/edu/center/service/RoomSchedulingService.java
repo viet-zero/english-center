@@ -122,6 +122,32 @@ public class RoomSchedulingService {
         return vacantRooms(lessonDates(first,last,days),start,end,capacity,null);
     }
 
+    public record TeacherAvailability(boolean available, List<Map<String,Object>> conflicts) {}
+
+    public TeacherAvailability teacherAvailability(String teacherId, List<LocalDate> dates, LocalTime start, LocalTime end) {
+        if (!end.isAfter(start)) throw new IllegalArgumentException("Giờ kết thúc phải sau giờ bắt đầu.");
+        String calendar = dates.stream().map(date -> "\"" + date + "\"")
+                .collect(java.util.stream.Collectors.joining(",","[","]"));
+        var conflicts = sql.queryForList("""
+                WITH meeting AS (SELECT d.day FROM JSON_TABLE(?, '$[*]' COLUMNS(day DATE PATH '$')) d)
+                SELECT DISTINCT 'LESSON' AS kind,c.class_code AS classCode,
+                    CAST(l.lesson_date AS CHAR) AS lessonDate,
+                    TIME_FORMAT(l.start_time,'%H:%i') AS startTime,TIME_FORMAT(l.end_time,'%H:%i') AS endTime
+                FROM meeting d JOIN lich_hoc l ON l.lesson_date=d.day JOIN lop_hoc c ON c.id=l.class_id
+                WHERE c.teacher_id=? AND l.start_time<? AND l.end_time>?
+                    AND l.status<>'CANCELLED' AND c.status<>'CANCELLED'
+                UNION ALL
+                SELECT DISTINCT 'EXAM' AS kind,c.class_code AS classCode,
+                    CAST(DATE(x.starts_at) AS CHAR) AS lessonDate,
+                    TIME_FORMAT(x.starts_at,'%H:%i') AS startTime,TIME_FORMAT(x.ends_at,'%H:%i') AS endTime
+                FROM meeting d JOIN lich_thi x ON x.starts_at<TIMESTAMP(d.day,?) AND x.ends_at>TIMESTAMP(d.day,?)
+                    JOIN lop_hoc c ON c.id=x.class_id
+                WHERE (x.invigilator_id=? OR c.teacher_id=?) AND c.status<>'CANCELLED'
+                ORDER BY lessonDate,startTime,kind,classCode LIMIT 10
+                """,calendar,teacherId,end,start,end,start,teacherId,teacherId);
+        return new TeacherAvailability(conflicts.isEmpty(),conflicts);
+    }
+
     private List<Map<String,Object>> vacantRooms(List<LocalDate> dates, LocalTime start, LocalTime end,
             int capacity, String classId) {
         // Convert the validated ISO dates to a single parameter used by both conflict checks.

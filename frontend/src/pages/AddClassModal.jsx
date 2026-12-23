@@ -1,5 +1,5 @@
 import studyShifts from '../../../src/main/resources/study-shifts.json';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ActionDialog from '../components/ActionDialog.jsx';
 import DateTimeField from '../components/DateTimeField.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
@@ -25,6 +25,9 @@ export default function AddClassModal({ course, shift, firstDay, teachers, onClo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [waiting, setWaiting] = useState([]);
+  const [teacherCheck, setTeacherCheck] = useState(null);
+  const [teacherAttempt, setTeacherAttempt] = useState(0);
+  const teacherNotice = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
     api.placementQueue(course.id, null, controller.signal)
@@ -48,7 +51,31 @@ export default function AddClassModal({ course, shift, firstDay, teachers, onClo
     return '';
   }, [startDate, schedule, preset, course.durationHours]);
   const validDates = Boolean(startDate && endDate && startDate >= firstDay);
-  const ready = Boolean(teacherId && shiftCode && schedule && validDates && timeFitsShift && capacity && Number(capacity) > 0);
+  const teacherReady = Boolean(teacherId && shiftCode && schedule && validDates && timeFitsShift);
+  const teacherKey = JSON.stringify([teacherId,startDate,endDate,startTime,endTime,scheduleId,teacherAttempt]);
+  const currentTeacherCheck = teacherCheck?.key === teacherKey ? teacherCheck : null;
+  const teacherAvailable = teacherReady && currentTeacherCheck?.result?.available === true;
+  const ready = Boolean(teacherAvailable && capacity && Number(capacity) > 0);
+
+  useEffect(() => {
+    if (currentTeacherCheck?.error || currentTeacherCheck?.result?.available === false)
+      teacherNotice.current?.scrollIntoView({block:'nearest'});
+  },[currentTeacherCheck]);
+
+  useEffect(() => {
+    setError('');
+    if (!teacherReady) { setTeacherCheck(null); return; }
+    const controller = new AbortController();
+    const deadline = AbortSignal.timeout(20000);
+    const timer = setTimeout(() => {
+      api.teacherAvailability({teacherId,startDate,endDate,startTime,endTime,days:days.join(',')},
+        AbortSignal.any([controller.signal,deadline]))
+        .then(result => { if (!controller.signal.aborted) setTeacherCheck({key:teacherKey,result}); })
+        .catch(failure => { if (!controller.signal.aborted) setTeacherCheck({key:teacherKey,
+          error:deadline.aborted ? 'Kiểm tra lịch giảng viên quá thời gian chờ.' : failure.message}); });
+    },200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  },[teacherReady,teacherKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -128,9 +155,22 @@ export default function AddClassModal({ course, shift, firstDay, teachers, onClo
               <span className="class-attention" title="Có học viên chờ lịch này" aria-label="Có học viên chờ lịch này">!</span>}</span>
         </label>)}</div>
       </fieldset>
-      <label className="class-form-wide">Phòng học<select required value={roomId} disabled={!rooms?.length}
+      {teacherReady && <div ref={teacherNotice} className="class-form-wide" aria-live="polite">
+        {!currentTeacherCheck && <p role="status">Đang kiểm tra lịch giảng viên…</p>}
+        {currentTeacherCheck?.error && <p className="notice" role="alert">{currentTeacherCheck.error}{' '}
+          <button type="button" className="outline" onClick={() => setTeacherAttempt(value => value+1)}>Thử lại kiểm tra lịch</button></p>}
+        {currentTeacherCheck?.result?.available === false && <div className="notice" role="alert">
+          <strong>Giảng viên bị trùng lịch.</strong>
+          <ul>{currentTeacherCheck.result.conflicts.slice(0,3).map((item,index) => <li key={index}>
+            {String(item.lessonDate).split('-').reverse().join('/')} · {item.startTime}–{item.endTime} · {item.kind === 'EXAM' ? 'Lịch thi' : 'Lớp'} {item.classCode}
+          </li>)}</ul>
+          <p>Vui lòng chọn giảng viên hoặc thời gian khác.</p>
+        </div>}
+        {teacherAvailable && <p role="status">Giảng viên không trùng lịch trong thời gian đã chọn.</p>}
+      </div>}
+      <label className="class-form-wide">Phòng học<select required value={roomId} disabled={!teacherAvailable || !rooms?.length}
         onChange={event => setRoomId(event.target.value)}>
-        <option value="">{!ready ? 'Chọn giảng viên, ca, lịch, ngày và sĩ số trước' : roomError ? 'Không tải được phòng'
+        <option value="">{teacherReady && !teacherAvailable ? 'Cần giảng viên không trùng lịch trước khi chọn phòng' : !ready ? 'Chọn giảng viên, ca, lịch, ngày và sĩ số trước' : roomError ? 'Không tải được phòng'
           : !rooms ? 'Đang kiểm tra phòng…' : rooms.length ? 'Chọn phòng' : 'Không có phòng trống phù hợp'}</option>
         {rooms?.map(room => <option key={room.id} value={room.id}>{room.name} · {room.capacity} chỗ</option>)}
       </select></label>

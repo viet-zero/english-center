@@ -47,6 +47,14 @@ public class CourseService {
         return includeInactive ? courses.findAll(Sort.by("name")) : courses.findAllByStatusAndCatalogListedTrueOrderByName("ACTIVE");
     }
 
+    public RoomSchedulingService.TeacherAvailability teacherAvailability(String teacherId, LocalDate startDate,
+            LocalDate endDate, LocalTime startTime, LocalTime endTime, java.util.Set<DayOfWeek> days) {
+        if (teacherId == null || teacherId.isBlank() || teacherId.length()>36 || employees.countActiveTeacher(teacherId)==0)
+            throw new IllegalArgumentException("Hãy chọn giảng viên đang hoạt động.");
+        return scheduling.teacherAvailability(teacherId,
+                RoomSchedulingService.lessonDates(startDate,endDate,StudySchedule.requireClassDays(days)),startTime,endTime);
+    }
+
     public List<OpenClass> listCourseOpenClasses(String courseId) {
         findCourse(courseId);
         return openClasses(courses.findOpenClasses(courseId));
@@ -99,6 +107,10 @@ public class CourseService {
                 Boolean.class,request.roomId(),classroom.details().maxStudents())))
             throw new IllegalStateException("Phòng không phù hợp sĩ số đã chọn.");
         Classroom created = createCourseClass(courseId, classroom, shift, days);
+        // Keep the same course -> teacher lock order as schedule(). Recheck inside the write transaction.
+        sql.queryForList("SELECT id FROM nhan_vien WHERE id=? FOR UPDATE",String.class,classroom.teacherId());
+        if (!scheduling.teacherAvailability(classroom.teacherId(),dates,request.startTime(),request.endTime()).available())
+            throw new IllegalStateException("Giảng viên bị trùng lịch. Hãy chọn giảng viên hoặc thời gian khác.");
         for (LocalDate day : dates) {
             scheduling.schedule(created.getId(), request.roomId(), day, request.startTime(), request.endTime(), employeeId);
         }

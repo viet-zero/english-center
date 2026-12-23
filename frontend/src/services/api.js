@@ -172,6 +172,7 @@ export const api = {
   updateClass: (classId, data) => json('/training/classes/' + id(classId), data, 'PUT'),
   createCourse: data => json('/training/courses', data),
   trainingCourses: signal => request('/training/courses', { signal }),
+  teacherAvailability: (filters, signal) => request('/training/courses/teacher-availability?' + new URLSearchParams(filters), { signal }),
   notifications: (page = 1, size = 8, signal) => request('/notifications?' + new URLSearchParams({ page, size }), { signal }),
   markNotificationRead: notificationId => json('/notifications/' + id(notificationId) + '/read', {}, 'PUT'),
   markAllNotificationsRead: () => json('/notifications/read-all', {}, 'PUT'),

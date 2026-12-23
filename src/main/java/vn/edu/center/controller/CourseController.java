@@ -54,6 +54,14 @@ public class CourseController {
         return catalog.listCourses(true);
     }
 
+    @GetMapping("/training/courses/teacher-availability")
+    public vn.edu.center.service.RoomSchedulingService.TeacherAvailability teacherAvailability(
+            @RequestParam String teacherId,@RequestParam java.time.LocalDate startDate,
+            @RequestParam java.time.LocalDate endDate,@RequestParam java.time.LocalTime startTime,
+            @RequestParam java.time.LocalTime endTime,@RequestParam java.util.Set<java.time.DayOfWeek> days) {
+        return catalog.teacherAvailability(teacherId,startDate,endDate,startTime,endTime,days);
+    }
+
     @PostMapping("/training/courses")
     @ResponseStatus(HttpStatus.CREATED)
     public Course createCourse(@Valid @RequestBody CourseDetails request) {
