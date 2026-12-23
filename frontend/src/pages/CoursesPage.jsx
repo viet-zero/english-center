@@ -12,6 +12,8 @@ import CounterCheckoutDialog from '../components/CounterCheckoutDialog.jsx';
 import PaymentCountdown from '../components/PaymentCountdown.jsx';
 import useRegistrationSchedule from '../hooks/useRegistrationSchedule.js';
 import RegistrationScheduleNotice from '../components/RegistrationScheduleNotice.jsx';
+import NumericInput from '../components/NumericInput.jsx';
+import { entranceRule, validEntranceScore } from '../services/scoreRules.js';
 
 const isPaid = status => ['PAID_PENDING_ASSIGNMENT', 'ENROLLED'].includes(status);
 const hasSubmittedPayment = order => order.status === 'REVIEW' ||
@@ -42,11 +44,19 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
   const [couponLoading, setCouponLoading] = useState(false);
   const [preferredShift, setPreferredShift] = useState('');
   const [preferredSchedule, setPreferredSchedule] = useState('');
+  const [entranceScore, setEntranceScore] = useState('');
+  const [entranceInvalid, setEntranceInvalid] = useState(false);
   const preferredDays = scheduleGroups.find(group => group.id === preferredSchedule)?.days ?? [];
   const [coursePage, setCoursePage] = useState(1);
   const pageCount = Math.max(1, Math.ceil(visibleCourses.length / 20));
   const currentPage = Math.min(coursePage, pageCount);
   const selectedCourse = visibleCourses.find(course => course.id === courseId);
+  const entryRule = entranceRule(selectedCourse?.gradingModel);
+  const entryRequired = Number(selectedCourse?.entryScore ?? 0) > 0;
+  const entryValid = !entranceInvalid && (entranceScore === '' ? !entryRequired
+    : validEntranceScore(entranceScore, selectedCourse?.gradingModel)
+      && Number(entranceScore) >= Number(selectedCourse?.entryScore ?? 0));
+  const requestedEntranceScore = entranceScore === '' ? null : Number(entranceScore);
   const selectedCoursePending = Boolean(selectedCourse && submitted.includes(selectedCourse.id));
   const registrationBlockReason = !selectedCourse ? '' : selectedCoursePending
     ? 'Khóa học này đã có đơn chờ xử lý. Xem lịch sử thanh toán để theo dõi, không cần tạo đơn mới.'
@@ -230,6 +240,8 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
     setCouponCode('');
     setPreferredShift('');
     setPreferredSchedule('');
+    setEntranceScore('');
+    setEntranceInvalid(false);
     setOrder(null);
     setPaymentOpen(false);
     setCheckedOrderCode(null);
@@ -241,13 +253,13 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
       prepareCounterInvoice();
       return;
     }
-    const checkout = await api.openCourseCheckout(courseId, couponCode, preferredShift, preferredDays);
+    const checkout = await api.openCourseCheckout(courseId, couponCode, preferredShift, preferredDays, requestedEntranceScore);
     if (hasSubmittedPayment(checkout)) setSubmitted(previous => [...previous, courseId]);
     openPayment(checkout);
   }
 
   function beginRegistration(method) {
-    if (!canRegisterSelected || registrationSchedule.blocked) return;
+    if (!canRegisterSelected || !entryValid || registrationSchedule.blocked) return;
     load(async () => {
       const check = await api.courseScheduleCheck(courseId, preferredShift, preferredDays);
       registrationSchedule.update(check);
@@ -289,14 +301,14 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
   function prepareCounterInvoice() {
     setPaymentError('');
     setOrderNotice('');
-    setCounterDraft({ courseId, preferredShift, preferredDays, courseName: selectedCourse.name,
+    setCounterDraft({ courseId, preferredShift, preferredDays, entranceScore: requestedEntranceScore, courseName: selectedCourse.name,
       tuition: selectedCourse.tuition, discount: selectedCoupon?.discountAmount ?? 0, couponCode,
       amount: dueAfterDiscount });
   }
 
   function requestCounterInvoice() {
     load(async () => {
-      const checkout = await api.openCourseCounter(counterDraft.courseId, counterDraft.preferredShift, counterDraft.preferredDays, counterDraft.couponCode);
+      const checkout = await api.openCourseCounter(counterDraft.courseId, counterDraft.preferredShift, counterDraft.preferredDays, counterDraft.couponCode, counterDraft.entranceScore);
       setSubmitted(previous => previous.includes(counterDraft.courseId) ? previous : [...previous, counterDraft.courseId]);
       setCounterDraft(null);
       openPayment(checkout);
@@ -360,6 +372,14 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
     {selectedCourse && <p>{selectedCourse.tuition == null ? 'Đào tạo chưa thiết lập học phí.' :
       'Học phí trọn khóa ' + money(selectedCourse.tuition)}</p>}
     {selectedCourse && selectedCoupon && <p>{selectedCoupon.name} · Mã {selectedCoupon.code}: giảm {money(selectedCoupon.discountAmount)} · Còn phải trả {money(dueAfterDiscount)}</p>}
+    <label>Điểm đầu vào{entryRequired ? ` (yêu cầu từ ${selectedCourse.entryScore}/${entryRule.max})` : ` (không bắt buộc, thang ${entryRule.max})`}
+      <NumericInput key={selectedCourse.id} required={entryRequired} disabled={busy} min={entryRule.min} max={entryRule.max}
+        step={entryRule.step} value={entranceScore} onValidityChange={valid => setEntranceInvalid(!valid)}
+        onChange={event => setEntranceScore(event.target.value)} />
+      <small>Nhập kết quả kiểm tra đầu vào: {entryRule.min}–{entryRule.max}, bước {String(entryRule.step).replace('.', ',')}.</small>
+    </label>
+    {entryRequired && entranceScore === '' && <small role="status">Cần nhập điểm đầu vào để đăng ký khóa học này.</small>}
+    {entranceScore !== '' && !entryValid && <p role="alert">Điểm phải đúng thang điểm và đạt mức đầu vào của khóa học.</p>}
     {selectedCourse && <label>Ca học mong muốn<select required disabled={busy} value={preferredShift} onChange={event => setPreferredShift(event.target.value)}>
       <option value="">Chọn ca học</option>{Object.entries(studyShifts).map(([code, shift]) => <option key={code} value={code}>{shift.label}</option>)}
     </select></label>}
@@ -386,8 +406,8 @@ export default function CoursesPage({ openedOrder, initialCourse, onInvoice, onV
       onRegisterLater={() => chooseCourse('')} />
     {selectedCourse && (!preferredShift || !preferredSchedule) && <small>Chọn { [!preferredShift && 'ca học', !preferredSchedule && 'lịch học'].filter(Boolean).join(' và ') } để thanh toán.</small>}
     {selectedCourse && <div className="action-row detail-section">
-      <button disabled={busy || !canRegisterSelected || !preferredShift || !preferredSchedule || registrationSchedule.blocked} onClick={() => beginRegistration('online')}>Thanh toán học phí</button>
-      <button className="outline" disabled={busy || !canRegisterSelected || !preferredShift || !preferredSchedule || registrationSchedule.blocked}
+      <button disabled={busy || !canRegisterSelected || !entryValid || !preferredShift || !preferredSchedule || registrationSchedule.blocked} onClick={() => beginRegistration('online')}>Thanh toán học phí</button>
+      <button className="outline" disabled={busy || !canRegisterSelected || !entryValid || !preferredShift || !preferredSchedule || registrationSchedule.blocked}
         onClick={() => beginRegistration('counter')}>Đã thanh toán tại quầy</button>
     </div>}
     </div>}

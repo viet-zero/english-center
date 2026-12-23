@@ -17,7 +17,8 @@ public class StaffEnrollmentService {
                    c.class_code AS classCode,co.id AS courseId,c.start_date AS startDate,
                    c.finalized_at AS finalizedAt,co.name AS courseName,e.preferred_shift AS preferredShift,
                    e.preferred_sessions AS preferredSessions,e.preferred_days AS preferredDays,e.preference_note AS preferenceNote,
-                   e.registered_at AS registeredAt,s.entrance_score AS entranceScore,co.entry_score AS entryScore,co.status AS courseStatus, h.status AS invoiceStatus, h.id AS invoiceId, h.total_paid AS paidAmount,
+                   e.registered_at AS registeredAt,s.entrance_score AS entranceScore,s.entrance_grading_model AS entranceGradingModel,
+                   co.grading_model AS courseGradingModel,co.entry_score AS entryScore,co.status AS courseStatus, h.status AS invoiceStatus, h.id AS invoiceId, h.total_paid AS paidAmount,
                    (c.start_date>DATE((SELECT business_now FROM class_business_time bt WHERE bt.class_id=c.id))) AS beforeStart
             FROM dang_ky_hoc e JOIN hoc_vien s ON s.id=e.student_id
             JOIN nguoi_dung u ON u.id=s.user_id LEFT JOIN lop_hoc c ON c.id=e.class_id JOIN khoa_hoc co ON co.id=COALESCE(e.course_id,c.course_id)
@@ -91,6 +92,14 @@ public class StaffEnrollmentService {
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public void updatePlacementPreference(String id,String shift,java.util.Set<Integer> days) {
+        updatePlacementPreference(id,shift,days,null);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void updatePlacementPreference(String id,String shift,java.util.Set<Integer> days,java.math.BigDecimal entranceScore) {
+        StudySchedule.requireShift(shift);
+        if (days==null || days.size()>7 || days.stream().anyMatch(day -> day==null || day<2 || day>8))
+            throw new IllegalArgumentException("Ngày học không hợp lệ.");
         var row=registration(id);
         sql.queryForMap("SELECT id FROM hoc_vien WHERE id=? FOR UPDATE",row.get("studentId"));
         sql.queryForMap("SELECT id FROM khoa_hoc WHERE id=? FOR UPDATE",row.get("courseId"));
@@ -98,6 +107,13 @@ public class StaffEnrollmentService {
         var current=registration(id);
         if (!waiting(current) || !"PAID".equals(current.get("invoiceStatus"))) {
             throw new IllegalStateException("Đăng ký không còn chờ xếp lớp.");
+        }
+        // A real result below the course threshold can be recorded; placement still enforces eligibility.
+        if (entranceScore!=null) {
+            String model=(String)current.get("courseGradingModel");
+            AssessmentScore.entrance(model,entranceScore);
+            sql.update("UPDATE hoc_vien SET entrance_score=?,entrance_grading_model=? WHERE id=?",
+                    entranceScore,model,current.get("studentId"));
         }
         var sorted=days.stream().sorted().map(String::valueOf).toList();
         sql.update("UPDATE dang_ky_hoc SET preferred_shift=?,preferred_days=?,preferred_sessions=? WHERE id=?",
@@ -289,7 +305,7 @@ public class StaffEnrollmentService {
             return rows;
         }
         String exclusionColumns = """
-                SELECT mismatch.reason,co.grading_model AS courseGradingModel,
+                SELECT mismatch.reason,
                     (SELECT CONCAT('Trùng lịch với lớp ',old_class.class_code,' ngày ',DATE_FORMAT(target.lesson_date,'%d/%m/%Y'),
                         ' (',TIME_FORMAT(old.start_time,'%H:%i'),'–',TIME_FORMAT(old.end_time,'%H:%i'),').')
                      FROM lich_hoc target JOIN lich_hoc old

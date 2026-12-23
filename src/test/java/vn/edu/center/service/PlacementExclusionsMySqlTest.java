@@ -94,4 +94,50 @@ class PlacementExclusionsMySqlTest {
         assertTrue(service.placementQueue("course","free").isEmpty());
         assertEquals("Thang điểm đầu vào của học viên không khớp khóa học.",service.placementExclusions("course","free").getFirst().get("reason"));
     }
+
+    @Test void preferenceScoreUpdatePreservesPaidInvoiceOrdersAndEnrollmentStatus() {
+        sql.update("INSERT INTO don_thanh_toan VALUES('invoice',NULL,FALSE,'PAID_PENDING_ASSIGNMENT')");
+        var invoice=sql.queryForList("SELECT * FROM hoa_don ORDER BY id");
+        var orders=sql.queryForList("SELECT * FROM don_thanh_toan");
+        tx.executeWithoutResult(status -> service.updatePlacementPreference("waiting","MORNING",Set.of(2,4,6),new java.math.BigDecimal("3")));
+        assertEquals(new java.math.BigDecimal("3.00"),sql.queryForObject("SELECT entrance_score FROM hoc_vien",java.math.BigDecimal.class));
+        assertEquals(1,service.placementQueue("course","free").size());
+        assertTrue(service.placementQueue("course","busy").isEmpty());
+        assertEquals(invoice,sql.queryForList("SELECT * FROM hoa_don ORDER BY id"));
+        assertEquals(orders,sql.queryForList("SELECT * FROM don_thanh_toan"));
+        assertEquals("PAID_PENDING_ASSIGNMENT",sql.queryForObject("SELECT status FROM dang_ky_hoc WHERE id='waiting'",String.class));
+        assertNull(sql.queryForObject("SELECT class_id FROM dang_ky_hoc WHERE id='waiting'",String.class));
+    }
+
+    @Test void recordsBelowThresholdScoreWithoutMakingStudentEligibleAndBlankDoesNotEraseIt() {
+        tx.executeWithoutResult(status -> service.updatePlacementPreference("waiting","MORNING",Set.of(2,4,6),java.math.BigDecimal.ONE));
+        assertTrue(service.placementQueue("course","free").isEmpty());
+        tx.executeWithoutResult(status -> service.updatePlacementPreference("waiting","AFTERNOON",Set.of(3,5,7)));
+        assertEquals(new java.math.BigDecimal("1.00"),sql.queryForObject("SELECT entrance_score FROM hoc_vien",java.math.BigDecimal.class));
+        assertEquals("3,5,7",sql.queryForObject("SELECT preferred_days FROM dang_ky_hoc WHERE id='waiting'",String.class));
+    }
+
+    @Test void scoreEditsUseCourseScaleAndRejectInvalidRangesAndStepsAtomically() {
+        for (var model : List.of("GENERAL_10","IELTS","TOEIC_LR")) {
+            sql.update("UPDATE khoa_hoc SET grading_model=? WHERE id='course'",model);
+            var invalid=model.equals("TOEIC_LR")?List.of("-5","0","995","503"):model.equals("IELTS")?List.of("-1","9.5","6.3"):List.of("-1","11","2.001");
+            for(String score:invalid) {
+                assertThrows(IllegalArgumentException.class,()->tx.executeWithoutResult(status -> service.updatePlacementPreference("waiting","EVENING",Set.of(3),new java.math.BigDecimal(score))));
+                assertNull(sql.queryForObject("SELECT entrance_score FROM hoc_vien",java.math.BigDecimal.class));
+                assertEquals("MORNING",sql.queryForObject("SELECT preferred_shift FROM dang_ky_hoc WHERE id='waiting'",String.class));
+            }
+        }
+        sql.update("UPDATE khoa_hoc SET grading_model='IELTS' WHERE id='course'");
+        tx.executeWithoutResult(status -> service.updatePlacementPreference("waiting","MORNING",Set.of(2,4,6),new java.math.BigDecimal("6.5")));
+        assertEquals("IELTS",sql.queryForObject("SELECT entrance_grading_model FROM hoc_vien",String.class));
+    }
+
+    @Test void cannotChangeScoreAfterAssignmentOrBeforeInvoiceIsPaid() {
+        for(String status:List.of("UNPAID","PAID")) {
+            sql.update("UPDATE hoa_don SET status=? WHERE id='invoice'",status);
+            if(status.equals("PAID"))sql.update("UPDATE dang_ky_hoc SET status='CONFIRMED' WHERE id='waiting'");
+            assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(txStatus -> service.updatePlacementPreference("waiting","MORNING",Set.of(2),new java.math.BigDecimal("8"))));
+            assertNull(sql.queryForObject("SELECT entrance_score FROM hoc_vien",java.math.BigDecimal.class));
+        }
+    }
 }

@@ -4,7 +4,8 @@ import CourseCover from '../components/CourseCover.jsx';
 import AddClassModal from './AddClassModal.jsx';
 import ActionDialog from '../components/ActionDialog.jsx';
 import { normalizeSearch } from '../components/SearchableSelect.jsx';
-import { entranceRule } from '../services/scoreRules.js';
+import { entranceRule, validEntranceScore } from '../services/scoreRules.js';
+import NumericInput from '../components/NumericInput.jsx';
 import PaginatedTable from '../components/PaginatedTable.jsx';
 import { api } from '../services/api.js';
 import { filterPlacementHistory, placementHistoryLabels } from '../services/placementHistory.js';
@@ -35,6 +36,8 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
   const [preference, setPreference] = useState(null);
   const [prefShift, setPrefShift] = useState('');
   const [prefDays, setPrefDays] = useState([]);
+  const [prefScore, setPrefScore] = useState('');
+  const [prefScoreInvalid, setPrefScoreInvalid] = useState(false);
   const shift = initialShift;
   const [courseFilter, setCourseFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -199,6 +202,16 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
   const selectedRows = shownMatches?.filter(item => checked.includes(item.id)) ?? [];
   const remaining = selectedClass ? remainingSeats(selectedClass) : 0;
   const selectedCourse = courses.find(item => item.id === courseId);
+  const prefModel = preference?.courseGradingModel ?? selectedCourse?.gradingModel;
+  const prefRule = entranceRule(prefModel);
+  const prefScoreValid = !prefScoreInvalid && (prefScore === '' || validEntranceScore(prefScore, prefModel));
+  function editPreference(item) {
+    setPreference(item); setPrefShift(item.preferredShift ?? '');
+    setPrefDays(item.preferredDays?.split(',').map(Number) ?? []);
+    setPrefScore(item.entranceGradingModel === (item.courseGradingModel ?? selectedCourse?.gradingModel)
+      ? String(item.entranceScore ?? '') : '');
+    setPrefScoreInvalid(false); setError('');
+  }
   const waitingGroups = overview?.waiting ?? [];
   const visibleShifts = placementGroups(overview, shifts, shift);
   const waitingCount = (value, id) => waitingGroups.filter(row =>
@@ -444,12 +457,12 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
           </button>
           {showOther && (exclusions ? <PaginatedTable label="Học viên không phù hợp"
             rows={exclusions.filter(item => matchesSearch(item) && matchesLevel(item))}
-            columns={['Học viên','Lý do']} empty="Không có học viên bị loại."
+            columns={['Học viên','Lý do','Thao tác']} empty="Không có học viên bị loại."
             renderRow={item => <tr key={item.id}><td>{item.fullName} · {item.studentCode}</td><td>
               {item.reason === 'Trùng lịch học ở lớp khác.' && item.scheduleConflict ? item.scheduleConflict : item.reason}
               {item.entranceScore == null && Number(item.entryScore)>0 && <p>Khóa học yêu cầu từ {Number(item.entryScore)}/{entranceRule(item.courseGradingModel ?? selectedCourse.gradingModel).max}. Cần cập nhật kết quả kiểm tra đầu vào thực tế.</p>}
               {item.scheduleConflict && item.reason !== 'Trùng lịch học ở lớp khác.' && <p>Đồng thời: {item.scheduleConflict}</p>}
-            </td></tr>} />
+            </td><td><button type="button" className="outline" disabled={busy} onClick={() => editPreference(item)}>Sửa nguyện vọng</button></td></tr>} />
             : !error && <p role="status">Đang kiểm tra điều kiện…</p>)}
         </>)}
         {tab === 'history' && (history ? <>
@@ -489,10 +502,7 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
       </section> : !classId && <PaginatedTable label="Học viên chờ xếp lớp" rows={waiting.filter(item => matchesSearch(item) && matchesLevel(item))}
         empty="Chưa có học viên chờ ở ca này." columns={['Học viên','Ngày mong muốn','Thao tác']}
         renderRow={item => <tr key={item.id}><td>{item.fullName} · {item.studentCode}</td><td>{days(item.preferredDays) ?? '—'}</td>
-          <td><button type="button" className="outline" disabled={busy} onClick={() => {
-            setPreference(item); setPrefShift(item.preferredShift ?? '');
-            setPrefDays(item.preferredDays?.split(',').map(Number) ?? []); setError('');
-          }}>Sửa nguyện vọng</button></td>
+          <td><button type="button" className="outline" disabled={busy} onClick={() => editPreference(item)}>Sửa nguyện vọng</button></td>
         </tr>} />}
     </>}
     {creating && <AddClassModal {...creating} shift={studyShifts[shift] ?? studyShifts[shifts[0][0]]}
@@ -500,6 +510,17 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
         setCreating(null); setMessage('Đã tạo lớp mới.'); setRevision(value => value + 1);
       }} />}
     {preference && <ActionDialog title={'Nguyện vọng · ' + preference.fullName} busy={busy} onClose={() => setPreference(null)}>
+      <label>Điểm đầu vào (thang {prefRule.max})
+        <NumericInput min={prefRule.min} max={prefRule.max} step={prefRule.step} value={prefScore} disabled={busy}
+          onValidityChange={valid => setPrefScoreInvalid(!valid)} onChange={event => setPrefScore(event.target.value)} />
+        <small>{prefRule.min}–{prefRule.max}, bước {String(prefRule.step).replace('.', ',')}. Điểm lưu vào hồ sơ học viên; để trống nếu không cập nhật.</small>
+      </label>
+      {preference.entranceScore != null && preference.entranceGradingModel !== prefModel && <p role="status">
+        Điểm trong hồ sơ thuộc thang khác. Nhập kết quả kiểm tra theo thang của khóa này để cập nhật hồ sơ học viên.
+      </p>}
+      {prefScore !== '' && prefScoreValid && Number(prefScore) < Number(preference.entryScore ?? 0) && <p role="status">
+        Điểm này chưa đạt mức {preference.entryScore}/{prefRule.max}; học viên vẫn chưa đủ điều kiện xếp lớp.
+      </p>}
       <label>Ca học<select value={prefShift} onChange={event => setPrefShift(event.target.value)}>
         <option value="">Chọn ca</option>{shifts.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
@@ -511,8 +532,9 @@ export default function ClassPlacementPage({ onError, courseId = '', initialShif
         </label>)}
       </div></fieldset>
       {error && <p role="alert">{error}</p>}
-      <button type="button" disabled={!prefShift || busy} onClick={() => act(
-        () => api.updatePlacementPreference(preference.id,{ shift: prefShift, days: prefDays }), 'Đã lưu nguyện vọng học.')}>Lưu nguyện vọng</button>
+      <button type="button" disabled={!prefShift || !prefScoreValid || busy} onClick={() => act(
+        () => api.updatePlacementPreference(preference.id,{ shift: prefShift, days: prefDays,
+          entranceScore: prefScore === '' ? null : Number(prefScore) }), prefScore === '' ? 'Đã lưu nguyện vọng học.' : 'Đã lưu nguyện vọng và điểm đầu vào.')}>Lưu nguyện vọng</button>
     </ActionDialog>}
     {move && <ActionDialog title={(move.undo ? 'Hủy xếp lớp' : 'Chuyển lớp') + ' · ' + move.fullName} busy={busy} onClose={() => setMove(null)}>
       {error && <p role="alert">{error}</p>}

@@ -59,14 +59,15 @@ public class StaffEnrollmentController {
     @PutMapping("/api/training/registrations/{id}/placement-preference")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updatePreference(@PathVariable String id,@jakarta.validation.Valid @RequestBody PlacementPreference body) {
-        staff.updatePlacementPreference(id,body.shift(),body.days());
+        staff.updatePlacementPreference(id,body.shift(),body.days(),body.entranceScore());
     }
 
     public record PlacementPreference(
             @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Pattern(regexp="MORNING|AFTERNOON|EVENING") String shift,
             @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=7)
             java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2)
-                @jakarta.validation.constraints.Max(8) Integer> days) {}
+                @jakarta.validation.constraints.Max(8) Integer> days,
+            @jakarta.validation.constraints.Digits(integer=3,fraction=2) java.math.BigDecimal entranceScore) {}
 
     @GetMapping("/api/training/registrations/placement-queue")
     public List<Map<String,Object>> placementQueue(@RequestParam String courseId,

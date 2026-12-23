@@ -103,10 +103,23 @@ public class EnrollmentService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Checkout openStudentPayment(String studentId,String courseId,String classId,String couponCode,String shift,
             java.util.Set<Integer> preferredDays,boolean counter) {
-        students.findLockedById(studentId).orElseThrow();
+        return openStudentPayment(studentId,courseId,classId,couponCode,shift,preferredDays,counter,null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Checkout openStudentPayment(String studentId,String courseId,String classId,String couponCode,String shift,
+            java.util.Set<Integer> preferredDays,boolean counter,BigDecimal entranceScore) {
+        var student=students.findLockedById(studentId).orElseThrow();
         if (classId != null) courseId = courseId(classes.findById(classId).orElseThrow());
+        var course=courses.findLockedById(courseId).orElseThrow();
         var selectedDays=StudySchedule.requirePreferredDays(preferredDays);
         requireAvailableSchedule(studentId,courseId,shift,selectedDays);
+        validateStudentEntrance(student,course,entranceScore);
+        if (entranceScore != null) {
+            student.setEntranceScore(entranceScore);
+            student.setEntranceGradingModel(course.getGradingModel());
+            students.saveAndFlush(student);
+        }
         Checkout result;
         if (classId == null) result = createCourseOrder(studentId,courseId,couponCode,shift,selectedDays,counter);
         else if (counter) result = openCounter(studentId,courseId,classId,shift,selectedDays.size(),null,false,selectedDays,true,null);
@@ -114,6 +127,17 @@ public class EnrollmentService {
         if (counter && "COUNTER".equals(result.provider()))
             sql.update("INSERT IGNORE INTO cash_handover(order_code) VALUES (?)",result.orderCode());
         return result;
+    }
+
+    private void validateStudentEntrance(Student student,Course course,BigDecimal requested) {
+        if (requested!=null) AssessmentScore.entrance(course.getGradingModel(),requested);
+        var actual=requested!=null?requested:student.getEntranceScore();
+        var required=course.getEntryScore();
+        if (required!=null && required.signum()>0 && (actual==null
+                || requested==null && !java.util.Objects.equals(course.getGradingModel(),student.getEntranceGradingModel())
+                || actual.compareTo(required)<0)) {
+            throw new IllegalArgumentException("Điểm đầu vào phải đúng thang điểm khóa học và đạt ít nhất "+required+".");
+        }
     }
 
     private Checkout createCourseOrder(String studentId,String courseId,String couponCode,String shift,

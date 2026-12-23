@@ -53,13 +53,13 @@ public class EnrollmentController {
     @PostMapping("/api/enrollments/course-checkout")
     public EnrollmentService.Checkout courseCheckout(Principal principal, @Valid @RequestBody CourseEnrollment request) {
         return enrollments.openStudentPayment(currentUser.studentId(principal), request.courseId(), null,
-                request.couponCode(), request.preferredShift(), request.preferredDays(), false);
+                request.couponCode(), request.preferredShift(), request.preferredDays(), false, request.entranceScore());
     }
 
     @PostMapping("/api/enrollments/course-counter")
     public EnrollmentService.Checkout courseCounter(Principal principal, @Valid @RequestBody CourseEnrollment request) {
         return enrollments.openStudentPayment(currentUser.studentId(principal), request.courseId(), null,
-                request.couponCode(), request.preferredShift(), request.preferredDays(), true);
+                request.couponCode(), request.preferredShift(), request.preferredDays(), true, request.entranceScore());
     }
 
     public record CourseEnrollment(
@@ -70,7 +70,8 @@ public class EnrollmentController {
             @jakarta.validation.constraints.Pattern(regexp = "MORNING|AFTERNOON|EVENING") String preferredShift,
             @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max=7)
             java.util.Set<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Min(2)
-                @jakarta.validation.constraints.Max(8) Integer> preferredDays) {}
+                @jakarta.validation.constraints.Max(8) Integer> preferredDays,
+            @jakarta.validation.constraints.Digits(integer=3,fraction=2) java.math.BigDecimal entranceScore) {}
 
     @GetMapping("/api/enrollments/checkout/{code}")
     public EnrollmentService.Checkout checkout(Principal principal, @PathVariable long code) {
