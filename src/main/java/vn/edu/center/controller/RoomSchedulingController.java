@@ -61,6 +61,13 @@ public class RoomSchedulingController {
         return scheduling.vacantRooms(startDate,endDate,startTime,endTime,days,capacity);
     }
 
+    @GetMapping("/room-availability")
+    public List<RoomSchedulingService.RoomAvailability> roomAvailability(@RequestParam LocalDate startDate,@RequestParam LocalDate endDate,
+            @RequestParam java.time.LocalTime startTime,@RequestParam java.time.LocalTime endTime,
+            @RequestParam java.util.Set<java.time.DayOfWeek> days,@RequestParam int capacity) {
+        return scheduling.roomAvailability(startDate,endDate,startTime,endTime,days,capacity);
+    }
+
     @GetMapping("/sessions")
     public Map<String,Object> sessionOptions(@RequestParam String classId,@RequestParam int total,
             @RequestParam java.util.Set<java.time.DayOfWeek> days,@RequestParam Shift shift) {

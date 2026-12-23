@@ -157,6 +157,7 @@ export const api = {
   deleteRoom: roomId => json('/training/room-scheduling/room-catalog/' + id(roomId), {}, 'DELETE'),
   schedulingClasses: () => request('/training/room-scheduling/classes'),
   vacantRooms: (filters, signal) => request('/training/room-scheduling/vacant-rooms?' + new URLSearchParams(filters), { signal }),
+  roomAvailability: (filters, signal) => request('/training/room-scheduling/room-availability?' + new URLSearchParams(filters), { signal }),
   teacherRoster: classId => request('/academics/teacher/timetable/' + id(classId) + '/roster'),
   schedulingRooms: (day, shift) => request('/training/room-scheduling/rooms?day=' + id(day) + '&shift=' + id(shift)),
   roomSessionOptions: (filters, signal) => request('/training/room-scheduling/sessions?' + new URLSearchParams(filters), { signal }),

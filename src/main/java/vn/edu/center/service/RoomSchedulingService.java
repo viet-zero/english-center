@@ -124,6 +124,49 @@ public class RoomSchedulingService {
 
     public record TeacherAvailability(boolean available, List<Map<String,Object>> conflicts) {}
 
+    public record RoomAvailability(String id, String name, int capacity, boolean available,
+            List<Map<String,Object>> conflicts) {}
+
+    public List<RoomAvailability> roomAvailability(LocalDate first, LocalDate last, LocalTime start, LocalTime end,
+            java.util.Set<java.time.DayOfWeek> days, int capacity) {
+        if (!end.isAfter(start) || capacity<1) throw new IllegalArgumentException("Khung giờ hoặc sĩ số không hợp lệ.");
+        String calendar = lessonDates(first,last,days).stream().map(date -> "\"" + date + "\"")
+                .collect(java.util.stream.Collectors.joining(",","[","]"));
+        var rows = sql.queryForList("""
+                WITH meeting AS (SELECT d.day FROM JSON_TABLE(?, '$[*]' COLUMNS(day DATE PATH '$')) d),
+                conflicts AS (
+                    SELECT DISTINCT l.room_id AS roomId,'LESSON' AS kind,c.class_code AS classCode,
+                        CAST(l.lesson_date AS CHAR) AS lessonDate,
+                        TIME_FORMAT(l.start_time,'%H:%i') AS startTime,TIME_FORMAT(l.end_time,'%H:%i') AS endTime
+                    FROM meeting d JOIN lich_hoc l ON l.lesson_date=d.day JOIN lop_hoc c ON c.id=l.class_id
+                    WHERE l.start_time<? AND l.end_time>? AND l.status<>'CANCELLED' AND c.status<>'CANCELLED'
+                    UNION ALL
+                    SELECT DISTINCT p.id AS roomId,'EXAM' AS kind,c.class_code AS classCode,
+                        CAST(DATE(x.starts_at) AS CHAR) AS lessonDate,
+                        TIME_FORMAT(x.starts_at,'%H:%i') AS startTime,TIME_FORMAT(x.ends_at,'%H:%i') AS endTime
+                    FROM meeting d JOIN lich_thi x ON x.starts_at<TIMESTAMP(d.day,?) AND x.ends_at>TIMESTAMP(d.day,?)
+                        JOIN lop_hoc c ON c.id=x.class_id JOIN phong_hoc p ON TRIM(x.room)=p.name
+                    WHERE x.exam_format='ONSITE' AND c.status<>'CANCELLED'
+                ), ranked AS (
+                    SELECT conflicts.*,ROW_NUMBER() OVER(PARTITION BY roomId ORDER BY lessonDate,startTime,kind,classCode) AS rn
+                    FROM conflicts
+                )
+                SELECT p.id,p.name,p.capacity,r.kind,r.classCode,r.lessonDate,r.startTime,r.endTime
+                FROM phong_hoc p LEFT JOIN ranked r ON r.roomId=p.id AND r.rn<=3
+                WHERE p.status='AVAILABLE' AND p.capacity>=?
+                ORDER BY p.name,p.id,r.lessonDate,r.startTime,r.kind,r.classCode
+                """,calendar,end,start,end,start,capacity);
+        return rows.stream().collect(java.util.stream.Collectors.groupingBy(row -> (String)row.get("id"),
+                java.util.LinkedHashMap::new,java.util.stream.Collectors.toList())).values().stream().map(items -> {
+            var room=items.getFirst();
+            var conflicts=items.stream().filter(row -> row.get("kind")!=null).map(row -> Map.<String,Object>of(
+                    "kind",row.get("kind"),"classCode",row.get("classCode"),"lessonDate",row.get("lessonDate"),
+                    "startTime",row.get("startTime"),"endTime",row.get("endTime"))).toList();
+            return new RoomAvailability((String)room.get("id"),(String)room.get("name"),
+                    ((Number)room.get("capacity")).intValue(),conflicts.isEmpty(),conflicts);
+        }).toList();
+    }
+
     public TeacherAvailability teacherAvailability(String teacherId, List<LocalDate> dates, LocalTime start, LocalTime end) {
         if (!end.isAfter(start)) throw new IllegalArgumentException("Giờ kết thúc phải sau giờ bắt đầu.");
         String calendar = dates.stream().map(date -> "\"" + date + "\"")
@@ -280,10 +323,14 @@ public class RoomSchedulingService {
         int conflicts = sql.queryForObject("SELECT COUNT(*) " + OVERLAP
                 + " AND (l.room_id = ? OR l.class_id = ? OR c.teacher_id = ?)", Integer.class,
                 day, end, start, roomId, classId, teacherId);
-        if (conflicts > 0 || sql.queryForObject("""
+        int roomExamConflicts = sql.queryForObject("""
                 SELECT COUNT(*) FROM lich_thi x JOIN lop_hoc c ON c.id=x.class_id
                 WHERE c.status<>'CANCELLED' AND x.exam_format='ONSITE' AND TRIM(x.room)=? AND x.starts_at<? AND x.ends_at>?
-                """,Integer.class,room.get("name"),day.atTime(end),day.atTime(start))>0) {
+                """,Integer.class,room.get("name"),day.atTime(end),day.atTime(start));
+        if (conflicts > 0 || roomExamConflicts>0) {
+            if (roomExamConflicts>0 || sql.queryForObject("SELECT COUNT(*) " + OVERLAP + " AND l.room_id=?",
+                    Integer.class,day,end,start,roomId)>0)
+                throw new IllegalStateException("Phòng học bị trùng lịch học hoặc lịch thi. Vui lòng chọn phòng hoặc thời gian khác.");
             throw new IllegalStateException("Phòng, lớp hoặc giảng viên đã có lịch trong ca này.");
         }
         String id = UUID.randomUUID().toString();

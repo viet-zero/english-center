@@ -20,8 +20,8 @@ export default function AddClassModal({ course, shift, firstDay, teachers, onClo
   const [capacities, setCapacities] = useState(null);
   const [capacityError, setCapacityError] = useState('');
   const [roomId, setRoomId] = useState('');
-  const [rooms, setRooms] = useState(null);
-  const [roomError, setRoomError] = useState('');
+  const [roomCheck, setRoomCheck] = useState(null);
+  const [roomAttempt, setRoomAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [waiting, setWaiting] = useState([]);
@@ -56,6 +56,12 @@ export default function AddClassModal({ course, shift, firstDay, teachers, onClo
   const currentTeacherCheck = teacherCheck?.key === teacherKey ? teacherCheck : null;
   const teacherAvailable = teacherReady && currentTeacherCheck?.result?.available === true;
   const ready = Boolean(teacherAvailable && capacity && Number(capacity) > 0);
+  const roomKey = JSON.stringify([teacherKey,capacity,roomAttempt]);
+  const currentRoomCheck = ready && roomCheck?.key === roomKey ? roomCheck : null;
+  const rooms = currentRoomCheck?.items ?? null;
+  const roomError = currentRoomCheck?.error ?? '';
+  const blockedRooms = rooms?.filter(room => !room.available) ?? [];
+  const selectedRoomAvailable = rooms?.some(room => room.id === roomId && room.available === true);
 
   useEffect(() => {
     if (currentTeacherCheck?.error || currentTeacherCheck?.result?.available === false)
@@ -98,20 +104,24 @@ export default function AddClassModal({ course, shift, firstDay, teachers, onClo
   }, [capacity, capacities]);
 
   useEffect(() => {
-    setRooms(null); setRoomId(''); setRoomError('');
+    setRoomCheck(null); setRoomId('');
     if (!ready) return;
     const controller = new AbortController();
+    const deadline = AbortSignal.timeout(20000);
     const timer = setTimeout(() => {
-      api.vacantRooms({ startDate, endDate, startTime, endTime, days: days.join(','), capacity }, controller.signal)
-        .then(items => { if (!controller.signal.aborted) setRooms(items.filter(room => Number(room.capacity) === Number(capacity))); })
-        .catch(failure => { if (!controller.signal.aborted) setRoomError(failure.message); });
+      api.roomAvailability({ startDate, endDate, startTime, endTime, days: days.join(','), capacity },
+        AbortSignal.any([controller.signal,deadline]))
+        .then(items => { if (!controller.signal.aborted) setRoomCheck({key:roomKey,
+          items:items.filter(room => Number(room.capacity) === Number(capacity))}); })
+        .catch(failure => { if (!controller.signal.aborted) setRoomCheck({key:roomKey,
+          error:deadline.aborted ? 'Kiểm tra lịch phòng quá thời gian chờ.' : failure.message}); });
     }, 200);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [ready, startDate, endDate, startTime, endTime, scheduleId, capacity]);
+  }, [ready, roomKey]);
 
   async function save(event) {
     event.preventDefault();
-    if (busy || !ready || !rooms?.some(room => room.id === roomId)) return;
+    if (busy || !ready || !selectedRoomAvailable) return;
     setError(''); setBusy(true);
     try {
       if (passScore === '') throw new Error('Khóa học chưa có ngưỡng đạt. Hãy thiết lập trước khi tạo lớp.');
@@ -168,14 +178,29 @@ export default function AddClassModal({ course, shift, firstDay, teachers, onClo
         </div>}
         {teacherAvailable && <p role="status">Giảng viên không trùng lịch trong thời gian đã chọn.</p>}
       </div>}
-      <label className="class-form-wide">Phòng học<select required value={roomId} disabled={!teacherAvailable || !rooms?.length}
+      <label className="class-form-wide">Phòng học<select required value={roomId} disabled={!ready || !rooms?.some(room => room.available === true)}
         onChange={event => setRoomId(event.target.value)}>
         <option value="">{teacherReady && !teacherAvailable ? 'Cần giảng viên không trùng lịch trước khi chọn phòng' : !ready ? 'Chọn giảng viên, ca, lịch, ngày và sĩ số trước' : roomError ? 'Không tải được phòng'
-          : !rooms ? 'Đang kiểm tra phòng…' : rooms.length ? 'Chọn phòng' : 'Không có phòng trống phù hợp'}</option>
-        {rooms?.map(room => <option key={room.id} value={room.id}>{room.name} · {room.capacity} chỗ</option>)}
+          : !rooms ? 'Đang kiểm tra phòng…' : rooms.some(room => room.available === true) ? 'Chọn phòng' : 'Không có phòng trống phù hợp'}</option>
+        {rooms?.map(room => <option key={room.id} value={room.id} disabled={room.available !== true}>
+          {room.name} · {room.capacity} chỗ{!room.available ? ' · Trùng lịch — không thể chọn' : ''}
+        </option>)}
       </select></label>
-      {(error || roomError) && <p className="notice class-form-wide" role="alert">{error || roomError}</p>}
-      <button className="class-form-wide" disabled={!ready || !roomId || !rooms?.some(room => room.id === roomId)}>
+      {blockedRooms.length>0 && <div className="notice class-form-wide" role="status">
+        <strong>Phòng bị trùng lịch: {blockedRooms.map(room => room.name).join(', ')}.</strong>
+        <p>Các phòng này không thể chọn. Hãy chọn phòng khác hoặc đổi thời gian.</p>
+        <details><summary>Xem lịch học/lịch thi bị trùng</summary>
+          <ul>{blockedRooms.map(room => <li key={room.id}><strong>{room.name}</strong>
+            <ul>{room.conflicts.map((item,index) => <li key={index}>
+              {String(item.lessonDate).split('-').reverse().join('/')} · {item.startTime}–{item.endTime} · {item.kind === 'EXAM' ? 'Lịch thi' : 'Lớp'} {item.classCode}
+            </li>)}</ul>
+          </li>)}</ul>
+        </details>
+      </div>}
+      {roomError && <p className="notice class-form-wide" role="alert">{roomError}{' '}
+        <button type="button" className="outline" onClick={() => setRoomAttempt(value => value+1)}>Thử lại kiểm tra phòng</button></p>}
+      {error && <p className="notice class-form-wide" role="alert">{error}</p>}
+      <button className="class-form-wide" disabled={!ready || !selectedRoomAvailable}>
         {busy ? 'Đang tạo lớp…' : 'Thêm lớp'}
       </button>
     </fieldset></form>
