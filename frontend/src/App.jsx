@@ -35,6 +35,7 @@ import WeekPage from './pages/WeekPage.jsx';
 import WorkSchedulePage from './pages/WorkSchedulePage.jsx';
 import { api } from './services/api.js';
 import { parseTeacherClassRoute, teacherClassHref } from './services/teacherClassRoutes.js';
+import { parsePlacementRoute, placementHref } from './services/placementRoutes.js';
 
 const menus = {
   STUDENT: ['Học viên', [['overview', 'Tổng quan'], ['orders', 'Khóa học của tôi'], ['courses', 'Đăng ký khóa học'], ['week', 'Lịch học & Lớp của tôi'],
@@ -254,7 +255,8 @@ export default function App() {
   const teacherClassRoute = role === 'TEACHER' ? parseTeacherClassRoute(location.pathname) : null;
   const teacherClassId = teacherClassRoute?.classId ?? null;
   const teacherClassTab = teacherClassRoute?.tab ?? null;
-  const page = teacherClassId ? 'teach-detail' : role && currentPath === 'search' ? 'search' : links.find(([key]) => slug(role, key) === currentPath)?.[0] ?? links[0]?.[0];
+  const placementRoute = role === 'TRAINING_STAFF' ? parsePlacementRoute(location.pathname, location.search) : null;
+  const page = teacherClassId ? 'teach-detail' : placementRoute ? 'placement' : role && currentPath === 'search' ? 'search' : links.find(([key]) => slug(role, key) === currentPath)?.[0] ?? links[0]?.[0];
   const functionLinks=links.filter(([key])=>!['password','profile'].includes(key));
   const accountLinks=role==='ACCOUNTANT'?['profile','password']:['password'];
   const orderPage = orderPages.includes(page);
@@ -407,7 +409,10 @@ export default function App() {
         {page === 'results' && <CompletionPage key={role} initialClass={context?.key === 'results' ? context.id : null} scope={role === 'STUDENT' ? 'student' : role === 'TEACHER' ? 'teacher' : 'training'}
           onBackToClass={context?.returnTo?()=>go(context.returnTo):undefined} onNavigate={(key,id) => navigate(key,id)} onError={onError} />}
         {page === 'placement' && <React.Suspense fallback={<p role="status">Đang tải trang xếp lớp…</p>}>
-          <ClassPlacementPage onError={onError} />
+          <ClassPlacementPage key={(placementRoute?.courseId ?? '') + ':' + (placementRoute?.shift ?? 'ALL')}
+            courseId={placementRoute?.courseId ?? ''} initialShift={placementRoute?.shift ?? 'ALL'}
+            onSelectCourse={(id, shift) => { setError(''); content.current?.scrollTo(0, 0); go(placementHref(id, shift)); }}
+            onError={onError} />
         </React.Suspense>}
         {page === 'registrations' && <TrainingRegistrationsPage key={context?.id?.id ?? context?.id?.courseId ?? 'all'} initialCourse={context?.key === 'registrations' ? context.id?.courseId : null}
           student={context?.key === 'registrations' && context.id?.id ? context.id : null}

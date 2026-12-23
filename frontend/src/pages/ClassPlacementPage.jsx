@@ -23,18 +23,16 @@ const statuses = { OPEN: 'Mở đăng ký', IN_PROGRESS: 'Đang học', CLOSED: 
 const classStatus = item => item.finalizedAt ? 'FINALIZED' : item.status;
 const clock = id => studyShifts[id] ? studyShifts[id].start + '–' + studyShifts[id].end : '';
 
-export default function ClassPlacementPage({ onError }) {
+export default function ClassPlacementPage({ onError, courseId = '', initialShift = 'ALL', onSelectCourse }) {
   const [courses, setCourses] = useState([]);
   const [creating, setCreating] = useState(null);
   const [loadingTeachers, setLoadingTeachers] = useState(false);
   const courseHeading = useRef(null);
-  const scrolledCourse = useRef('');
   const [overview, setOverview] = useState(null);
   const [preference, setPreference] = useState(null);
   const [prefShift, setPrefShift] = useState('');
   const [prefDays, setPrefDays] = useState([]);
-  const [courseId, setCourseId] = useState('');
-  const [shift, setShift] = useState('ALL');
+  const shift = initialShift;
   const [courseFilter, setCourseFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
@@ -67,11 +65,9 @@ export default function ClassPlacementPage({ onError }) {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    if (!courseId || !data || scrolledCourse.current === courseId) return;
+    courseHeading.current?.closest('main')?.scrollTo({ top: 0, behavior: 'instant' });
     courseHeading.current?.focus({ preventScroll: true });
-    courseHeading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
-    scrolledCourse.current = courseId;
-  }, [courseId, Boolean(data)]);
+  }, [courseId]);
 
   useEffect(() => {
     if (!showOther || !courseId || !classId) return;
@@ -224,8 +220,7 @@ export default function ClassPlacementPage({ onError }) {
   const checkingMatches = visibleClasses.some(item => hasRoom(item) && item.weekdays && data?.counts?.[item.id] == null);
 
   function selectCourse(id) {
-    scrolledCourse.current = '';
-    setCourseId(id);
+    if (id !== courseId) onSelectCourse(id, shift);
     setClassId('');
     setMatches(null);
     setData(null);
@@ -241,8 +236,7 @@ export default function ClassPlacementPage({ onError }) {
 
   function selectShift(value) {
     if (value === shift) return;
-    selectCourse('');
-    setShift(value);
+    onSelectCourse(courseId, value);
   }
 
   async function createForGroup(key) {
@@ -280,7 +274,8 @@ export default function ClassPlacementPage({ onError }) {
       .catch(failure => { setMove(null); setError(failure.message); });
   }
   return <section className="panel">
-    <h1>Xếp lớp theo ca</h1>
+    {!courseId && <>
+    <h1 ref={courseHeading} tabIndex={-1}>Xếp lớp theo ca</h1>
     <h2>Tổng quan toàn trung tâm</h2>
     <p className="muted">Thống kê theo lượt đăng ký khóa học; một học viên có thể có nhiều lượt. Chỗ có thể xếp chỉ tính lớp còn nhận học viên.</p>
     <dl className="training-stats placement-totals">
@@ -322,7 +317,6 @@ export default function ClassPlacementPage({ onError }) {
             </span>
           </button>)}
     </nav>
-    {!courseId && <>
     <h2 className="detail-section">Khóa học · {visibleShifts.find(([id]) => id === shift)?.[1] ?? 'Tất cả ca'}</h2>
     {scopedReady && !listedCourses.length && <p>Không có khóa học phù hợp với bộ lọc.</p>}
     <div className="class-grid">
@@ -335,18 +329,31 @@ export default function ClassPlacementPage({ onError }) {
         </button>)}
     </div>
     </>}
-    {courseId && <div ref={courseHeading} tabIndex={-1} className="placement-course-detail detail-section">
+    {courseId && <div className="placement-course-detail">
       <div className="action-row">
         <button type="button" className="secondary" disabled={busy || historyBusy || loadingTeachers}
           onClick={() => selectCourse('')}>← Danh sách khóa học</button>
         {selectedCourse?.status === 'ACTIVE' && <button type="button" disabled={busy || historyBusy || loadingTeachers}
           onClick={() => createForGroup('')}>{loadingTeachers ? 'Đang tải giảng viên…' : 'Tạo lớp'}</button>}
       </div>
-      <h2>Lớp học · {selectedCourse?.name ?? 'Khóa học đã chọn'}</h2>
+      <h1 ref={courseHeading} tabIndex={-1}>Lớp học · {selectedCourse?.name ?? (courses.length ? 'Không tìm thấy khóa học' : 'Đang tải khóa học…')}</h1>
+      {courses.length > 0 && !selectedCourse && <p role="alert" className="notice">Không tìm thấy khóa học. Vui lòng quay lại danh sách khóa học.</p>}
+      <div className="fields placement-filters">
+        <label>Ca học<select value={shift} disabled={busy || historyBusy || loadingTeachers} onChange={event => selectShift(event.target.value)}>
+          <option value="ALL">Tất cả ca</option>{visibleShifts.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+        </select></label>
+        <label>Trạng thái lớp<select value={statusFilter} disabled={busy || historyBusy} onChange={event => {
+          setStatusFilter(event.target.value); setClassId(''); setChecked([]);
+        }}><option value="">Tất cả trạng thái</option>{Object.entries(statuses).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+        <label>Tìm lớp<input value={search} disabled={busy || historyBusy} onChange={event => {
+          setSearch(event.target.value); setClassId(''); setChecked([]);
+        }} placeholder="Mã lớp, giảng viên hoặc phòng" /></label>
+      </div>
       {error && <p role="alert" className="notice">{error}</p>}
+      {message && <p role="status">{message}</p>}
       {!data && !error && <p role="status">Đang tải danh sách xếp lớp…</p>}
     </div>}
-    {data && <>
+    {data && selectedCourse && <>
       <div className="fields detail-section">
         <label>Ngày học<select value={day} onChange={event => { setDay(event.target.value); setClassId(''); setChecked([]); }}>
           <option value="">Tất cả ngày</option>{[2,3,4,5,6,7,8].map(value => <option key={value} value={value}>{days(String(value))}</option>)}
