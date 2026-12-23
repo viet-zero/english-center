@@ -342,7 +342,7 @@ export default function ClassPlacementPage({ onError }) {
           <p>{item.weekdays ? [days(item.weekdays), item.lessonTimes].filter(Boolean).join(' · ') : 'Chưa có lịch học'}</p>
           <p>Khai giảng {String(item.startDate).slice(0,10).split('-').reverse().join('/')} · {statuses[classStatus(item)]}</p>
           <p>{!isOpen(item) ? (item.intakeReason || 'Không nhận thêm') : !item.weekdays ? 'Cần xếp lịch trước' : !hasRoom(item) ? 'Đã đầy' : 'Đang nhận học viên'}</p>
-          <label>Sĩ số {item.occupied}/{item.capacity} · Còn {vacantSeats(item)} chỗ
+          <label>Sĩ số {item.occupied}/{item.capacity} · Còn {remainingSeats(item)} chỗ
             <progress max={item.capacity} value={item.occupied} /></label>
           <p>{!hasRoom(item) || !item.weekdays ? 0 : data.counts?.[item.id] ?? '…'} học viên phù hợp</p>
           <button type="button" className="outline" aria-pressed={classId === item.id} disabled={busy || historyBusy}
