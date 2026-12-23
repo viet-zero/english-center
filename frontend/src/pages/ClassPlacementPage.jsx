@@ -335,7 +335,7 @@ export default function ClassPlacementPage({ onError }) {
         </button>)}
     </div>
     </>}
-    {courseId && <header ref={courseHeading} tabIndex={-1} className="placement-course-detail detail-section">
+    {courseId && <div ref={courseHeading} tabIndex={-1} className="placement-course-detail detail-section">
       <div className="action-row">
         <button type="button" className="secondary" disabled={busy || historyBusy || loadingTeachers}
           onClick={() => selectCourse('')}>← Danh sách khóa học</button>
@@ -345,7 +345,7 @@ export default function ClassPlacementPage({ onError }) {
       <h2>Lớp học · {selectedCourse?.name ?? 'Khóa học đã chọn'}</h2>
       {error && <p role="alert" className="notice">{error}</p>}
       {!data && !error && <p role="status">Đang tải danh sách xếp lớp…</p>}
-    </header>}
+    </div>}
     {data && <>
       <div className="fields detail-section">
         <label>Ngày học<select value={day} onChange={event => { setDay(event.target.value); setClassId(''); setChecked([]); }}>
